@@ -1,0 +1,43 @@
+{
+  "folders": [
+    {
+      "name": "firm-sdk",
+      "path": "../../firm-sdk"
+    },
+    {
+      "name": "docs",
+      "path": "../../docs"
+    },
+    {
+      "name": "mono42-fw",
+      "path": "../"
+    }
+  ],
+  "settings": {
+    "C_Cpp.autoAddFileAssociations": false,
+    "C_Cpp.default.compileCommands": "${workspaceFolder:mono42-fw}/build/compile_commands.json",
+    "files.exclude": {
+      "**/.DS_Store": true,
+      "**/prj": true,
+      "**/Thumbs.db": true
+    },
+    "search.exclude": {
+      "**/build": true,
+      "**/pico-sdk": true,
+      "**/upstream": true,
+      "**/.picotool": true
+    },
+    "files.watcherExclude": {
+      "**/build/**": true,
+      "**/pico-sdk/**": true,
+      "**/upstream/**": true,
+      "**/.picotool/**": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-vscode.cpptools",
+      "ms-vscode.cmake-tools"
+    ]
+  }
+}

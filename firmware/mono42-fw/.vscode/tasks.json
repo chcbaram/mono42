@@ -1,0 +1,109 @@
+{
+  // 빌드는 Ninja (docs/10-dev-environment.md). Windows 는 MinGW Makefiles.
+  // 굽기는 firm-sdk/tools/flash.py 하나로 모든 OS 를 처리한다 (1200 bps 터치 → BOOTSEL → 복사).
+  "version": "2.0.0",
+  "tasks": [
+    // ── 빌드 ────────────────────────────────────────────────────────────
+    {
+      "label": "build-configure",
+      "type": "shell",
+      "detail": "빌드 디렉토리를 구성한다. 한 번만 하면 된다",
+      "windows": {
+        "command": "cmake -S . -B build -G 'MinGW Makefiles'"
+      },
+      "command": "cmake -S . -B build -G Ninja",
+      "problemMatcher": []
+    },
+    {
+      "label": "build-build",
+      "type": "shell",
+      "detail": "빌드 (기본 빌드 태스크, ⇧⌘B)",
+      "windows": {
+        "command": "cmake -S . -B build -G 'MinGW Makefiles'; cmake --build build -j16"
+      },
+      "command": "cmake -S . -B build -G Ninja && cmake --build build",
+      "problemMatcher": {
+        "base": "$gcc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}/build"]
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "build-clean",
+      "type": "shell",
+      "command": "cmake --build build --target clean",
+      "problemMatcher": []
+    },
+    {
+      "label": "build-rebuild",
+      "type": "shell",
+      "detail": "build 디렉토리를 지우고 처음부터 빌드",
+      "windows": {
+        "command": "if (Test-Path build) { Remove-Item -Recurse -Force build }; cmake -S . -B build -G 'MinGW Makefiles'; cmake --build build -j16"
+      },
+      "command": "rm -rf build && cmake -S . -B build -G Ninja && cmake --build build",
+      "problemMatcher": {
+        "base": "$gcc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}/build"]
+      }
+    },
+
+    // ── 굽기 ────────────────────────────────────────────────────────────
+    {
+      "label": "flash-download",
+      "type": "shell",
+      "detail": "빌드하고 보드에 굽는다. baram-term 이 포트를 쥐고 있으면 잠시 놓게 했다가 다시 붙인다",
+      "dependsOn": "build-build",
+      "windows": {
+        "command": "python ../firm-sdk/tools/flash.py build/src/mono42-fw.uf2"
+      },
+      "command": "(command -v baram-ctl >/dev/null && baram-ctl --match MONO42 release >/dev/null 2>&1); python3 ../firm-sdk/tools/flash.py build/src/mono42-fw.uf2; rc=$?; (command -v baram-ctl >/dev/null && sleep 2 && baram-ctl --match MONO42 resume >/dev/null 2>&1); exit $rc",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "clear": true
+      }
+    },
+    {
+      "label": "flash-list",
+      "type": "shell",
+      "detail": "감지된 BOOTSEL 볼륨과 시리얼 포트를 보여준다",
+      "windows": {
+        "command": "python ../firm-sdk/tools/flash.py --list"
+      },
+      "command": "python3 ../firm-sdk/tools/flash.py --list",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "clear": true
+      }
+    },
+
+    // ── 유틸 ────────────────────────────────────────────────────────────
+    {
+      "label": "util-size",
+      "type": "shell",
+      "detail": "섹션별 크기",
+      "command": "arm-none-eabi-size -A build/src/mono42-fw.elf",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "clear": true
+      }
+    },
+    {
+      "label": "util-info",
+      "type": "shell",
+      "detail": "uf2 의 타깃 칩 · 보드 · SDK 버전을 확인한다",
+      "command": "../firm-sdk/.picotool/picotool/picotool info -a build/src/mono42-fw.uf2",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "clear": true
+      }
+    }
+  ]
+}

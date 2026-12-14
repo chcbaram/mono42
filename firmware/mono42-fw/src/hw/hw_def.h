@@ -1,0 +1,110 @@
+#ifndef HW_DEF_H_
+#define HW_DEF_H_
+
+
+#include "bsp.h"
+
+
+// V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
+// ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
+#define _DEF_FIRMWATRE_VERSION    "V261215R2"
+#define _DEF_BOARD_NAME           "MONO42-FW"
+#define _DEF_BOARD_MODEL          "MONO42"
+
+
+//-- LED
+//
+#define _USE_HW_LED
+#define      HW_LED_MAX_CH          1                 // LED4 (GPIO1, active-low)
+
+//-- RESET
+//
+#define _USE_HW_RESET
+
+//-- BUTTON
+//
+// 8개, 누르면 Low. 1 ms 스캔 · 10 ms 디바운스 (swtimer 틱). 순서는 아래 ButtonPinName_t.
+#define _USE_HW_BUTTON
+#define      HW_BUTTON_MAX_CH       BUTTON_PIN_MAX
+
+//-- FAULT
+//
+// HardFault · panic · assert 를 리셋을 넘는 RAM 에 기록하고 리셋한다 (docs/23-fault.md).
+#define _USE_HW_FAULT
+
+//-- SWTIMER
+//
+#define _USE_HW_SWTIMER
+#define      HW_SWTIMER_MAX_CH      8
+
+//-- USB
+//
+// ★ VID:PID 는 개발용 임시값이다 (docs/00-context.md 열린 질문).
+//   TinyUSB 시험용 VID 0xCAFE + "M42". 배포 전에 정한다. 부트로더는 다른 PID 를 쓴다.
+#define _USE_HW_USB
+#define      HW_USB_VID             0xCAFE
+#define      HW_USB_PID             0x4D42
+
+#define _USE_HW_CDC
+#define      HW_CDC_MAX_CH          2
+#define      HW_CDC_CH_CLI          0                 // CDC 0 : CLI
+#define      HW_CDC_CH_DATA         1                 // CDC 1 : 로그 · 패킷 (studio)
+
+//-- UART (가상 채널, cdc.c 가 꽂는다)
+//
+#define _USE_HW_UART
+#define      HW_UART_MAX_CH         2
+#define      HW_UART_CH_CLI         _DEF_UART1        // → CDC 0
+#define      HW_UART_CH_DATA        _DEF_UART2        // → CDC 1
+
+//-- CLI
+//
+#define _USE_HW_CLI
+#define      HW_CLI_CMD_LIST_MAX    32
+#define      HW_CLI_CMD_NAME_MAX    16
+#define      HW_CLI_LINE_HIS_MAX    8
+#define      HW_CLI_LINE_BUF_MAX    64
+
+#define _USE_HW_CLI_GUI
+#define      HW_CLI_GUI_WIDTH       80
+#define      HW_CLI_GUI_HEIGHT      24
+
+//-- LOG
+//
+// CDC 1 로 LOG 패킷 (02 FD, TYPE 0x03). CDC 0 (CLI) 에는 내보내지 않는다.
+#define _USE_HW_LOG
+#define      HW_LOG_CH              HW_UART_CH_DATA
+#define      HW_LOG_BOOT_BUF_MAX    2048
+#define      HW_LOG_LIST_BUF_MAX    4096
+#define      HW_LOG_PEND_BUF_MAX    4096
+
+
+//-- CLI 명령 on/off
+//
+#define _USE_CLI_HW_RESET           1
+#define _USE_CLI_HW_LED             1
+#define _USE_CLI_HW_USB             1
+#define _USE_CLI_HW_UART            1
+#define _USE_CLI_HW_LOG             1
+#define _USE_CLI_HW_BUTTON          1
+#define _USE_CLI_HW_FAULT           1
+
+
+// 버튼 채널 = studio 버튼 순서 (up down left right a b start select).
+// ★ 런타임 m42_btn_set(mask) 의 비트 순서와 같아야 한다 (로드맵 51).
+typedef enum
+{
+  BTN_UP,
+  BTN_DOWN,
+  BTN_LEFT,
+  BTN_RIGHT,
+  BTN_A,
+  BTN_B,
+  BTN_START,
+  BTN_SELECT,
+
+  BUTTON_PIN_MAX
+} ButtonPinName_t;
+
+
+#endif

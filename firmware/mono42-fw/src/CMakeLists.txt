@@ -1,0 +1,48 @@
+# 하위폴더까지 포함한다. 폴더 안 .c 는 모두 빌드된다.
+#
+file(GLOB_RECURSE SRC_FILES CONFIGURE_DEPENDS
+  ap/*.c
+  bsp/*.c
+  common/*.c
+  hw/*.c
+)
+
+add_executable(${PRJ_NAME}
+  main.c
+
+  ${SRC_FILES}
+)
+
+target_include_directories(${PRJ_NAME} PUBLIC
+  .
+  ap
+  ap/modules
+  bsp
+  common
+  common/core
+  common/hw/include
+  hw
+  hw/driver
+  hw/driver/usb
+)
+
+target_link_libraries(${PRJ_NAME}
+  pico_stdlib
+  pico_unique_id
+  hardware_watchdog
+  tinyusb_device
+
+  # RESET 두 번 → BOOTSEL. main() 전에 도는 생성자가 알아서 처리한다.
+  pico_bootsel_via_double_reset
+)
+
+# SDK panic() 을 폴트 기록으로 (hw/driver/fault.c 의 faultPanic)
+target_compile_definitions(${PRJ_NAME} PRIVATE
+  PICO_PANIC_FUNCTION=faultPanic
+)
+
+# stdio 는 쓰지 않는다. CLI · 로그는 우리 USB CDC 두 채널로 간다.
+pico_enable_stdio_usb(${PRJ_NAME} 0)
+pico_enable_stdio_uart(${PRJ_NAME} 0)
+
+pico_add_extra_outputs(${PRJ_NAME})

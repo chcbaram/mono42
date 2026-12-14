@@ -1,0 +1,59 @@
+# 10. 개발 환경
+
+> 빌드 · 굽기에 필요한 것과 클론 직후 할 일. 라이브러리 관리 방식을 왜 이렇게 했는지는 [00-context.md](00-context.md) 「확정된 결정」.
+
+---
+
+## 1. 도구
+
+| | 확인한 판 (macOS, 2026-12-14) |
+|---|---|
+| 컴파일러 | `arm-none-eabi-gcc` 15.3.1 (Arm GNU Toolchain 15.3.Rel1, Homebrew) |
+| 빌드 | cmake · ninja |
+| SDK | **pico-sdk 2.3.0** — `firmware/firm-sdk/pico-sdk` 서브모듈 (TinyUSB 0.18.0) |
+| picotool | 설치하지 않는다. SDK 가 `firm-sdk/.picotool/` 에 받아 빌드한다 |
+| 파이썬 | python3 + `pyserial` (1200 bps 터치 · 포트 찾기) |
+| 터미널 | baram-term (CLI · 시험 펌웨어 출력 보기) |
+
+`PICO_SDK_PATH` 환경변수는 쓰지 않는다. 다른 곳의 SDK (`~/hdd/tools/pico/pico-sdk` 2.1.1 — studio pico-bench 용) 는 이 저장소와 상관없다.
+
+## 2. 클론 직후
+
+```bash
+git clone <저장소> mono42 && cd mono42
+git submodule update --init                                             # pico-sdk
+git -C firmware/firm-sdk/pico-sdk submodule update --init lib/tinyusb   # tinyusb 만
+```
+
+`--recursive` 는 쓰지 않는다 (무선용 서브모듈까지 받는다).
+
+## 3. 빌드 · 굽기
+
+시험 펌웨어 (지금):
+
+```bash
+cd firmware/examples/01-lcd-probe
+cmake -S . -B build -G Ninja
+cmake --build build
+python3 ../../firm-sdk/tools/flash.py build/lcd_probe.uf2
+```
+
+정식 펌웨어:
+
+```bash
+cd firmware/mono42-fw
+cmake -S . -B build -G Ninja
+cmake --build build
+python3 ../firm-sdk/tools/flash.py build/src/mono42-fw.uf2
+```
+
+VS Code: `firmware/mono42-fw` 폴더 (또는 `prj/mono42-fw.code-workspace`) 를 열면 `build-build` 가 기본 빌드 태스크 (⇧⌘B), `flash-download` 가 빌드 → 굽기 (baram-term 이 포트를 쥐고 있으면 잠시 놓게 했다가 다시 붙인다). → [20](20-skeleton.md) 4절
+
+## 4. BOOTSEL 들어가는 길
+
+| 길 | 언제 |
+|---|---|
+| BOOT (SW11) 누른 채 RESET (SW10) | 언제나. 펌웨어가 뻗어도 된다 |
+| CDC 포트를 1200 bps 로 열었다 닫기 (`flash.py` 가 자동으로) | 시험 펌웨어 · 21단계 이후 펌웨어가 돌고 있을 때 |
+| RESET 두 번 (`pico_bootsel_via_double_reset`) | mono42-fw (확인 필요) |
+| CLI `reset boot` · `reset uf2` | mono42-fw |

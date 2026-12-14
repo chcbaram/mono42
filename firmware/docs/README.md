@@ -1,0 +1,81 @@
+# MONO42 펌웨어 문서
+
+MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로더 + 펌웨어** 두 프로젝트로 만들고, mono42-studio 와 USB 컴포짓 CDC 두 채널 (CLI · 패킷) 로 붙는다.
+이 문서가 **인계 지점**이다. 대화 맥락은 사라져도 여기 "다음 작업" 의 맨 위부터 이어서 한다.
+
+## 현재 상태 (2026-12-15)
+
+| | |
+|---|---|
+| 보드 | MONO42 V0.1. RP2350B · 플래시 16 MB · PSRAM 8 MB · RLCD 400×300 ([01](01-board.md)) |
+| SDK | pico-sdk 2.3.0 서브모듈 (`firmware/firm-sdk`), TinyUSB 0.18.0 ([10](10-dev-environment.md)) |
+| 확인됨 | **버튼 8개 · LCD** — 시험 펌웨어 `examples/` ([03](03-bringup-probe.md)). 버튼은 `mono42-fw` 드라이버로도 확인 ([22](22-button.md)) |
+| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로, RTOS 없이 한 루프 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)) |
+
+### 다음 작업
+
+1. **24 내장 플래시** — `flash_safe_execute`, 설정 저장 자리
+2. 23 확인 필요 (손으로) — RESET 버튼 한 번 · 전원 껐다 켜기 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+3. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
+4. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
+5. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+
+## 문서 번호 규칙
+
+파일 이름은 소문자 kebab-case. 단계 문서는 "무엇을 왜 · 막혔던 지점 · 검증 방법 · 확인 필요" 를 담는다. 단계를 끝내면 이 README 의 현재 상태 · 다음 작업 · 로드맵 표를 고치고 날짜를 적는다.
+
+| 대역 | 내용 |
+|---|---|
+| 00~09 | 맥락 · 보드 · 첫 확인 · 메모리 맵 |
+| 10~19 | 개발 환경 · 프로젝트 구조 |
+| 20~29 | 기반 기능 (LED · USB CDC × 2 · CLI · 버튼 · 리셋 · 플래시) |
+| 30~39 | 주변장치 (PSRAM · LCD · SD · 오디오 · 센서 · BLE) |
+| 40~49 | 부트로더 · 업데이트 |
+| 50~59 | 게임 런타임 (Lua 런타임 이식 · 앱 경계 · 런처 · 카트 실행) |
+| 60~69 | studio 연동 · 장치 프로토콜 |
+
+## 목차
+
+| 문서 | 내용 |
+|---|---|
+| [00-context.md](00-context.md) | 참조 프로젝트 · 확정된 결정과 이유 · 열린 질문 |
+| [01-board.md](01-board.md) | 보드 · GPIO 표 · 회로에서 지킬 것 |
+| [03-bringup-probe.md](03-bringup-probe.md) | 버튼 · LCD 시험 펌웨어와 결과 |
+| [10-dev-environment.md](10-dev-environment.md) | 도구 · 클론 직후 · 빌드 · 굽기 |
+| [20-skeleton.md](20-skeleton.md) | 펌웨어 골격 · RTOS 없이 도는 법 · 리셋 원인 · VS Code 태스크 |
+| [21-usb-cdc-cli.md](21-usb-cdc-cli.md) | USB 컴포짓 CDC × 2 · 1200 bps 터치 · CLI · LOG 패킷 |
+| [22-button.md](22-button.md) | 버튼 드라이버 · RTOS 없이 1 ms 스캔 · 스냅샷 API · CLI |
+| [23-fault.md](23-fault.md) | 폴트 기록 · HardFault / panic 입구 · 리셋 종류별로 기록이 남는지 |
+
+## 로드맵
+
+| # | 단계 | 내용 · 완료 판정 | 상태 |
+|---|---|---|---|
+| 03 | 첫 확인 | 시험 펌웨어로 버튼 8개 · LCD | **완료** 2026-12-14 |
+| 20 | 골격 · LED | firm-sdk, 빌드 · UF2 굽기, LED | **완료** 2026-12-14 (RESET 두 번 → BOOTSEL 2026-12-15 확인) |
+| 21 | USB CDC × 2 · CLI | CDC 0 CLI · CDC 1 LOG 패킷, 1200 bps 터치 | **완료** 2026-12-14 |
+| 22 | 버튼 드라이버 | `button event` 로 8개 · 대각 · 채터링 | **완료** 2026-12-15 |
+| 23 | 폴트 기록 | HardFault · panic · assert → 기록 · LED · 리셋, `fault info` (리셋 원인은 20) | **완료** 2026-12-15 (RESET 버튼 · 전원 확인 필요) |
+| 24 | 내장 플래시 | `flash_safe_execute`, 설정 저장 자리 | |
+| 25 | 클럭 · 오버클럭 | `clk_sys` 150 → 200 · 250 · 300 MHz 단계, VREG 전압, 플래시 · PSRAM QSPI 분주, `clk_peri` (SPI · UART 속도가 따라 바뀌는지), CLI `clock` 으로 바꾸고 재기, 안정성 시험 (오래 돌리기 · 온도). 기본값은 정한 클럭으로, 설정에 저장 (24) | |
+| 30 | PSRAM | XIP CS1, 속도 실측, 두 단계 할당기 (SRAM → PSRAM) | |
+| 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도 | |
+| 32 | microSD + FatFs | `/games/` 읽기, 원자적 쓰기 | |
+| 33 | 오디오 I2S | MAX98357A, 믹서 출력 | |
+| 34 | 진동 · IMU · RTC · 연료 게이지 · 충전 · 터치 | 런타임 호스트 함수가 쓸 드라이버. **배터리로 돌 때 (VBUS_DET GPIO24 Low) LED 깜빡임 끄기** — 지금 `ap.c` 의 500 ms 깜빡임은 USB 전원 전제 | |
+| 35 | BLE nRF52840 | UART 연결만 | |
+| 40~45 | 부트로더 | 구조 · 메모리 맵 → 골격 → 앱 점프 → CDC 다운로드 → 슬롯 업데이트 → 확인 · 되돌리기 | |
+| 50 | 런타임 빌드 이식 | `upstream.json` + `M42_RUNTIME_DIR`, `m42.cmake`, 박은 시험 카트의 프레임 시간이 pico-bench 실측과 맞는지 | |
+| 51 | 화면 · 버튼 연결 | `m42_fb()` → LCD, 버튼 → `m42_btn_set`, fb 비트 뜻 통일 | |
+| 52 | app_api_t · 런처 | MONO42 판 `app_api.h`, 런처, PAUSE 조합키 | |
+| 53 | 카트 실행기 | SD `/games/<id>/`, reader · writer, 저장 | |
+| 54 | 호스트 함수 나머지 | 소리 · 진동 · 기울기 · 시각 · 터치 | |
+| 55 | 성능 | `m42_vm_interrupt`, SRAM 코드, 코어 1 그리기, 클럭 (25 의 오버클럭으로 게임별 프레임 시간 다시 재기), `LUA_32BITS` | |
+| 60 | 장치 프로토콜 | CDC 1 `02 FD`, `DEV_INFO` · LOG | |
+| 61 | 파일 주고받기 | `ls` · `put` (CRC32) · `get` | |
+| 62 | RUN / STOP / SHOT / LOG | studio 에서 실행 · 멈춤 · 화면 캡처 | |
+| 63 | studio 쪽 연결 | `crates/proto` 를 패킷으로 (studio 에서 보류 중 — 꺼내기 전에 묻는다) | |
+
+### 순서 근거
+
+20~25 로 기반을 세운다. 오버클럭 (25) 을 30번대 앞에 두는 것은 클럭이 SPI · PIO · QSPI 분주에 걸려 있어서다 — 드라이버를 만든 뒤에 클럭을 바꾸면 모두 다시 재야 한다. 런타임 (50~) 은 PSRAM · LCD 가 있어야 의미 있게 돌아서 30 · 31 다음이다. 다만 50 (빌드 이식 + 박은 시험 카트) 은 LCD 없이 CLI 로 프레임 시간만 봐도 되므로 30 바로 뒤로 당겨도 된다. 부트로더 (40~) 는 studio 가 펌웨어를 올려야 할 때 (60~) 보다 먼저 끝낸다.

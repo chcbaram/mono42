@@ -1,0 +1,89 @@
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 2
+TabWidth: 2
+UseTab: Never
+BreakBeforeBraces: Custom
+BraceWrapping:                        # Allman 과 같고 extern "C" { 만 같은 줄 (../docs/13 8절)
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: false
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+  SplitEmptyNamespace: true
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+IndentCaseLabels: true
+ColumnLimit: 0
+AccessModifierOffset: -2
+NamespaceIndentation: All
+FixNamespaceComments: false
+IndentCaseBlocks: true
+
+PointerAlignment: Right
+AlignArrayOfStructures: Left
+
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
+  AlignCompound: true
+  PadOperators: true
+
+AlignConsecutiveMacros: 
+  Enabled: true
+  AcrossEmptyLines: true
+  AcrossComments: true
+
+AlignConsecutiveBitFields:
+  Enabled: true
+  AcrossEmptyLines: true
+  AcrossComments: true
+
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
+
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+  AcrossEmptyLines: true
+  AcrossComments: true
+  AlignCaseColons: false
+
+AlignEscapedNewlines: Left
+
+AlignOperands: Align
+
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+
+AlignAfterOpenBracket: Align
+BracedInitializerIndentWidth: 2
+
+KeepEmptyLinesAtTheStartOfBlocks: false
+
+SeparateDefinitionBlocks: Leave        # 함수 사이 빈 줄 수(1 · 4)는 손으로. 빠뜨림은 format_diff.py 가 잡는다
+
+ContinuationIndentWidth: 0
+
+MaxEmptyLinesToKeep: 4
+
+# xiao-stm32c5 에서 더한 것 (../docs/13 8절)
+SortIncludes: Never
+BreakBeforeBinaryOperators: NonAssignment
+Macros:
+  - MODULE_DEF(x)=static const module_t module_x =
+IndentExternBlock: NoIndent

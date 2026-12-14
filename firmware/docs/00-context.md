@@ -1,0 +1,61 @@
+# 00. 이어서 작업하기 위한 문서
+
+> 저장소 코드를 읽어서는 알 수 없는 것 — 참조 프로젝트 경로, 확정된 결정과 그 이유, 열린 질문 — 을 모은다.
+> 지금 상태와 다음 작업은 [README.md](README.md) 에 있다.
+
+---
+
+## 1. 이 프로젝트가 뭔가
+
+MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8, 소리, IMU, microSD, BLE).
+게임은 PC 앱 **mono42-studio** 에서 Lua 로 만들고, 시뮬레이터로 돌려 보고, USB 로 기기에 넣는다.
+이 저장소는 기기 쪽 — **전용 부트로더 (`mono42-boot`) + 펌웨어 (`mono42-fw`)** — 다.
+
+```
+[mono42-studio (PC)] ──USB 컴포짓──┬── CDC 0  CLI (사람, baram-term)
+                                   └── CDC 1  패킷 (studio · 다운로드 도구)
+```
+
+## 2. 참조 프로젝트
+
+| 경로 | 무엇을 가져오나 |
+|---|---|
+| `~/hdd/git/qmk-link/firmware` | **RP2350 기준 구현.** `firm-sdk` (pico-sdk 서브모듈 · `.picotool` · `flash.py`), CMakeLists 골격, `src/` 계층 (main → bsp → hw → ap), 보드 헤더를 `src/bsp/board/` 에, USB 디스크립터 · 1200 bps 터치, `flash_safe_execute` 규칙, `upstream.json` + `fetch_upstream.py` |
+| `~/hdd/git/xiao-stm32c5/firmware` | **USB 컴포짓 CDC × 2** (22 · 61), 장치 패킷 `02 FD` (61), 부트로더 · 업데이트 · 확인/되돌리기 (40~47), 버튼 드라이버 (23), **문서 방식** (번호 대역 · README 의 다음 작업) |
+| `~/hdd/git/rp2350-pico2/firmware` | 원래의 RP2350 구조 (studio 04 문서가 가리킨 것). qmk-link 가 이것을 다듬은 판이라 qmk-link 를 따른다 |
+| `~/hdd/git/mono42-studio` | `docs/04-device.md` (기기 쪽 구조 안), `docs/00-handoff.md`, `docs/12-device-speed.md` (Pico 2 실측), `runtime/` (Lua 런타임), `tools/pico-bench/` (런타임을 pico-sdk 로 빌드하는 예), `crates/proto` |
+| `~/hdd/git/esp32-s3-rlcd` | 4.2" RLCD (ST730x) DTS 설정값 — 실제로 뜬 값 |
+| `~/hdd/develop/zephyr-home/zephyr-4.4.0/zephyr/zephyr/drivers/display/display_st730x.c` | ST730x 초기화 순서 · 1비트 데이터 형식 |
+
+## 3. 확정된 결정과 이유
+
+| 날짜 | 결정 | 이유 |
+|---|---|---|
+| 2026-12-14 | **pico-sdk 는 qmk-link 방식** — `firmware/firm-sdk/pico-sdk` 서브모듈 2.3.0 고정, `lib/tinyusb` 만, `PICO_SDK_PATH` 안 씀 | 부트로더 · 펌웨어 · 시험 펌웨어가 한 벌을 같이 보고, 클론하면 같은 판이 나온다. 환경변수 방식 (rp2350-pico2) 은 PC 마다 판이 달랐다 (studio pico-bench 2.1.1). 파일 복사 방식 (xiao) 은 pico-sdk 의 CMake 구조와 맞지 않는다 |
+| 2026-12-14 | **Lua 런타임은 복사하지 않고 참조** — `upstream.json` 에 mono42-studio 커밋 SHA 고정 (sparse `runtime`), 같이 개발할 때는 `-DM42_RUNTIME_DIR=` 로 로컬 트리 | 런타임은 시뮬레이터와 기기가 같이 쓰는 소스 한 벌이다. 고치는 곳은 늘 studio 저장소 (`cargo test` + `arm-check.sh`). 펌웨어에 복사본을 두면 갈라진다 |
+| 2026-12-14 | **USB 는 컴포짓 CDC × 2** — CDC 0 CLI 전용, CDC 1 패킷 (xiao 61 의 `02 FD`) | 사람이 쓰는 CLI 와 studio 의 패킷이 섞이지 않는다. 부트로더도 같은 패킷을 쓴다 |
+| 2026-12-14 | **문서는 xiao 방식** — 번호 대역, README 의 현재 상태 · 다음 작업 · 로드맵 | 단계가 많고 (부트로더 · 런타임 · studio) 대역으로 나누면 찾기 쉽다 |
+| 2026-12-14 | **공용 부분 (`src/common` 헤더 · 공용 구조) 은 바꾸거나 더하기 전에 사용자에게 제안하고 확인받는다** | 다른 baram 프로젝트와 같이 쓰는 자산이다. 프로젝트마다 갈라지면 유지가 안 된다 (사용자 지시) |
+| 2026-12-14 | 정식 골격 전에 **시험 펌웨어 (`examples/`) 로 버튼 · LCD 부터** | 공용 헤더 결정을 기다리지 않고 보드부터 확인한다 (사용자 요청). → [03](03-bringup-probe.md) |
+| 2026-12-14 | **공용 `src/common` 은 xiao-stm32c5 판을 그대로** (헤더 + `hw/src` 의 cli · cli_gui · swtimer). 구현 (`hw/driver`) 은 qmk-link 의 RP2350 코드를 옮긴다 | xiao 판에 CDC × 2 (`cdc.h` · `uartSetDriver`) · `button.h` · 패킷 (`cmd.h`) 이 이미 있어 공용 헤더를 새로 만들 일이 거의 없다 (사용자 결정) |
+| 2026-12-14 | **RTOS 없이 한 루프** (qmk-link 방식) 로 시작 — `delay()` 가 `cliLoopIdle()` 을 돌린다 | 20 · 21 은 이걸로 충분하다. FreeRTOS 로 갈지는 30번대 전에 다시 본다 |
+| 2026-12-14 | watchdog scratch 는 **[0] [1] 만** 쓴다 | [2] [3] 은 BOOTROM 재부팅, [4]~[7] 은 `watchdog_reboot()` 이 쓴다. 실기에서 깨졌다 ([20](20-skeleton.md) 3절) |
+| 2026-12-14 | LCD 방향 = **회전 2번** (화면 `(x,y)` → 패널 `(y, 399−x)`) | 실기에서 D-pad 좌우로 확인 |
+
+## 4. 하지 않기로 한 것
+
+- pico-sdk 무선 서브모듈 받기 — BLE 는 nRF52840 별도 칩.
+- 런타임 소스를 펌웨어 저장소에 복사.
+
+## 5. 열린 질문
+
+| 질문 | 언제까지 |
+|---|---|
+| USB VID:PID (앱 · 부트로더 따로) — 지금은 `CAFE:4D42` 임시 | 배포 전 |
+| CDC 1 을 연 직후의 첫 패킷을 도구가 놓치는 문제 (pyserial 은 열면서 입력을 비운다, [21](21-usb-cdc-cli.md)) — 도구에서 막을지 펌웨어가 기다릴지 | 60번대 |
+| RTOS: 베어 루프 (qmk-link, `delay()` 가 idle 처리) vs FreeRTOS SMP (xiao 방식) | 30번대 전 |
+| studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) | 60번대 |
+| studio `docs/04-device.md` 의 "runtime 폴더째 넣는다" 를 참조 방식으로 고치기, pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 | 50번대 |
+| 부트로더 메모리 맵 · RP2350 파티션 테이블을 쓸지 | 40번대 |
+| 배터리로 돌 때 LED — 완전히 끌지, 충전 상태 (CHG_STAT GPIO40) 표시로만 쓸지. VBUS_DET 레벨은 아직 실측 안 함 | 34 |
+| 디버그 프로브를 CN3 에 물릴 수 있는지 (SWD 굽기 · UART1 콘솔) | 필요할 때 |

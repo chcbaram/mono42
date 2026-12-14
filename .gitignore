@@ -1,0 +1,21 @@
+# 빌드 산출물
+build/
+build-*/
+release/
+
+# CMake / IDE
+CMakeLists.txt.user
+CMakeCache.txt
+CMakeFiles
+CMakeUserPresets.json
+compile_commands.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# SDK 가 받아 빌드하는 picotool
+firmware/firm-sdk/.picotool/
+
+# fetch_upstream.py 가 받아오는 원본 (mono42-studio runtime 등, 50번대)
+firmware/firm-sdk/upstream/
