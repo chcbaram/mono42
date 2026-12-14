@@ -18,6 +18,12 @@
  * SMP (26) 에서는 다른 코어도 플래시에서 코드를 읽고 있으므로, 바꾸는 차례 전체를
  * flash_safe_execute() 안에서 돈다 (다른 코어를 RAM 에 세워 두고 이 코어 인터럽트를 끈다).
  *
+ * PSRAM (QMI 창 1, 30): 타이밍 (분주 · RXDELAY · MAX_SELECT · MIN_DESELECT) 이 clk_sys 주기 단위라
+ * 클럭을 바꿀 때 같이 바꾼다. 계산은 SDK psram_configure_params() 와 같은 식 (새 클럭 기준).
+ * 바꾸는 동안에는 두 클럭 모두에서 안전한 값 (빠른 쪽 분주, MAX_SELECT 작은 쪽, MIN_DESELECT 큰 쪽)
+ * 을 먼저 넣고, 끝난 뒤 새 값으로. psram_set_params() 로 SDK 에도 알려 플래시 쓰기 뒤 다시 켤 때
+ * (flash_start_xip → CS1 setup) 같은 값이 들어가게 한다.
+ *
  * 부팅 클럭 (2026-12-15): clockInit() 이 HW_CLOCK_BOOT_MHZ 로 맞춘다 (hwInit 앞쪽, uart · usb 전).
  */
 #include "clock.h"
@@ -31,6 +37,7 @@
 #include "hardware/sync.h"
 #include "hardware/structs/qmi.h"
 #include "pico/flash.h"
+#include "hardware/psram.h"
 
 
 typedef struct
@@ -57,6 +64,18 @@ static const clock_vreg_t *clockFindVreg(uint32_t mhz);
 static void clockCalcFlash(uint32_t sys_hz, uint32_t *p_div, uint32_t *p_rxdelay);
 static void clockSetFlash(uint32_t div, uint32_t rxdelay);
 static void clockSetPeri(uint32_t sys_hz);
+
+typedef struct
+{
+  uint32_t div;
+  uint32_t rxdelay;
+  uint32_t max_select;
+  uint32_t min_deselect;
+} clock_psram_t;
+
+static void clockCalcPsram(uint32_t sys_hz, clock_psram_t *p);
+static void clockGetPsram(clock_psram_t *p);
+static void clockSetPsram(const clock_psram_t *p);
 
 
 static bool is_init = false;
@@ -136,6 +155,55 @@ void __no_inline_not_in_flash_func(clockSetFlash)(uint32_t div, uint32_t rxdelay
   restore_interrupts(irq);
 }
 
+// SDK psram_configure_params() 와 같은 식. sys_hz 는 새 클럭.
+void clockCalcPsram(uint32_t sys_hz, clock_psram_t *p)
+{
+  uint32_t div = (sys_hz + PICO_DEFAULT_PSRAM_MAX_FREQ - 1) / PICO_DEFAULT_PSRAM_MAX_FREQ;
+  uint32_t period_fs;
+  int32_t  min_desel;
+
+  if (div == 1 && sys_hz > 100000000) div = 2;
+  p->div     = div;
+  p->rxdelay = div + ((sys_hz / div) > 100000000 ? 1 : 0);
+
+  period_fs     = (uint32_t)(1000000000000000ull / sys_hz);
+  p->max_select = (uint32_t)(((uint64_t)PICO_DEFAULT_PSRAM_MAX_SELECT * 1000000ull) / (64ull * period_fs));
+  min_desel     = (int32_t)((PICO_DEFAULT_PSRAM_MIN_DESELECT * 1000000 + (period_fs - 1)) / period_fs) - (int32_t)((div + 1) / 2);
+  p->min_deselect = min_desel > 0 ? (uint32_t)min_desel : 0;
+}
+
+void clockGetPsram(clock_psram_t *p)
+{
+  uint32_t t = qmi_hw->m[1].timing;
+
+  p->div          = (t & QMI_M1_TIMING_CLKDIV_BITS) >> QMI_M1_TIMING_CLKDIV_LSB;
+  p->rxdelay      = (t & QMI_M1_TIMING_RXDELAY_BITS) >> QMI_M1_TIMING_RXDELAY_LSB;
+  p->max_select   = (t & QMI_M1_TIMING_MAX_SELECT_BITS) >> QMI_M1_TIMING_MAX_SELECT_LSB;
+  p->min_deselect = (t & QMI_M1_TIMING_MIN_DESELECT_BITS) >> QMI_M1_TIMING_MIN_DESELECT_LSB;
+}
+
+// QMI 창 1 타이밍만 바꾼다 (COOLDOWN · PAGEBREAK 는 SDK 가 넣은 값 그대로)
+void __no_inline_not_in_flash_func(clockSetPsram)(const clock_psram_t *p)
+{
+  uint32_t irq = save_and_disable_interrupts();
+  uint32_t t;
+
+  while (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS) { }
+
+  t  = qmi_hw->m[1].timing;
+  t &= ~(QMI_M1_TIMING_CLKDIV_BITS | QMI_M1_TIMING_RXDELAY_BITS |
+         QMI_M1_TIMING_MAX_SELECT_BITS | QMI_M1_TIMING_MIN_DESELECT_BITS);
+  t |= (p->div          << QMI_M1_TIMING_CLKDIV_LSB)       & QMI_M1_TIMING_CLKDIV_BITS;
+  t |= (p->rxdelay      << QMI_M1_TIMING_RXDELAY_LSB)      & QMI_M1_TIMING_RXDELAY_BITS;
+  t |= (p->max_select   << QMI_M1_TIMING_MAX_SELECT_LSB)   & QMI_M1_TIMING_MAX_SELECT_BITS;
+  t |= (p->min_deselect << QMI_M1_TIMING_MIN_DESELECT_LSB) & QMI_M1_TIMING_MIN_DESELECT_BITS;
+  qmi_hw->m[1].timing = t;
+
+  __dsb();
+  __isb();
+  restore_interrupts(irq);
+}
+
 void clockSetPeri(uint32_t sys_hz)
 {
   uint32_t peri_hz = sys_hz;
@@ -191,6 +259,22 @@ void clockApplySys(void *param)
   uint32_t div = p->div, rxdelay = p->rxdelay;
   uint     vco = p->vco, pd1 = p->pd1, pd2 = p->pd2;
 
+  bool          is_psram = psram_is_available();
+  clock_psram_t ps_old, ps_new, ps_mid;
+
+  if (is_psram)
+  {
+    clockGetPsram(&ps_old);
+    clockCalcPsram(new_hz, &ps_new);
+
+    // 바꾸는 동안 두 클럭 모두에서 안전한 값: 분주 · RXDELAY 는 빠른 클럭 쪽 (느린 클럭에서는 SCK 만
+    // 느려진다), MAX_SELECT 는 작은 쪽 (CS 를 오래 잡지 않게), MIN_DESELECT 는 큰 쪽.
+    ps_mid = (mhz >= cur_mhz) ? ps_new : ps_old;
+    ps_mid.max_select   = MIN(ps_old.max_select, ps_new.max_select);
+    ps_mid.min_deselect = MAX(ps_old.min_deselect, ps_new.min_deselect);
+    clockSetPsram(&ps_mid);
+  }
+
   if (mhz >= cur_mhz)
   {
     vreg_set_voltage(p_vreg->vreg);
@@ -205,6 +289,12 @@ void clockApplySys(void *param)
     clockSetPeri(new_hz);
     clockSetFlash(div, rxdelay);
     vreg_set_voltage(p_vreg->vreg);
+  }
+
+  if (is_psram)
+  {
+    clockSetPsram(&ps_new);
+    psram_set_params(ps_new.div, ps_new.rxdelay, ps_new.max_select, ps_new.min_deselect);
   }
 }
 
@@ -301,6 +391,15 @@ static void clockPrintInfo(void)
   cliPrintf("vreg       : %s V\n", clockVregStr(vreg_get_voltage()));
   cliPrintf("flash      : div %d, rxdelay %d, sck %d MHz (timing 0x%08X)\n",
             (int)div, (int)rxd, (int)(clock_get_hz(clk_sys)/1000000/(div ? div : 1)), (int)timing);
+  if (psram_is_available())
+  {
+    clock_psram_t ps;
+
+    clockGetPsram(&ps);
+    cliPrintf("psram      : div %d, rxdelay %d, sck %d MHz, max_sel %d, min_desel %d (timing 0x%08X)\n",
+              (int)ps.div, (int)ps.rxdelay, (int)(clock_get_hz(clk_sys)/1000000/(ps.div ? ps.div : 1)),
+              (int)ps.max_select, (int)ps.min_deselect, (int)qmi_hw->m[1].timing);
+  }
   cliPrintf("temp       : %d.%d C\n", (int)clockGetTemp(), (int)(clockGetTemp()*10) % 10);
 }
 

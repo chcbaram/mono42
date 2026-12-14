@@ -60,8 +60,18 @@
 #define MONO42_LCD_RST_PIN      47
 #define MONO42_LCD_TE_PIN       35
 
-// --- PSRAM ---
+// --- PSRAM (APS6404L 8 MB, QMI CS1) ---
 #define MONO42_PSRAM_CS_PIN     0
+
+// SDK hardware_psram 이 main() 전에 켠다 (runtime_init_setup_psram, 30).
+// 크기는 링커의 PSRAM 영역 (0x11000000, __psram / __uninitialized_psram) 에도 쓰인다.
+#ifndef PICO_PSRAM_CS_PIN
+#define PICO_PSRAM_CS_PIN       MONO42_PSRAM_CS_PIN
+#endif
+// pico_cmake_set_default PICO_PSRAM_SIZE_BYTES = (8 * 1024 * 1024)
+#ifndef PICO_PSRAM_SIZE_BYTES
+#define PICO_PSRAM_SIZE_BYTES   (8 * 1024 * 1024)
+#endif
 
 // --- 터치 (LCD 커넥터, I2C1) ---
 #define MONO42_TP_INT_PIN       2

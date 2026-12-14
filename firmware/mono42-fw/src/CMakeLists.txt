@@ -37,6 +37,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_watchdog
   hardware_adc                  # 칩 온도 (clock)
   hardware_vreg
+  hardware_psram                # PSRAM (main 전에 SDK 가 켠다, 30)
   tinyusb_device
   cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h
 
@@ -56,9 +57,11 @@ target_compile_definitions(${PRJ_NAME} PRIVATE
 pico_enable_stdio_usb(${PRJ_NAME} 0)
 pico_enable_stdio_uart(${PRJ_NAME} 0)
 
-# 모듈 등록 테이블 .module (MODULE_DEF) 을 플래시에 더한다 — SDK 기본 링커 스크립트의 확장 자리 (26)
+# SDK 기본 링커 스크립트의 확장 자리 (빈 SDK 원본을 덮는다)
+#   section_extra_post_text.incl : 모듈 등록 테이블 .module (MODULE_DEF, 26) — 플래시
+#   section_extra_post_data.incl : .psram_bss (공용 psram.h 의 PSRAM_BSS, 30) — PSRAM
 pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/ldscript
-  FILES section_extra_post_text.incl
+  FILES section_extra_post_text.incl section_extra_post_data.incl
 )
 
 pico_add_extra_outputs(${PRJ_NAME})

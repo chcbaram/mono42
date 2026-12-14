@@ -66,6 +66,11 @@
 #define      HW_FLASH_USER_SIZE     0x010000
 #define      HW_FLASH_TEST_ADDR     0xFFF000          // `flash test` 전용 (user 맨 끝 4 KB)
 
+//-- PSRAM (APS6404L 8 MB, QMI 창 1 = 0x11000000)
+//
+// 초기화는 SDK (main 전). 클럭을 바꿀 때 타이밍은 clock.c 가 같이 바꾼다 (docs/30-psram.md).
+#define _USE_HW_PSRAM
+
 //-- SWTIMER
 //
 #define _USE_HW_SWTIMER
@@ -124,6 +129,7 @@
 #define _USE_CLI_HW_FAULT           1
 #define _USE_CLI_HW_FLASH           1
 #define _USE_CLI_HW_CLOCK           1
+#define _USE_CLI_HW_PSRAM           1
 #define _USE_CLI_HW_THREAD          1
 
 

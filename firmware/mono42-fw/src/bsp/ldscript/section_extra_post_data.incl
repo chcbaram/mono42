@@ -1,0 +1,19 @@
+/*
+ * PSRAM_BSS (공용 psram.h) — mono42 30
+ *
+ * pico-sdk 2.3.0 기본 링커 스크립트는 이 파일을 data 뒤에 INCLUDE 한다 (비어 있는 SDK 원본을 덮는다).
+ * SDK 의 PSRAM 섹션 (.psram_load · .psram_noload, __psram / __uninitialized_psram) 뒤에 이어 놓는다.
+ * NOLOAD — psramInit() 이 0 으로 채운다. 그 전에는 PSRAM_BSS 변수를 쓰면 안 된다.
+ * 심볼 이름은 IMXRT1186 판과 같다.
+ */
+SECTIONS
+{
+    .psram_bss (NOLOAD) :
+    {
+        . = ALIGN(32);
+        __psram_bss_start__ = .;
+        *(.psram_bss*)
+        . = ALIGN(32);
+        __psram_bss_end__ = .;
+    } > PSRAM
+}

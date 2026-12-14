@@ -21,6 +21,7 @@
 #include "button.h"
 #include "flash.h"
 #include "clock.h"
+#include "psram.h"
 #include "qbuffer.h"
 
 
