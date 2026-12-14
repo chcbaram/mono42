@@ -35,6 +35,7 @@ bool     st7305WaitDone(uint32_t timeout_ms);
 void     st7305SetTeSync(bool enable);              // 보내기 전에 TE (V-blank) 를 기다린다
 bool     st7305GetTeSync(void);
 uint32_t st7305GetTeHz(void);
+uint32_t st7305GetFps(void);                       // 지난 1 초 동안 보낸 프레임 수
 void     st7305SetInvert(bool enable);
 void     st7305DisplayOn(bool enable);
 uint32_t st7305SetSpeed(uint32_t hz);               // 돌려주는 값 = 실제 SCK

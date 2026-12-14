@@ -72,6 +72,9 @@ static volatile uint32_t te_period = 0;       // TE 간격 (us)
 static uint32_t pack_us    = 0;
 static uint32_t wait_us    = 0;               // TE 를 기다린 시간
 static uint32_t frame_cnt  = 0;
+static uint32_t fps        = 0;
+static uint32_t fps_cnt    = 0;               // 지금 1 초 창에서 센 프레임
+static uint32_t fps_ms     = 0;
 
 static uint8_t  pnl_buf[PNL_BYTES] __attribute__((aligned(4)));
 
@@ -237,6 +240,15 @@ bool st7305Write(const uint8_t *p_fb)
   tx_begin = time_us_32();
   dma_channel_transfer_from_buffer_now(dma_ch, pnl_buf, PNL_BYTES);
   frame_cnt++;
+
+  uint32_t now = millis();
+  fps_cnt++;
+  if (now - fps_ms >= 1000)
+  {
+    fps     = (now - fps_ms < 2000) ? fps_cnt : 0;
+    fps_cnt = 0;
+    fps_ms  = now;
+  }
   return true;
 }
 
@@ -264,6 +276,12 @@ void st7305SetTeSync(bool enable)
 bool st7305GetTeSync(void)
 {
   return te_sync;
+}
+
+uint32_t st7305GetFps(void)
+{
+  // 2 초 넘게 보내지 않았으면 0
+  return (millis() - fps_ms < 2000) ? fps : 0;
 }
 
 uint32_t st7305GetTeHz(void)
@@ -503,8 +521,8 @@ static void cliCmd(cli_args_t *args)
     cliPrintf("te       : %d Hz, count %d, sync %s\n", (int)st7305GetTeHz(), (int)te_count,
               te_sync ? "on" : "off");
     cliPrintf("invert   : %s\n", is_invert ? "on" : "off");
-    cliPrintf("frame    : %d, pack %d us, wait %d us, send %d us\n",
-              (int)frame_cnt, (int)pack_us, (int)wait_us, (int)tx_us);
+    cliPrintf("frame    : %d, %d fps, pack %d us, wait %d us, send %d us\n",
+              (int)frame_cnt, (int)st7305GetFps(), (int)pack_us, (int)wait_us, (int)tx_us);
     ret = true;
   }
 

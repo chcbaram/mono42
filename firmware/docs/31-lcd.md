@@ -26,6 +26,7 @@
 | `st7305Write(fb)` | 앞 전송을 기다린다 → 돌려 묶기 (SRAM 버퍼) → (TE 동기면 TE 를 기다린다) → DMA 로 보내기 시작하고 돌아온다. 돌아온 뒤 fb 를 바로 고쳐도 된다 |
 | `st7305IsBusy()` · `st7305WaitDone()` | 전송이 끝났나 |
 | `st7305SetTeSync()` · `st7305GetTeHz()` | TE 동기 켜기/끄기 (기본 켬), TE 주파수 |
+| `st7305GetFps()` | 지난 1 초 동안 보낸 프레임 수 (2 초 넘게 안 보내면 0) |
 | `st7305SetSpeed(hz)` | SPI SCK. 돌려주는 값은 실제 값 (clk_peri 를 짝수로 나눈 값) |
 | `st7305SetInvert()` · `st7305DisplayOn()` | 반전 · 켜고 끄기 |
 
@@ -90,10 +91,11 @@
 
 - **위쪽:** MONO42 와 버전
 - **정보 줄** (`info_items[]`, 기능이 늘면 한 줄 더한다):
-  - FW · CPU (클럭) · TEMP (칩 온도) · PSRAM · LCD (SPI · TE)
+  - FW · CPU (클럭) · TEMP (칩 온도) · PSRAM · LCD (SPI · TE · fps)
   - USB (연결 여부, CLI · DATA 포트가 열렸는지) · GPIO (입력 핀 레벨) · HEAP · UPTIME
 - **아래쪽:** 버튼 8개를 기기 배치대로 그린다. 누르면 칸이 채워지고 비트맵 값도 나온다.
 - 그리기는 파일 안의 작은 1비트 도우미 (점 · 네모 · 글자) 로 한다. 글꼴은 공용 `lcd/lcd_fonts.h` · `lcd_fonts.c` 를 그대로 가져왔다 (모든 프로젝트가 한 판). 런처의 `lcd.c` 가 생기면 이 도우미를 걷어낸다.
+- LCD 줄의 fps 는 실제로 보낸 프레임 수다. 정보 화면은 바뀔 때만 그리므로 평소 1 fps 안팎이고, 로고 재생 중에는 27 fps (TE) 가 나온다 (실측).
 - `info off` 면 화면을 건드리지 않는다. `st7305 pattern` 을 볼 때 쓴다.
 
 ## 5. GPIO (`hw/driver/gpio.c`)

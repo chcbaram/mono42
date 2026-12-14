@@ -271,8 +271,8 @@ void itemPsram(char *buf, uint32_t len)
 void itemLcd(char *buf, uint32_t len)
 {
   uint32_t spi = st7305GetSpeed();
-  snprintf(buf, len, "%dx%d, SPI %d.%d MHz, TE %d Hz", ST7305_WIDTH, ST7305_HEIGHT,
-           (int)(spi / 1000000), (int)(spi / 100000 % 10), (int)st7305GetTeHz());
+  snprintf(buf, len, "%dx%d, SPI %d.%d MHz, TE %d Hz, %d fps", ST7305_WIDTH, ST7305_HEIGHT,
+           (int)(spi / 1000000), (int)(spi / 100000 % 10), (int)st7305GetTeHz(), (int)st7305GetFps());
 }
 
 void itemUsb(char *buf, uint32_t len)
