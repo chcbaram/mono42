@@ -1,4 +1,4 @@
-# mono42
+# MONO42
 
 MONO42 휴대용 게임기 (RP2350B, 4.2" RLCD 400×300 1비트) 의 기기 쪽 저장소 — 회로도와 펌웨어.
 게임을 만들고 기기에 넣는 PC 앱은 [mono42-studio](https://github.com/chcbaram/mono42-studio).
