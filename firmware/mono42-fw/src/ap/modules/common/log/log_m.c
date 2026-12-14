@@ -17,17 +17,17 @@
  */
 
 
-static bool logMgrInit(void);
+static bool logModuleInit(void);
 static void logThread(void const *arg);
 
 MODULE_DEF(log)
 {
   .name     = "log",
   .priority = MODULE_PRI_1,
-  .init     = logMgrInit,
+  .init     = logModuleInit,
 };
 
-bool logMgrInit(void)
+bool logModuleInit(void)
 {
   return threadCreate("log", logThread, NULL, _HW_DEF_THREAD_LOG_PRI, _HW_DEF_THREAD_LOG_STACK);
 }

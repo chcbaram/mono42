@@ -38,12 +38,11 @@ usb · cli · log 스레드는 `ap.c` 가 직접 만들지 않고 각 모듈이 
 | 파일 | |
 |---|---|
 | `ap/modules/module.h` · `module.c` | xiao 그대로. `.module` 섹션의 `_smodule ~ _emodule` 을 훑어 우선순위 순으로 `init`, CLI `module info` |
-| `ap/modules/common/{usb,cli,log}/*_mgr.c` | xiao 에서 가져와 이름만 바꿈 (`_m` → `_mgr`, `xxxModuleInit` → `xxxMgrInit`, 아래 이름 규칙). usb 는 스레드 몸통이 `usbWaitEvent(10)` → `usbUpdate()` |
+| `ap/modules/common/{usb,cli,log}/*_m.c` | xiao 그대로. usb 만 스레드 몸통이 `usbWaitEvent(10)` → `usbUpdate()` |
 | `bsp/ldscript/section_extra_post_text.incl` | `.module` 섹션 (이 보드 전용) |
 
 - **링커**: pico-sdk 2.3.0 의 기본 링커 스크립트는 조각 (`script_include/*.incl`) 으로 나뉘어 있고, `section_extra_post_text.incl` (비어 있음) 을 덮어 플래시에 섹션을 더하라고 열어 두었다. `pico_add_linker_script_override_path` 로 `bsp/ldscript` 를 먼저 보게 한다. SDK 링커 스크립트 전체를 복사하지 않는다.
 - 조각 파일은 `SECTIONS { }` 로 감싸고 영역은 별칭 `TEXT_STORE` 를 쓴다 (안 감싸면 `ld: syntax error`).
-- **이름 규칙 (2026-12-15 바꿈, xiao 와 다르다)**: 파일은 폴더 이름 = 파일 이름, hw · common 에 같은 이름이 있으면 `_mgr` (`cli_mgr.c`). 함수는 모든 모듈이 `.init = xxxMgrInit`, `.update = xxxMgrUpdate`, 스레드 본체 `xxxThread`. `MODULE_DEF(cli)` 와 `module info` 이름 (`cli`) 은 그대로. hw 드라이버 `cliInit()` 과 ap 모듈 `cliMgrInit()` 이 이름만으로 갈린다.
 - `logBoot(false)` 는 `hwInit` 끝에서 `apInit` 의 `moduleInit()` · `threadBegin()` 뒤로 옮겼다 → `log boot` 에 모듈 결과 · 스레드 생성 · 남은 힙까지 남는다.
 
 ### 바뀐 곳

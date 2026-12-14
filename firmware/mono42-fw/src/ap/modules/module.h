@@ -12,11 +12,11 @@ extern "C" {
  * 모듈 — 기능 묶음 하나 (FRDM-IMXRT1186 의 module 과 같은 방식)
  *
  *   ap/modules/<묶음>/<이름>.c 에 MODULE_DEF 로 자기를 등록한다 (.module 섹션).
- *   이름 (mono42 2026-12-15 — xiao 판의 _m · xxxModuleInit 에서 바꿨다, docs/00-context.md):
- *     파일 : 폴더 이름 = 파일 이름 (boot/boot.c).
- *            hw · common 에 같은 이름의 파일이 있으면 _mgr (common/log/log_mgr.c).
+ *   이름 (12-project-skeleton.md 2절, 2026-12-12):
+ *     파일 : 폴더 이름 = 파일 이름 (boot/boot.c, common/dev/dev.c).
+ *            hw · common 에 같은 이름의 파일이 있으면 _m (common/log/log_m.c, board/led/led_m.c, 2026-12-13).
  *            스레드인지 update 인지는 파일 이름에 넣지 않는다
- *     함수 : .init = xxxMgrInit, .update = xxxMgrUpdate (모든 모듈), 스레드 본체 = xxxThread
+ *     함수 : .init = xxxModuleInit, .update = xxxModuleUpdate, 스레드 본체 = xxxThread
  *   init()   : 우선순위 순서로 한 번. 스레드가 필요하면 여기서 threadCreate() 로 등록한다.
  *   update() : 스레드가 따로 필요 없는 가벼운 일. apMain 의 moduleUpdate() 가 계속 부른다.
  *

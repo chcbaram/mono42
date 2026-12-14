@@ -49,7 +49,6 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-15 | **공용 `psram.h` 는 FRDM-IMXRT1186 판** (`IsInit · GetAddr · GetLength` + `PSRAM_BSS`) | RP2350 PSRAM 은 늘 메모리처럼 보여 (XIP) `Read/Write/XipMode` 판이 맞지 않는다. 주소 상수는 칩 것이라 `psram.c` 안에 (30) |
 | 2026-12-15 | **할당기는 TLSF (mattconte, 원본 `lib/tlsf`)** — 공용 `mem.h` 는 PSRAM 범용 힙, 두 단계 풀 `mpool` (SRAM → PSRAM) 은 보드 전용 | Lua 는 작은 블록을 아주 자주 받는다 (연결 리스트는 블록 수만큼 훑음). PSRAM 은 캐시를 놓치면 SRAM 의 10 ~ 14 배 → SRAM 먼저. 공용 `mem.h` 는 영역 하나라 두 단계를 못 담아 보드 전용 `mpool` 로 (30) |
 | 2026-12-15 | **`hwInit` 은 `#ifdef` 없이 차례로 부른다** (xiao 처럼) | 이 펌웨어는 기능을 다 켠다. 끌 때는 `_USE_HW_*` 와 그 줄을 같이 지운다 |
-| 2026-12-15 | **모듈 이름 규칙: 겹치면 파일 `_mgr`, 함수는 모든 모듈 `xxxMgrInit` · `xxxMgrUpdate`** (xiao 의 `_m` · `xxxModuleInit` 에서 바꿈) | `_m` 은 뜻이 약하고 파일 (`_m`) 과 함수 (`Module`) 의 모양이 달랐다. hw 드라이버 `cliInit` 과 ap 모듈 `cliMgrInit` 이 이름으로 갈린다. `module.h` 머리 주석도 고쳐 xiao 판과 다르다 (26) |
 | 2026-12-14 | watchdog scratch 는 **[0] [1] 만** 쓴다 | [2] [3] 은 BOOTROM 재부팅, [4]~[7] 은 `watchdog_reboot()` 이 쓴다. 실기에서 깨졌다 ([20](20-skeleton.md) 3절) |
 | 2026-12-14 | LCD 방향 = **회전 2번** (화면 `(x,y)` → 패널 `(y, 399−x)`) | 실기에서 D-pad 좌우로 확인 |
 
