@@ -62,6 +62,10 @@ bool hwInit(void)
   buttonInit();       // swtimer 1 ms 틱을 쓰므로 swtimerInit() 뒤
 #endif
 
+#ifdef _USE_HW_FLASH
+  flashInit();        // swtimer 핸들 (flash test) 을 받으므로 swtimerInit() 뒤
+#endif
+
 #ifdef _USE_HW_LOG
   // 여기까지가 부팅이다. 이후 로그는 boot 버퍼에 쌓지 않는다 (CLI `log boot` 로 본다).
   logBoot(false);

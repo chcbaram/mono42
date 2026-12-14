@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261215R2"
+#define _DEF_FIRMWATRE_VERSION    "V261215R3"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -31,6 +31,17 @@
 //
 // HardFault · panic · assert 를 리셋을 넘는 RAM 에 기록하고 리셋한다 (docs/23-fault.md).
 #define _USE_HW_FAULT
+
+//-- FLASH (내장 QSPI NOR W25Q128)
+//
+// 주소는 플래시 오프셋 (XIP 주소 아님). 쓸 수 있는 곳은 user 영역뿐 (docs/24-flash.md).
+#define _USE_HW_FLASH
+#define      HW_FLASH_SIZE          (16*1024*1024)
+#define      HW_FLASH_SECTOR_SIZE   4096              // 지우기 단위
+#define      HW_FLASH_PAGE_SIZE     256               // 쓰기 단위
+#define      HW_FLASH_USER_BEGIN    0xFF0000          // 맨 끝 64 KB — 설정 저장 등
+#define      HW_FLASH_USER_SIZE     0x010000
+#define      HW_FLASH_TEST_ADDR     0xFFF000          // `flash test` 전용 (user 맨 끝 4 KB)
 
 //-- SWTIMER
 //
@@ -88,6 +99,7 @@
 #define _USE_CLI_HW_LOG             1
 #define _USE_CLI_HW_BUTTON          1
 #define _USE_CLI_HW_FAULT           1
+#define _USE_CLI_HW_FLASH           1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).

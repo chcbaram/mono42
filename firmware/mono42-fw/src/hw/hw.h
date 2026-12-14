@@ -18,6 +18,7 @@
 #include "log.h"
 #include "swtimer.h"
 #include "button.h"
+#include "flash.h"
 #include "qbuffer.h"
 
 
