@@ -7,6 +7,7 @@
 
 #include "hw_def.h"
 
+#include "osal/thread.h"
 #include "reset.h"
 #include "fault.h"
 #include "led.h"

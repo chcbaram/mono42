@@ -3,19 +3,15 @@
 
 
 /*
- * bsp — 클럭 · 시간 · 1ms 틱
+ * bsp — 시간 · 1ms 틱 · delay
  *
- * RTOS 가 없다 (docs/00-context.md 열린 질문). 그래서 qmk-link 처럼
- * delay() 가 기다리는 동안 cliLoopIdle() 을 돌린다. CLI 명령 안에서 delay() 를 써도
- * USB 처리가 멈추지 않는다. 대신 delay() 를 부르는 쪽은 그 사이 USB · 로그 처리가
- * 끼어들 수 있음을 전제해야 한다.
+ * delay() 는 스케줄러가 돌면 osDelay (다른 태스크가 돈다), 아니면 바쁜 대기 (26).
+ *   RTOS 이전 (20 ~ 25) 에는 기다리는 동안 cliLoopIdle() 로 USB 를 돌렸다 — 이제 USB 는 자기 태스크가 돈다.
  *
- * 1ms 틱 : SDK repeating timer 로 swtimerISR() 를 부른다 (xiao 는 FreeRTOS 틱 훅).
- *          콜백은 인터럽트 문맥이다 — swtimer 콜백은 짧게.
+ * 1ms 틱 : SDK repeating timer 로 swtimerISR() 를 부른다 (인터럽트 문맥 — swtimer 콜백은 짧게).
+ *          FreeRTOS 틱과 따로다. 버튼 스캔 (22) 이 쓴다.
  */
 
-
-extern void cliLoopIdle(void);    // ap.c
 
 #ifdef _USE_HW_SWTIMER
 extern void swtimerISR(void);
@@ -35,8 +31,6 @@ static bool bspTickCallback(repeating_timer_t *rt)
 
 bool bspInit(void)
 {
-  // 클럭은 SDK 기본값 (150MHz) 그대로. 올리는 것은 55단계에서 본다.
-
 #ifdef _USE_HW_SWTIMER
   // 음수 = 콜백 시작 간격으로 1ms (끝난 뒤부터가 아니다)
   add_repeating_timer_ms(-1, bspTickCallback, NULL, &tick_timer);
@@ -47,15 +41,14 @@ bool bspInit(void)
 
 void delay(uint32_t time_ms)
 {
-  uint32_t pre_time;
-
-  pre_time = millis();
-
-  // 기다리는 동안 cliLoopIdle() 을 돌린다 (위 주석).
-  while (millis() - pre_time < time_ms)
+#ifdef _USE_HW_RTOS
+  if (rtosIsRunning())
   {
-    cliLoopIdle();
+    osDelay(time_ms);
+    return;
   }
+#endif
+  busy_wait_ms(time_ms);
 }
 
 uint32_t millis(void)

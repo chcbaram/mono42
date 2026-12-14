@@ -10,8 +10,12 @@ bool hwInit(void)
 #endif
 
 #ifdef _USE_HW_LOG
-  // 로그는 버퍼에 쌓기만 한다. 보내기는 cliLoopIdle() 의 logUpdate() 가 CDC 1 이 열렸을 때.
+  // 로그는 버퍼에 쌓기만 한다. 보내기는 log 스레드 (ap.c) 가 CDC 1 이 열렸을 때.
   logInit();
+#endif
+
+#ifdef _USE_HW_THREAD
+  threadInit();       // 스레드는 apInit 에서 등록하고 threadBegin() 이 한꺼번에 만든다
 #endif
 
 #ifdef _USE_HW_RESET

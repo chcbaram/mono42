@@ -27,6 +27,12 @@ set(CMAKE_CXX_STANDARD 17)
 
 include(${PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 
+# FreeRTOS SMP (26). 공식 커널 V11.3.3 서브모듈 + RP2350_ARM_NTZ 포트 (Community-Supported-Ports 서브모듈).
+# FreeRTOSConfig.h 는 src/bsp/rtos 에 둔다.
+set(FREERTOS_KERNEL_PATH ${FIRM_SDK}/FreeRTOS-Kernel)
+set(FREERTOS_CONFIG_FILE_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/src/bsp/rtos)
+include(${FREERTOS_KERNEL_PATH}/portable/ThirdParty/Community-Supported-Ports/GCC/RP2350_ARM_NTZ/FreeRTOS_Kernel_import.cmake)
+
 project(${PRJ_NAME}
   LANGUAGES C CXX ASM
 )

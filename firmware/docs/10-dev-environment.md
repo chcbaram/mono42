@@ -23,9 +23,11 @@
 git clone <저장소> mono42 && cd mono42
 git submodule update --init                                             # pico-sdk
 git -C firmware/firm-sdk/pico-sdk submodule update --init lib/tinyusb   # tinyusb 만
+git -C firmware/firm-sdk/FreeRTOS-Kernel submodule update --init \
+    portable/ThirdParty/Community-Supported-Ports                        # RP2350 포트만 (26)
 ```
 
-`--recursive` 는 쓰지 않는다 (무선용 서브모듈까지 받는다).
+`--recursive` 는 쓰지 않는다 (무선용 서브모듈 · 다른 칩 포트까지 받는다). FreeRTOS-Kernel 은 V11.3.3 태그, 래퍼 `mono42-fw/src/lib/cmsis_rtos2/` 는 원본 복사 (그 폴더 `SOURCES.md`).
 
 ## 3. 빌드 · 굽기
 

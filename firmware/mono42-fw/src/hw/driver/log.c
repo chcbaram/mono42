@@ -22,13 +22,8 @@
  *   LOG 패킷: 02 FD | TYPE 0x03 | CMD 0x0000 | ERR 0x0000 | LEN u16 | 글자 | CHECKSUM
  */
 
-/*
- * mono42: RTOS 가 없다 (docs/00-context.md). 로그 스레드 대신 cliLoopIdle() 이 logUpdate() 를 부른다.
- *         잠금은 비워 두고, logUpdate() 가 자기 안에서 다시 불리는 것만 막는다
- *         (uartWrite → cdcWrite → delay → cliLoopIdle → logUpdate).
- */
-#define lock()
-#define unLock()
+#define lock()      xSemaphoreTake(mutex_lock, portMAX_DELAY);
+#define unLock()    xSemaphoreGive(mutex_lock);
 
 #define LOG_PKT_TYPE        0x03
 #define LOG_PKT_DATA_MAX    256
@@ -65,7 +60,8 @@ static uint32_t log_baud = 115200;
 static char print_buf[256];
 static uint8_t pkt_buf[9 + LOG_PKT_DATA_MAX + 1];
 
-static bool is_updating = false;
+static SemaphoreHandle_t mutex_lock;
+static SemaphoreHandle_t sem_wake;     // logPrintf → 로그 스레드 깨우기
 
 
 #if CLI_USE(HW_LOG)
@@ -80,6 +76,9 @@ static uint32_t logPacketMake(uint8_t *p_pkt, uint8_t *p_data, uint16_t length);
 
 bool logInit(void)
 {
+  mutex_lock = xSemaphoreCreateMutex();
+  sem_wake   = xSemaphoreCreateBinary();
+
   log_buf_boot.line_index     = 0;
   log_buf_boot.buf_length     = 0;
   log_buf_boot.buf_length_max = LOG_BOOT_BUF_MAX;
@@ -160,14 +159,17 @@ void logPrintf(const char *fmt, ...)
   }
 
   unLock();
+
+  if (len > 0 && is_enable)
+  {
+    xSemaphoreGive(sem_wake);
+  }
 }
 
 bool logWait(uint32_t timeout_ms)
 {
-  // RTOS 가 없어서 기다리지 않는다. 보낼 것이 있는지만 알린다.
-  (void)timeout_ms;
   if (is_init != true) return false;
-  return qbufferAvailable(&pend_q) > 0;
+  return xSemaphoreTake(sem_wake, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
 }
 
 bool logUpdate(void)
@@ -178,10 +180,7 @@ bool logUpdate(void)
 
   if (is_init != true) return false;
   if (is_open != true) return false;
-  if (is_updating) return false;      // 자기 안에서 다시 불렸다 (위 mono42 주석)
   // CDC 1 로 받는 것은 cmd 모듈이 읽는다 (43). 여기서 비우지 않는다
-
-  is_updating = true;
 
   while (1)
   {
@@ -205,7 +204,6 @@ bool logUpdate(void)
     pkt_cnt++;
   }
 
-  is_updating = false;
   return true;
 }
 

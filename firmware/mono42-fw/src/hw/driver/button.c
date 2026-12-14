@@ -90,6 +90,7 @@ static const button_pin_t button_pin[BUTTON_MAX_CH] =
 static button_t     button_tbl[BUTTON_MAX_CH];    // 1 ms 틱 (인터럽트) 전용
 static button_pub_t button_pub;                   // 1 ms 틱 전용 (발행 원본)
 static button_pub_t button_shared;                // 공유본. 임계구간에서만 복사한다.
+static spin_lock_t *button_lock;                  // 공유본 보호 (두 코어 · 인터럽트)
 static bool is_init = false;
 
 
@@ -104,6 +105,8 @@ bool buttonInit(void)
   // 비트맵으로 채널을 다루므로 32채널까지만 지원한다.
   //
   assert(BUTTON_MAX_CH <= 32);
+
+  button_lock = spin_lock_init(spin_lock_claim_unused(true));
 
   for (int i=0; i<BUTTON_MAX_CH; i++)
   {
@@ -237,22 +240,22 @@ void buttonUpdate(void)
 }
 
 // 공유본 갱신/복사.
-//   writer 는 1 ms 틱 인터럽트, reader 는 메인 루프다. 메인 루프가 복사하는 도중에
-//   틱이 끼어들면 반쯤 바뀐 값을 읽으므로 memcpy 구간만 인터럽트를 막는다.
-//   (코어 1 에서 읽게 되면 spin lock 으로 바꾼다)
+//   writer 는 1 ms 틱 인터럽트 (코어 0), reader 는 어느 코어의 태스크든 될 수 있다 (26 SMP).
+//   인터럽트만 막으면 다른 코어는 막지 못하므로 하드웨어 spin lock 을 쓴다
+//   (spin_lock_blocking 은 이 코어의 인터럽트도 같이 막는다). memcpy 구간만 쥔다.
 //
 void buttonPublish(void)
 {
-  uint32_t irq = save_and_disable_interrupts();
+  uint32_t irq = spin_lock_blocking(button_lock);
   memcpy(&button_shared, &button_pub, sizeof(button_pub_t));
-  restore_interrupts(irq);
+  spin_unlock(button_lock, irq);
 }
 
 void buttonCopy(button_pub_t *p_dst)
 {
-  uint32_t irq = save_and_disable_interrupts();
+  uint32_t irq = spin_lock_blocking(button_lock);
   memcpy(p_dst, &button_shared, sizeof(button_pub_t));
-  restore_interrupts(irq);
+  spin_unlock(button_lock, irq);
 }
 
 bool buttonGetPin(uint8_t ch)

@@ -7,10 +7,25 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261215R4"
+#define _DEF_FIRMWATRE_VERSION    "V261215R5"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
+
+//-- RTOS (26) — FreeRTOS V11.3.3 SMP (코어 2), API 는 CMSIS-RTOS2 (xiao 와 같다)
+//
+#define _USE_HW_RTOS
+#define _USE_HW_THREAD
+#define      HW_THREAD_MAX_CNT      16
+
+#define _HW_DEF_THREAD_MAIN_PRI         osPriorityNormal
+#define _HW_DEF_THREAD_MAIN_STACK       (2*1024)
+#define _HW_DEF_THREAD_CLI_PRI          osPriorityNormal
+#define _HW_DEF_THREAD_CLI_STACK        (4*1024)
+#define _HW_DEF_THREAD_USB_PRI          osPriorityAboveNormal
+#define _HW_DEF_THREAD_USB_STACK        (2*1024)
+#define _HW_DEF_THREAD_LOG_PRI          osPriorityBelowNormal
+#define _HW_DEF_THREAD_LOG_STACK        (1536)
 
 //-- CLOCK (25)
 //
@@ -108,6 +123,7 @@
 #define _USE_CLI_HW_FAULT           1
 #define _USE_CLI_HW_FLASH           1
 #define _USE_CLI_HW_CLOCK           1
+#define _USE_CLI_HW_THREAD          1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).

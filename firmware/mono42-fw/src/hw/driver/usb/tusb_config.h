@@ -8,7 +8,7 @@
 /*
  * TinyUSB 설정 — 컴포짓 CDC × 2 (xiao-stm32c5 22 와 같은 구성)
  *   CDC 0 = CLI, CDC 1 = DATA (로그 · 패킷)
- * RTOS 가 없다. tud_task() 는 cliLoopIdle() → usbUpdate() 가 돌린다.
+ * CFG_TUSB_OS 는 SDK 기본 OPT_OS_PICO 그대로. tud_task() 는 usb 스레드가 돌린다 (26, usb.c).
  */
 
 #ifndef BOARD_TUD_RHPORT

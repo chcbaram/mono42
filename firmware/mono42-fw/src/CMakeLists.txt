@@ -11,6 +11,9 @@ add_executable(${PRJ_NAME}
   main.c
 
   ${SRC_FILES}
+
+  # CMSIS-RTOS2 API 를 FreeRTOS 위에 (ARM CMSIS-FreeRTOS, 고치지 않은 원본 — lib/cmsis_rtos2/SOURCES.md)
+  lib/cmsis_rtos2/cmsis_os2.c
 )
 
 target_include_directories(${PRJ_NAME} PUBLIC
@@ -18,6 +21,8 @@ target_include_directories(${PRJ_NAME} PUBLIC
   ap
   ap/modules
   bsp
+  bsp/rtos
+  lib/cmsis_rtos2
   common
   common/core
   common/hw/include
@@ -33,6 +38,10 @@ target_link_libraries(${PRJ_NAME}
   hardware_adc                  # 칩 온도 (clock)
   hardware_vreg
   tinyusb_device
+  cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h
+
+  FreeRTOS-Kernel
+  FreeRTOS-Kernel-Heap4
 
   # RESET 두 번 → BOOTSEL. main() 전에 도는 생성자가 알아서 처리한다.
   pico_bootsel_via_double_reset

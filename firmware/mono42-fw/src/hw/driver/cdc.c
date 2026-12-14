@@ -85,7 +85,7 @@ uint32_t cdcReadBuf(uint8_t ch, uint8_t *p_data, uint32_t length)
 
 /*
  * TX FIFO 에 넣기만 하고, 꽉 차서 더 못 넣을 때만 flush 하고 양보한다 (NUCLEO 와 같다).
- * mono42: RTOS 가 없어서 delay(1) 이 cliLoopIdle() → usbUpdate() 로 tud_task() 를 돌린다.
+ * tud_task() 는 usb 스레드가 돌린다 (26). FIFO 가 차면 delay(1) 로 기다린다.
  * 포트가 닫혀 있으면 버린다 (0 을 돌려준다).
  */
 uint32_t cdcWrite(uint8_t ch, uint8_t *p_data, uint32_t length)
@@ -149,8 +149,8 @@ void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *p_line_coding)
 
 // DTR · RTS 가 바뀔 때. DTR 이 켜지면 = 포트가 열렸다
 // 1200 bps 터치: 1200 bps 로 열었다가 닫으면(DTR 내림) BOOTSEL (RP2350 드라이브) 로 간다 (Arduino 와 같은 약속)
-// mono42: 이 콜백은 tud_task() 안에서 돈다. 여기서 delay() 로 기다리면 tud_task() 가 겹치므로
-//         표시만 하고 usbUpdate() 가 tud_task() 를 마친 뒤 리셋한다.
+// mono42: 이 콜백은 tud_task() 안에서 돈다. 응답이 나간 뒤 리셋하도록 표시만 하고
+//         usbUpdate() 가 tud_task() 를 마친 뒤 리셋한다.
 void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
 {
   (void)rts;

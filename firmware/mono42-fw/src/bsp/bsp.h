@@ -13,6 +13,7 @@
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
 #include "hardware/watchdog.h"
+#include "rtos/rtos.h"
 
 
 bool bspInit(void);

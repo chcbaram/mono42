@@ -7,6 +7,7 @@
 #include "led.h"
 #include "reset.h"
 #include "hardware/sync.h"
+#include "rtos/rtos.h"
 #include "hardware/watchdog.h"
 #include "hardware/structs/scb.h"
 
@@ -108,10 +109,13 @@ void faultRecord(const char *p_msg, uint32_t *p_stack)
   {
     exc = p_stack[7] & 0x1FF;
   }
-  if (exc == 0)
-    snprintf(ctx, sizeof(ctx), "main");
+  // 문맥 이름 뒤에 코어 번호를 붙인다 (26 SMP). 스케줄러가 돌면 태스크 이름이다.
+  if (exc != 0)
+    snprintf(ctx, sizeof(ctx), "exc %u@c%u", exc, get_core_num());
+  else if (rtosIsRunning())
+    snprintf(ctx, sizeof(ctx), "%.10s@c%u", pcTaskGetName(NULL), get_core_num());
   else
-    snprintf(ctx, sizeof(ctx), "exc %u", exc);
+    snprintf(ctx, sizeof(ctx), "main@c%u", get_core_num());
   faultCopyStr(fault_log.task, ctx, sizeof(fault_log.task));
   faultCopyStr(fault_log.msg, p_msg, sizeof(fault_log.msg));
 

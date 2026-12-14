@@ -1,3 +1,6 @@
 [submodule "firmware/firm-sdk/pico-sdk"]
 	path = firmware/firm-sdk/pico-sdk
 	url = https://github.com/raspberrypi/pico-sdk.git
+[submodule "firmware/firm-sdk/FreeRTOS-Kernel"]
+	path = firmware/firm-sdk/FreeRTOS-Kernel
+	url = https://github.com/FreeRTOS/FreeRTOS-Kernel
