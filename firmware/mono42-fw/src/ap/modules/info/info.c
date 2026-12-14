@@ -12,9 +12,10 @@
 
 
 /*
- * info — 부팅 뒤 기본 화면: 기기 정보 · 버튼 입력 (31)
+ * info — 부팅 뒤 기본 화면: 기기 정보 · 버튼 · 터치 입력 (31, 터치 34)
  *
- * 로고가 끝나면 시작한다. 바뀐 것 (버튼, 1 초마다 값) 이 있을 때만 다시 그린다.
+ * 로고가 끝나면 시작한다. 바뀐 것 (버튼, 터치 — 20 ms 마다 읽는다, 1 초마다 값) 이 있을 때만 다시 그린다.
+ * 터치한 자리에는 십자를 그린다.
  * 기능이 늘면 info_items[] 에 줄을 더한다 (이름 + 값을 쓰는 함수).
  *
  * 그리기는 이 파일 안의 작은 1비트 도우미 (점 · 네모 · 글자) 로 한다.
@@ -46,15 +47,8 @@ static void itemPsram(char *buf, uint32_t len);
 static void itemLcd(char *buf, uint32_t len);
 static void itemUsb(char *buf, uint32_t len);
 static void itemGpio(char *buf, uint32_t len);
-static void itemGpio(char *buf, uint32_t len)
-{
-  snprintf(buf, len, "SD_CD %d VBUS %d CHG %d TP %d IMU %d RTC %d BLE %d",
-           gpioPinRead(GPIO_SD_CD), gpioPinRead(GPIO_VBUS_DET), gpioPinRead(GPIO_CHG_STAT),
-           gpioPinRead(GPIO_TP_INT), gpioPinRead(GPIO_IMU_INT1), gpioPinRead(GPIO_RTC_INT),
-           gpioPinRead(GPIO_BLE_IRQ));
-}
-
-void itemHeap(char *buf, uint32_t len);
+static void itemTouch(char *buf, uint32_t len);
+static void itemHeap(char *buf, uint32_t len);
 static void itemUptime(char *buf, uint32_t len);
 
 static const info_item_t info_items[] =
@@ -66,6 +60,7 @@ static const info_item_t info_items[] =
   {"LCD",    itemLcd},
   {"USB",    itemUsb},
   {"GPIO",   itemGpio},
+  {"TOUCH",  itemTouch},
   {"HEAP",   itemHeap},
   {"UPTIME", itemUptime},
 };
@@ -85,6 +80,8 @@ static uint32_t pre_btn    = 0xFFFFFFFF;
 static uint32_t pre_ms     = 0;
 static uint32_t draw_cnt   = 0;
 static uint32_t draw_us    = 0;
+static touch_info_t touch;                   // 마지막으로 읽은 터치 (화면 좌표)
+static uint32_t touch_ms   = 0;
 
 
 
@@ -113,8 +110,24 @@ void infoModuleUpdate(void const *arg)
     pre_btn    = 0xFFFFFFFF;
   }
 
+  bool touch_changed = false;
+  if (millis() - touch_ms >= 20)
+  {
+    touch_info_t cur;
+
+    touch_ms = millis();
+    // 읽기에 실패하면 앞 값을 그대로 둔다 (실패 = 뗌 으로 보면 십자가 깜빡인다)
+    if (touchGetInfo(&cur) &&
+        (cur.count != touch.count ||
+         (cur.count > 0 && memcmp(cur.point, touch.point, sizeof(touch_point_t) * cur.count) != 0)))
+    {
+      touch         = cur;
+      touch_changed = true;
+    }
+  }
+
   uint32_t btn = buttonGetData();
-  if (btn == pre_btn && millis() - pre_ms < 1000)
+  if (btn == pre_btn && !touch_changed && millis() - pre_ms < 1000)
     return;
 
   pre_btn = btn;
@@ -238,6 +251,17 @@ void infoDraw(void)
 
   drawButton(160, dy + 2 * s + 4, 56, 22, BTN_SELECT, "SELECT");
   drawButton(224, dy + 2 * s + 4, 56, 22, BTN_START,  "START");
+
+  // 터치한 자리에 십자 (흰 테두리를 둘러 무엇 위에서도 보이게)
+  for (int i = 0; i < touch.count; i++)
+  {
+    int tx = touch.point[i].x, ty = touch.point[i].y;
+
+    fbFill(tx - 13, ty - 2, 27, 5, false);
+    fbFill(tx - 2, ty - 13, 5, 27, false);
+    fbFill(tx - 12, ty - 1, 25, 3, true);
+    fbFill(tx - 1, ty - 12, 3, 25, true);
+  }
 }
 
 
@@ -282,6 +306,31 @@ void itemUsb(char *buf, uint32_t len)
   else
     snprintf(buf, len, "connected, CLI %s, DATA %s",
              cdcIsConnect(HW_CDC_CH_CLI) ? "open" : "-", cdcIsConnect(HW_CDC_CH_DATA) ? "open" : "-");
+}
+
+void itemGpio(char *buf, uint32_t len)
+{
+  snprintf(buf, len, "SD_CD %d VBUS %d CHG %d TP %d IMU %d RTC %d BLE %d",
+           gpioPinRead(GPIO_SD_CD), gpioPinRead(GPIO_VBUS_DET), gpioPinRead(GPIO_CHG_STAT),
+           gpioPinRead(GPIO_TP_INT), gpioPinRead(GPIO_IMU_INT1), gpioPinRead(GPIO_RTC_INT),
+           gpioPinRead(GPIO_BLE_IRQ));
+}
+
+void itemTouch(char *buf, uint32_t len)
+{
+  if (!touchGetEnable())
+  {
+    snprintf(buf, len, "none");
+    return;
+  }
+  if (touch.count == 0)
+  {
+    snprintf(buf, len, "FT3269, no touch");
+    return;
+  }
+  int n = snprintf(buf, len, "FT3269, %d:", touch.count);
+  for (int i = 0; i < touch.count && n < (int)len; i++)
+    n += snprintf(buf + n, len - n, " %d,%d", touch.point[i].x, touch.point[i].y);
 }
 
 void itemHeap(char *buf, uint32_t len)

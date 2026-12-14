@@ -22,9 +22,17 @@
 #define _HW_DEF_THREAD_LOG_PRI          osPriorityBelowNormal
 #define _HW_DEF_THREAD_LOG_STACK        (1536)
 
-//-- RTOS (26) — FreeRTOS V11.3.3 SMP (코어 2), API 는 CMSIS-RTOS2 (xiao 와 같다)
+
+// 설정값 없는 기능 (한 줄)
+#define _USE_HW_RTOS                                  // FreeRTOS V11.3.3 SMP (코어 2), API 는 CMSIS-RTOS2 (26)
+#define _USE_HW_RESET                                 // 리셋 원인 (20)
+#define _USE_HW_FAULT                                 // HardFault · panic · assert 를 RAM 에 기록하고 리셋 (23)
+#define _USE_HW_PSRAM                                 // APS6404L 8 MB, QMI 창 1 = 0x11000000. 켜기는 SDK (main 전) (30)
+#define _USE_HW_MEM                                   // 공용 mem.h — PSRAM 범용 힙 TLSF, psramInit() 이 memInit() (30)
+
+
+//-- THREAD (26)
 //
-#define _USE_HW_RTOS
 #define _USE_HW_THREAD
 #define      HW_THREAD_MAX_CNT      16
 
@@ -41,20 +49,11 @@
 #define _USE_HW_LED
 #define      HW_LED_MAX_CH          1                 // LED4 (GPIO1, active-low)
 
-//-- RESET
-//
-#define _USE_HW_RESET
-
 //-- BUTTON
 //
 // 8개, 누르면 Low. 1 ms 스캔 · 10 ms 디바운스 (swtimer 틱). 순서는 아래 ButtonPinName_t.
 #define _USE_HW_BUTTON
 #define      HW_BUTTON_MAX_CH       BUTTON_PIN_MAX
-
-//-- FAULT
-//
-// HardFault · panic · assert 를 리셋을 넘는 RAM 에 기록하고 리셋한다 (docs/23-fault.md).
-#define _USE_HW_FAULT
 
 //-- FLASH (내장 QSPI NOR W25Q128)
 //
@@ -67,14 +66,6 @@
 #define      HW_FLASH_USER_SIZE     0x010000
 #define      HW_FLASH_TEST_ADDR     0xFFF000          // `flash test` 전용 (user 맨 끝 4 KB)
 
-//-- PSRAM (APS6404L 8 MB, QMI 창 1 = 0x11000000)
-//
-// 초기화는 SDK (main 전). 클럭을 바꿀 때 타이밍은 clock.c 가 같이 바꾼다 (docs/30-psram.md).
-#define _USE_HW_PSRAM
-
-//-- MEM (공용 mem.h) — PSRAM 범용 힙, TLSF (30). psramInit() 이 PSRAM 빈 곳 전체로 memInit()
-#define _USE_HW_MEM
-
 //-- MPOOL — 두 단계 풀 SRAM → PSRAM (30). 50 의 Lua 할당기
 #define _USE_HW_MPOOL
 #define      HW_MPOOL_BENCH_SRAM_KB 256               // `mpool bench` 의 SRAM 만 경우 (192 는 조각나 25 번 실패)
@@ -82,6 +73,16 @@
 //-- GPIO (31) — 다른 드라이버가 쓰지 않는 일반 핀. 채널은 아래 GpioPinName_t
 #define _USE_HW_GPIO
 #define      HW_GPIO_MAX_CH         GPIO_PIN_MAX
+
+//-- I2C (34) — CH1 = i2c0 (IMU · RTC · 연료 게이지), CH2 = i2c1 (터치)
+#define _USE_HW_I2C
+#define      HW_I2C_MAX_CH          2
+
+//-- TOUCH (34, 당겨서) — FT3269 (LCD YDP420HT004-V3), 공용 touch.h
+#define _USE_HW_TOUCH
+#define      HW_TOUCH_MAX_CH        5
+#define      HW_TOUCH_I2C_CH        _DEF_I2C2
+#define      HW_TOUCH_ROT           0                 // touch.c touchRotate() — 0 = LCD 회전 2 의 거꾸로
 
 //-- ST7305 — 4.2" RLCD 400x300 1비트, SPI1 + TE (31). 이 보드 전용 드라이버 (hw/driver/lcd)
 #define _USE_HW_ST7305
@@ -152,6 +153,8 @@
 #define _USE_CLI_HW_MPOOL           1
 #define _USE_CLI_HW_ST7305          1
 #define _USE_CLI_HW_GPIO            1
+#define _USE_CLI_HW_I2C             1
+#define _USE_CLI_HW_TOUCH           1
 #define _USE_CLI_HW_THREAD          1
 
 

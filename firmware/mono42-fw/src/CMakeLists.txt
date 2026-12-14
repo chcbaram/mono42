@@ -45,6 +45,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_xip_cache            # PSRAM 캐시 내보내기 · 비우기
   hardware_spi                  # LCD (31)
   hardware_dma
+  hardware_i2c                  # 터치 · IMU · RTC (34)
   tinyusb_device
   cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h
 

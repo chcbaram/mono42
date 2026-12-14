@@ -10,7 +10,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 보드 | MONO42 V0.1. RP2350B · 플래시 16 MB · PSRAM 8 MB · RLCD 400×300 ([01](01-board.md)) |
 | SDK | pico-sdk 2.3.0 서브모듈 (`firmware/firm-sdk`), TinyUSB 0.18.0 ([10](10-dev-environment.md)) |
 | 확인됨 | **버튼 8개 · LCD** — 시험 펌웨어 `examples/` ([03](03-bringup-probe.md)). 버튼은 `mono42-fw` 드라이버로도 확인 ([22](22-button.md)) |
-| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. **부팅은 300 MHz** (2026-12-15 결정) ([25](25-clock.md)). **FreeRTOS SMP** — 커널 V11.3.3 + CMSIS-RTOS2, 코어 2개, usb · cli · log 스레드는 `MODULE_DEF` 로 자기 등록, 틱은 클럭과 상관없이 1 ms ([26](26-freertos.md)). **PSRAM 8 MB** — SDK 가 켜고 클럭 따라 타이밍, 범용 힙 `mem` (TLSF) · 두 단계 풀 `mpool` (SRAM → PSRAM), 캐시 놓치면 SRAM 의 10 ~ 14 배 ([30](30-psram.md)). **LCD** — 보드 전용 `st7305` (1비트 fb, 바이트 단위 변환 0.79 ms, SPI DMA, TE 27 Hz 동기), 부팅 로고 애니메이션, 부팅 뒤 정보 화면 (기기 정보 · 버튼), 일반 핀 `gpio` ([31](31-lcd.md)) |
+| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. **부팅은 300 MHz** (2026-12-15 결정) ([25](25-clock.md)). **FreeRTOS SMP** — 커널 V11.3.3 + CMSIS-RTOS2, 코어 2개, usb · cli · log 스레드는 `MODULE_DEF` 로 자기 등록, 틱은 클럭과 상관없이 1 ms ([26](26-freertos.md)). **PSRAM 8 MB** — SDK 가 켜고 클럭 따라 타이밍, 범용 힙 `mem` (TLSF) · 두 단계 풀 `mpool` (SRAM → PSRAM), 캐시 놓치면 SRAM 의 10 ~ 14 배 ([30](30-psram.md)). **LCD** — 보드 전용 `st7305` (1비트 fb, 바이트 단위 변환 0.79 ms, SPI DMA, TE 27 Hz 동기), 부팅 로고 애니메이션, 부팅 뒤 정보 화면 (기기 정보 · 버튼 · 터치), 일반 핀 `gpio` ([31](31-lcd.md)). **터치 FT3269 · I2C** — LCD YDP420HT004-V3 의 터치, INT 를 보고 읽어 오류 0, I2C 버스 2개 ([34](34-touch.md)) |
 
 ### 다음 작업
 
@@ -51,6 +51,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | [26-freertos.md](26-freertos.md) | FreeRTOS SMP · CMSIS-RTOS2 · 틱을 클럭과 떼기 · USB 스레드 |
 | [30-psram.md](30-psram.md) | PSRAM · 공용 psram.h / mem.h · TLSF · 두 단계 풀 · 캐시 일관성 · 코드 SRAM 실행 |
 | [31-lcd.md](31-lcd.md) | LCD ST7305 · 1비트 fb 바이트 단위 변환 · DMA · TE · 부팅 로고 · 정보 화면 · GPIO |
+| [34-touch.md](34-touch.md) | 터치 FT3269 (제조사 자료) · I2C 드라이버 · INT 를 보고 읽기 |
 
 ## 로드맵
 
@@ -68,7 +69,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도. **하위 코드 (초기화 · SPI · 영역 전송) 를 따로 떼어 부트로더도 같이 쓴다** (46) | 🔶 **동작** 2026-12-15 (눈 확인 남음) |
 | 32 | microSD + FatFs | `/games/` 읽기, 원자적 쓰기. 파일 API · FatFs 감싸기는 11_game `files.c` · `fatfs.c` · `sd_mgr.c` 참고 (SD 하드웨어는 PIO 4비트라 다르다) | |
 | 33 | 오디오 I2S | MAX98357A, 믹서 출력. 11_game `i2s.c` · `mixer.c` · 문서 07 (같은 앰프): 믹서 버퍼 · 22 kHz 비용 · 언더런 복구 · **I2S 태스크를 가장 높은 우선순위로** | |
-| 34 | 진동 · IMU · RTC · 연료 게이지 · 충전 · 터치 | 런타임 호스트 함수가 쓸 드라이버. **배터리로 돌 때 (VBUS_DET GPIO24 Low) LED 깜빡임 끄기** — 지금 `ap.c` 의 500 ms 깜빡임은 USB 전원 전제 | |
+| 34 | 진동 · IMU · RTC · 연료 게이지 · 충전 · 터치 | **터치 · I2C 는 2026-12-15 당겨서 완료 ([34](34-touch.md))**. 런타임 호스트 함수가 쓸 드라이버. **배터리로 돌 때 (VBUS_DET GPIO24 Low) LED 깜빡임 끄기** — 지금 `ap.c` 의 500 ms 깜빡임은 USB 전원 전제 | |
 | 35 | BLE nRF52840 | UART 연결만. 패드 연결은 nRF 쪽 펌웨어에서 11_game `ble_pad.c` 참고 | |
 | 40~45 | 부트로더 | 구조 · 메모리 맵 → 골격 → 앱 점프 → CDC 다운로드 → 슬롯 업데이트 → 확인 · 되돌리기. **부트로더를 RAM 에서 돌리는 안 (`copy_to_ram`) 검토** — 지우는 동안 USB 가 멈추지 않는지 41 · 43 에서 잰다. 플래시 배치는 GB ROM 영역 (56) 까지 넣어 다시 정한다 | |
 | 46 | 부트로더 LCD 진행 표시 | 업데이트 · 머물기 때만 LCD 를 켠다 (평소 부팅은 켜지 않아 늦어지지 않게). 진행률 막대 · 단계 (ERASE / WRITE / VERIFY) · 받은 바이트 · 실패 원인 · "USB 연결" 화면. 막대가 있는 줄만 영역 전송. ST7305 는 화면 메모리가 있어 지우는 동안 (인터럽트 막힘) 에도 화면이 유지된다. 슬롯 업데이트 때 받기는 펌웨어가, 옮기기 · 검증은 부트로더가 그린다. BOOTSEL UF2 굽기는 ROM 이 돌아 표시할 수 없다 | |

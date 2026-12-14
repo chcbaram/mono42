@@ -14,10 +14,10 @@
 | 크리스털 | ABM8-272-T3 **12 MHz** | SDK 기본값 |
 | 플래시 | W25Q128JVPIQ **16 MB** (QSPI CS0) | |
 | PSRAM | APS6404L **8 MB** (QSPI, CS1 = GPIO0) | 30단계 |
-| LCD | 4.2" 반사형 400×300 1비트, **ST7305**, SPI1 | ✔ 화면 뜸 (03) |
+| LCD | 4.2" 반사형 400×300 1비트, **ST7305**, SPI1. 모듈 YDP420HT004-V3 (osptek, `github.com/osptek/display-rlcd-4.2inch-300x400`) | ✔ 드라이버 ([31](31-lcd.md)) |
 | 소리 | MAX98357A (I2S) | 33단계 |
 | 센서 | LSM6DS3TR-C (IMU, I2C0) · RV-8803 (RTC, I2C0) · MAX17048 (연료 게이지, I2C0) | |
-| 터치 | LCD 커넥터의 TP (I2C1) | |
+| 터치 | **FT3269** (LCD 모듈 YDP420HT004-V3 에 붙어 있다, 제조사 osptek), I2C1 0x38, 리셋 Low | ✔ 좌표 · 방향 ([34](34-touch.md)) |
 | 저장 | microSD (4비트) | |
 | 무선 | E73-2G4M08S1C (nRF52840) — UART + SWD 를 RP2350 에 연결 | 별도 펌웨어 |
 | 전원 | TP4056 충전 · XC6210 3.3 V · 전원 스위치 SW12 | |

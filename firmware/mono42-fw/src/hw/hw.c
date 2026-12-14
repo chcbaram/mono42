@@ -28,10 +28,12 @@ bool hwInit(void)
   faultInit();
   ledInit();
   gpioInit();
+  i2cInit();
   swtimerInit();
   buttonInit();
   flashInit();
   st7305Init();
+  touchInit();
 
   return true;
 }

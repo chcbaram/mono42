@@ -26,6 +26,8 @@
 #include "mpool.h"
 #include "lcd/st7305.h"
 #include "gpio.h"
+#include "i2c.h"
+#include "touch.h"
 #include "qbuffer.h"
 
 
