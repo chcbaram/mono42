@@ -66,6 +66,8 @@ static void cliCmd(cli_args_t *args);
 static bool flashInRange(uint32_t addr, uint32_t length);
 static bool flashProgram(uint32_t addr, const uint8_t *p_data, uint32_t length);
 static int  flashExecute(void (*func)(void *), void *param);
+static void flashDoErase(void *param);
+static void flashDoWrite(void *param);
 
 
 static bool              is_init  = false;
@@ -79,29 +81,6 @@ static swtimer_handle_t  h_gap_timer = -1;               // flash test 의 인�
 
 
 
-
-// ─ 아래 두 함수는 XIP 가 멈춘 상태에서 불린다 ─
-//   flash_range_erase / program 은 RAM 에 올라가 있다. 여기서 플래시에 있는 함수
-//   (logPrintf 등) 를 부르면 그 순간 죽는다.
-//
-static void flashDoErase(void *param)
-{
-  const flash_req_t *p_req = (const flash_req_t *)param;
-
-  flash_range_erase(p_req->addr, p_req->length);
-}
-
-static void flashDoWrite(void *param)
-{
-  const flash_req_t *p_req = (const flash_req_t *)param;
-
-  flash_range_program(p_req->addr, p_req->p_data, p_req->length);
-}
-
-static int flashExecute(void (*func)(void *), void *param)
-{
-  return flash_safe_execute(func, param, FLASH_LOCKOUT_TIMEOUT_MS);
-}
 
 bool flashInit(void)
 {
@@ -261,6 +240,32 @@ bool flashWrite(uint32_t addr, uint8_t *p_data, uint32_t length)
   }
 
   return true;
+}
+
+
+
+
+// ─ 아래 두 함수는 XIP 가 멈춘 상태에서 불린다 ─
+//   flash_range_erase / program 은 RAM 에 올라가 있다. 여기서 플래시에 있는 함수
+//   (logPrintf 등) 를 부르면 그 순간 죽는다.
+//
+static void flashDoErase(void *param)
+{
+  const flash_req_t *p_req = (const flash_req_t *)param;
+
+  flash_range_erase(p_req->addr, p_req->length);
+}
+
+static void flashDoWrite(void *param)
+{
+  const flash_req_t *p_req = (const flash_req_t *)param;
+
+  flash_range_program(p_req->addr, p_req->p_data, p_req->length);
+}
+
+static int flashExecute(void (*func)(void *), void *param)
+{
+  return flash_safe_execute(func, param, FLASH_LOCKOUT_TIMEOUT_MS);
 }
 
 
