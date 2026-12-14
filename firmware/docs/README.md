@@ -14,7 +14,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
-1. 23 확인 필요 (손으로) — RESET 버튼 한 번 · 전원 껐다 켜기 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+1. 23 확인 필요 (손으로) — RESET 버튼 한 번 뒤 `reset info` · `fault info` (전원은 확인, 커버를 열 때) ([23](23-fault.md) 끝)
 2. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
 3. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
 4. VID:PID 정하기 ([00](00-context.md) 열린 질문)
@@ -57,7 +57,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 20 | 골격 · LED | firm-sdk, 빌드 · UF2 굽기, LED | ✅ **완료** 2026-12-14 (RESET 두 번 → BOOTSEL 2026-12-15 확인) |
 | 21 | USB CDC × 2 · CLI | CDC 0 CLI · CDC 1 LOG 패킷, 1200 bps 터치 | ✅ **완료** 2026-12-14 |
 | 22 | 버튼 드라이버 | `button event` 로 8개 · 대각 · 채터링 | ✅ **완료** 2026-12-15 |
-| 23 | 폴트 기록 | HardFault · panic · assert → 기록 · LED · 리셋, `fault info` (리셋 원인은 20) | ✅ **완료** 2026-12-15 (RESET 버튼 · 전원 확인 필요) |
+| 23 | 폴트 기록 | HardFault · panic · assert → 기록 · LED · 리셋, `fault info` (리셋 원인은 20) | ✅ **완료** 2026-12-15 (전원 확인, RESET 버튼은 커버 열 때) |
 | 24 | 내장 플래시 | `flash_safe_execute`, 설정 저장 자리 (user 64 KB), 지우기 · 쓰기 시간 | ✅ **완료** 2026-12-15 |
 | 25 | 클럭 · 오버클럭 | `clock set` 150 ~ 300 MHz, 전압 · 플래시 분주 · clk_peri, bench · stress | ✅ **완료** 2026-12-15 (부팅 300 MHz — 34 전류 측정 뒤 다시 본다) |
 | 26 | FreeRTOS SMP | FreeRTOS-Kernel V11.3.3 (RP2350 포트) 서브모듈 + CMSIS-RTOS2, 공용 `osal/`. usb · cli · log 스레드, `delay()` → `osDelay`, 틱 1 ms 고정, SMP 에서 플래시 · 폴트 | ✅ **완료** 2026-12-15 |
