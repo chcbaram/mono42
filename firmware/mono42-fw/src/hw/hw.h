@@ -22,6 +22,8 @@
 #include "flash.h"
 #include "clock.h"
 #include "psram.h"
+#include "mem.h"
+#include "mpool.h"
 #include "qbuffer.h"
 
 

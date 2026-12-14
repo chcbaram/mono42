@@ -7,17 +7,12 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261215R6"
+#define _DEF_FIRMWATRE_VERSION    "V261215R8"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
 
-//-- RTOS (26) — FreeRTOS V11.3.3 SMP (코어 2), API 는 CMSIS-RTOS2 (xiao 와 같다)
-//
-#define _USE_HW_RTOS
-#define _USE_HW_THREAD
-#define      HW_THREAD_MAX_CNT      16
-
+// 스레드 우선순위 · 스택 (26, xiao 와 같은 자리)
 #define _HW_DEF_THREAD_MAIN_PRI         osPriorityNormal
 #define _HW_DEF_THREAD_MAIN_STACK       (2*1024)
 #define _HW_DEF_THREAD_CLI_PRI          osPriorityNormal
@@ -27,9 +22,15 @@
 #define _HW_DEF_THREAD_LOG_PRI          osPriorityBelowNormal
 #define _HW_DEF_THREAD_LOG_STACK        (1536)
 
+//-- RTOS (26) — FreeRTOS V11.3.3 SMP (코어 2), API 는 CMSIS-RTOS2 (xiao 와 같다)
+//
+#define _USE_HW_RTOS
+#define _USE_HW_THREAD
+#define      HW_THREAD_MAX_CNT      16
+
 //-- CLOCK (25)
 //
-// 부팅은 150 MHz (SDK 기본). CLI `clock set` 으로 바꿔 잰다 (docs/25-clock.md).
+// 부팅은 HW_CLOCK_BOOT_MHZ. CLI `clock set` 은 시험용 (docs/25-clock.md).
 #define _USE_HW_CLOCK
 #define      HW_CLOCK_BOOT_MHZ      300               // 부팅 클럭 (2026-12-15 결정, 00-context). 34 전류 측정 뒤 다시 본다
 #define      HW_CLOCK_FLASH_MAX_HZ  100000000         // 플래시 SCK 상한 (W25Q128JV 는 133 MHz)
@@ -70,6 +71,13 @@
 //
 // 초기화는 SDK (main 전). 클럭을 바꿀 때 타이밍은 clock.c 가 같이 바꾼다 (docs/30-psram.md).
 #define _USE_HW_PSRAM
+
+//-- MEM (공용 mem.h) — PSRAM 범용 힙, TLSF (30). psramInit() 이 PSRAM 빈 곳 전체로 memInit()
+#define _USE_HW_MEM
+
+//-- MPOOL — 두 단계 풀 SRAM → PSRAM (30). 50 의 Lua 할당기
+#define _USE_HW_MPOOL
+#define      HW_MPOOL_BENCH_SRAM_KB 256               // `mpool bench` 의 SRAM 만 경우 (192 는 조각나 25 번 실패)
 
 //-- SWTIMER
 //
@@ -130,6 +138,8 @@
 #define _USE_CLI_HW_FLASH           1
 #define _USE_CLI_HW_CLOCK           1
 #define _USE_CLI_HW_PSRAM           1
+#define _USE_CLI_HW_MEM             1
+#define _USE_CLI_HW_MPOOL           1
 #define _USE_CLI_HW_THREAD          1
 
 

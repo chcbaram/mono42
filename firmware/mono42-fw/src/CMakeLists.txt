@@ -14,6 +14,9 @@ add_executable(${PRJ_NAME}
 
   # CMSIS-RTOS2 API 를 FreeRTOS 위에 (ARM CMSIS-FreeRTOS, 고치지 않은 원본 — lib/cmsis_rtos2/SOURCES.md)
   lib/cmsis_rtos2/cmsis_os2.c
+
+  # TLSF 할당기 (mattconte/tlsf 원본 — lib/tlsf/SOURCES.md). mem · mpool 이 쓴다
+  lib/tlsf/tlsf.c
 )
 
 target_include_directories(${PRJ_NAME} PUBLIC
@@ -23,6 +26,7 @@ target_include_directories(${PRJ_NAME} PUBLIC
   bsp
   bsp/rtos
   lib/cmsis_rtos2
+  lib/tlsf
   common
   common/core
   common/hw/include
@@ -38,6 +42,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_adc                  # 칩 온도 (clock)
   hardware_vreg
   hardware_psram                # PSRAM (main 전에 SDK 가 켠다, 30)
+  hardware_xip_cache            # PSRAM 캐시 내보내기 · 비우기
   tinyusb_device
   cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h
 
@@ -51,6 +56,7 @@ target_link_libraries(${PRJ_NAME}
 # SDK panic() 을 폴트 기록으로 (hw/driver/fault.c 의 faultPanic)
 target_compile_definitions(${PRJ_NAME} PRIVATE
   PICO_PANIC_FUNCTION=faultPanic
+  TLSF_USED_SIZE_SUPPORT=1      # tlsf_used_size() — mem · mpool 의 쓴 양 · 최고치
 )
 
 # stdio 는 쓰지 않는다. CLI · 로그는 우리 USB CDC 두 채널로 간다.
@@ -60,8 +66,9 @@ pico_enable_stdio_uart(${PRJ_NAME} 0)
 # SDK 기본 링커 스크립트의 확장 자리 (빈 SDK 원본을 덮는다)
 #   section_extra_post_text.incl : 모듈 등록 테이블 .module (MODULE_DEF, 26) — 플래시
 #   section_extra_post_data.incl : .psram_bss (공용 psram.h 의 PSRAM_BSS, 30) — PSRAM
+#   default_text_excludes.incl   : 플래시 .text 에서 뺄 파일 — 빠진 코드는 .data 로 가 SRAM 에서 돈다 (30)
 pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/ldscript
-  FILES section_extra_post_text.incl section_extra_post_data.incl
+  FILES section_extra_post_text.incl section_extra_post_data.incl default_text_excludes.incl
 )
 
 pico_add_extra_outputs(${PRJ_NAME})

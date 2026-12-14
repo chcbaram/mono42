@@ -46,6 +46,9 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-15 | **TinyUSB 는 `OPT_OS_PICO` 그대로, 이벤트 훅으로 usb 스레드를 깨운다** | SDK 가 넣는 `CFG_TUSB_OS` 를 뒤집지 않고 같은 효과. 태스크라 CDC 콜백에서 잠금 · delay 가 된다 (26) |
 | 2026-12-15 | **모듈 자동 등록 `MODULE_DEF` (xiao 그대로)** | 기능이 늘어도 `ap.c` 를 고치지 않는다. `.module` 섹션은 SDK 2.3.0 링커 확장 자리 (`section_extra_post_text.incl`) 로 더해 SDK 링커 스크립트를 복사하지 않는다 (26) |
 | 2026-12-15 | **부팅 클럭 300 MHz (1.30 V), 실행 중에는 바꾸지 않는다** | 게임 성능 (CPU 2.0×) 을 우선했다. 실행 중에 바꾸면 clk_peri 가 따라 바뀌어 SPI · I2S · PIO 분주를 다시 맞춰야 한다. 오버클럭 · 최대 전압 · 전력 2.8 배 (코어) 위험은 알고 고른 것 — 34 에서 전류 · 발열을 재고 문제면 250 으로 (25 「부팅 클럭」) |
+| 2026-12-15 | **공용 `psram.h` 는 FRDM-IMXRT1186 판** (`IsInit · GetAddr · GetLength` + `PSRAM_BSS`) | RP2350 PSRAM 은 늘 메모리처럼 보여 (XIP) `Read/Write/XipMode` 판이 맞지 않는다. 주소 상수는 칩 것이라 `psram.c` 안에 (30) |
+| 2026-12-15 | **할당기는 TLSF (mattconte, 원본 `lib/tlsf`)** — 공용 `mem.h` 는 PSRAM 범용 힙, 두 단계 풀 `mpool` (SRAM → PSRAM) 은 보드 전용 | Lua 는 작은 블록을 아주 자주 받는다 (연결 리스트는 블록 수만큼 훑음). PSRAM 은 캐시를 놓치면 SRAM 의 10 ~ 14 배 → SRAM 먼저. 공용 `mem.h` 는 영역 하나라 두 단계를 못 담아 보드 전용 `mpool` 로 (30) |
+| 2026-12-15 | **`hwInit` 은 `#ifdef` 없이 차례로 부른다** (xiao 처럼) | 이 펌웨어는 기능을 다 켠다. 끌 때는 `_USE_HW_*` 와 그 줄을 같이 지운다 |
 | 2026-12-14 | watchdog scratch 는 **[0] [1] 만** 쓴다 | [2] [3] 은 BOOTROM 재부팅, [4]~[7] 은 `watchdog_reboot()` 이 쓴다. 실기에서 깨졌다 ([20](20-skeleton.md) 3절) |
 | 2026-12-14 | LCD 방향 = **회전 2번** (화면 `(x,y)` → 패널 `(y, 399−x)`) | 실기에서 D-pad 좌우로 확인 |
 

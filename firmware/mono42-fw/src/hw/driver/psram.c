@@ -12,15 +12,21 @@
  *   캐시   0x11000000 — 보통은 이쪽. XIP 캐시 16 KB 를 플래시와 같이 쓴다
  *   비캐시 0x15000000 — 캐시를 거치지 않는다 (시험 · 나중에 DMA 큰 덩어리)
  *
- * ★ `psram test` 는 정적 변수 (SDK __psram · PSRAM_BSS) 뒤의 빈 곳만 덮어쓴다.
- *   할당기가 그 빈 곳을 쓰기 시작하면 (30 할당기) 시험 영역을 다시 정한다.
+ * ★ 캐시 일관성: 캐시 주소로 쓴 값은 캐시에 dirty 로 남았다가 나중에 PSRAM 에 쓰인다.
+ *   비캐시 주소 (또는 DMA) 로 같은 곳을 다루기 전에는 psramCacheSync() 로 캐시를 내보내고 비운다.
+ *   안 하면 나중에 내보내진 옛 값이 비캐시로 쓴 값을 덮는다 (2026-12-15 `psram test` err 25 로 봄).
+ *
+ * 정적 변수 뒤 빈 곳은 전부 mem 힙이다 (memInit). `psram test` · `bench` 는 그 힙에서
+ * 받을 수 있는 만큼 받아 시험하고 돌려준다 — 다른 곳이 쓰는 PSRAM 은 건드리지 않는다.
  */
 #include "psram.h"
 
 
 #ifdef _USE_HW_PSRAM
 #include "cli.h"
+#include "mem.h"
 #include "hardware/psram.h"
+#include "hardware/xip_cache.h"
 #include "hardware/structs/qmi.h"
 #include "hardware/clocks.h"
 #include <stdlib.h>
@@ -40,6 +46,7 @@ extern uint32_t __psram_bss_start__[];
 extern uint32_t __psram_bss_end__[];
 
 static uint32_t psramGetFreeBegin(void);
+static void     psramCacheSync(void);
 
 // PSRAM_BSS 가 PSRAM 에 놓이고 psramInit() 이 0 으로 채우는지 보는 눈 (`psram info`)
 static uint32_t bss_check[8] PSRAM_BSS;
@@ -73,6 +80,11 @@ bool psramInit(void)
               (int)(psramGetLength() / 1024), (int)psramGetAddr(),
               (int)(clock_get_hz(clk_sys) / 1000000 / (div ? div : 1)),
               (int)(psramGetFreeBegin() - PSRAM_ADDR_CACHED));
+
+#ifdef _USE_HW_MEM
+    // 정적 변수 뒤 빈 곳은 전부 mem 힙 (공용 mem.h)
+    memInit(psramGetFreeBegin(), psramGetAddr() + psramGetLength() - psramGetFreeBegin());
+#endif
   }
 
 #if CLI_USE(HW_PSRAM)
@@ -94,6 +106,13 @@ uint32_t psramGetAddr(void)
 uint32_t psramGetLength(void)
 {
   return is_init ? (uint32_t)psram_get_size() : 0;
+}
+
+// XIP 캐시의 dirty 줄을 PSRAM 에 내보내고 비운다 (RP2350 의 clean_all 은 비우기까지 한다, E11).
+// 캐시 16 KB 만 훑으므로 빠르다. 플래시 코드 줄도 비워져 잠깐 느려질 뿐 안전하다.
+void psramCacheSync(void)
+{
+  xip_cache_clean_all();
 }
 
 // 정적 변수 (SDK __psram · PSRAM_BSS) 뒤 첫 주소 (4 KB 정렬). 할당기 · 시험이 여기부터 쓴다.
@@ -119,11 +138,10 @@ static inline uint32_t testPattern(uint32_t i, uint32_t seed)
 }
 
 // 전체를 쓰고 다시 읽어 맞춰 본다. 비캐시 주소로 해서 칩을 바로 본다.
-static bool psramTest(uint32_t seed, uint32_t *p_err, uint32_t *p_w_us, uint32_t *p_r_us)
+static bool psramTest(uint32_t begin, uint32_t size, uint32_t seed, uint32_t *p_err, uint32_t *p_w_us, uint32_t *p_r_us)
 {
-  uint32_t begin = psramGetFreeBegin() - PSRAM_ADDR_CACHED;
   volatile uint32_t *p = (volatile uint32_t *)(PSRAM_ADDR_NOCACHE + begin);
-  uint32_t words = (psramGetLength() - begin) / 4;
+  uint32_t words = size / 4;
   uint32_t err = 0;
   uint32_t t;
 
@@ -233,18 +251,30 @@ void cliCmd(cli_args_t *args)
   {
     uint32_t loops = (args->argc >= 2) ? args->getData(1) : 1;
     uint32_t err_total = 0;
+    uint32_t size = psramGetLength();
+    void    *p_buf = NULL;
 
-    cliPrintf("psram test : 0x%08X ~, %d KB, %d loop (overwrites free PSRAM)\n",
-              (int)psramGetFreeBegin(), (int)((psramGetLength() + PSRAM_ADDR_CACHED - psramGetFreeBegin()) / 1024), (int)loops);
+    // mem 힙에서 받을 수 있는 가장 큰 덩어리 (256 KB 씩 줄여 가며)
+    while (size >= 256 * 1024 && (p_buf = memMalloc(size)) == NULL) size -= 256 * 1024;
+    if (p_buf == NULL)
+    {
+      cliPrintf("no psram from mem\n");
+      return;
+    }
+
+    cliPrintf("psram test : 0x%08X ~, %d KB, %d loop (mem heap block)\n", (int)p_buf, (int)(size / 1024), (int)loops);
     for (uint32_t i = 0; i < loops && cliKeepLoop(); i++)
     {
       uint32_t err, w_us, r_us;
 
-      psramTest(millis() ^ (i * 0x1234567u), &err, &w_us, &r_us);
+      psramCacheSync();                     // 이 블록에 남은 캐시 줄이 비캐시 쓰기를 덮지 않게
+      psramTest((uint32_t)p_buf - PSRAM_ADDR_CACHED, size, millis() ^ (i * 0x1234567u), &err, &w_us, &r_us);
+      psramCacheSync();
       err_total += err;
       cliPrintf("  %3d : write %d ms, read+verify %d ms, err %d\n",
                 (int)i, (int)(w_us / 1000), (int)(r_us / 1000), (int)err);
     }
+    memFree(p_buf);
     cliPrintf("%s, err %d\n", err_total == 0 ? "OK" : "FAIL", (int)err_total);
     ret = true;
   }
@@ -260,20 +290,32 @@ void cliCmd(cli_args_t *args)
       benchRand("sram",        p_sram, BENCH_SRAM_SIZE);
       free(p_sram);
     }
-    uint32_t off = psramGetFreeBegin() - PSRAM_ADDR_CACHED;   // 정적 변수를 건드리지 않게
+    void    *p_buf = memMalloc(1024 * 1024);                   // 다른 곳을 건드리지 않게 mem 에서 받는다
+    uint32_t off;
 
+    if (p_buf == NULL)
+    {
+      cliPrintf("no psram from mem\n");
+      return;
+    }
+    off = (uint32_t)p_buf - PSRAM_ADDR_CACHED;
+    psramCacheSync();
     benchSeq ("psram cached",  (volatile uint32_t *)(PSRAM_ADDR_CACHED  + off), BENCH_SIZE);
+    psramCacheSync();                       // 캐시로 쓴 것을 내보낸 뒤 비캐시로
     benchSeq ("psram nocache", (volatile uint32_t *)(PSRAM_ADDR_NOCACHE + off), BENCH_SIZE);
+    psramCacheSync();
     benchRand("psram cached",  (volatile uint32_t *)(PSRAM_ADDR_CACHED  + off), 8 * 1024);
     benchRand("psram cached",  (volatile uint32_t *)(PSRAM_ADDR_CACHED  + off), 1024 * 1024);
+    psramCacheSync();
     benchRand("psram nocache", (volatile uint32_t *)(PSRAM_ADDR_NOCACHE + off), 1024 * 1024);
+    memFree(p_buf);
     ret = true;
   }
 
   if (ret == false)
   {
     cliPrintf("psram info\n");
-    cliPrintf("psram test [loops]   (overwrites free PSRAM)\n");
+    cliPrintf("psram test [loops]   (largest block from mem heap)\n");
     cliPrintf("psram bench\n");
   }
 }

@@ -5,6 +5,7 @@
 #ifdef _USE_HW_THREAD
 #ifdef _USE_HW_CLI
 #include "cli.h"
+#include "swtimer.h"
 #endif
 
 
@@ -159,7 +160,8 @@ void cliCmd(cli_args_t *args)
     cliPrintf("is_begin  : %s\n", is_begin ? "True":"False");
     cliPrintf("count     : %d\n", info.count);
     // 틱이 clk_sys 와 상관없이 1 ms 인지 — 부팅 뒤 경과를 millis() (타이머) 와 맞대 본다 (26)
-    cliPrintf("tick      : %lu (%lu Hz), millis %lu\n", osKernelGetTickCount(), osKernelGetTickFreq(), millis());
+    cliPrintf("tick      : %lu (%lu Hz), millis %lu, swtimer %lu\n",
+              osKernelGetTickCount(), osKernelGetTickFreq(), millis(), swtimerGetCounter());
     p_thread = info.thread;
     for (int i=0; i<info.count; i++)
     {
