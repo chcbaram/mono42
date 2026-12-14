@@ -30,6 +30,8 @@ target_link_libraries(${PRJ_NAME}
   pico_stdlib
   pico_unique_id
   hardware_watchdog
+  hardware_adc                  # 칩 온도 (clock)
+  hardware_vreg
   tinyusb_device
 
   # RESET 두 번 → BOOTSEL. main() 전에 도는 생성자가 알아서 처리한다.

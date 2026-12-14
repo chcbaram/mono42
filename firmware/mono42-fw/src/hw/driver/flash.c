@@ -29,6 +29,7 @@
 #include "hardware/sync.h"
 #include "hardware/flash.h"
 #include "pico/flash.h"
+#include "hardware/structs/qmi.h"
 
 
 #define FLASH_LOCKOUT_TIMEOUT_MS    1000
@@ -249,18 +250,27 @@ bool flashWrite(uint32_t addr, uint8_t *p_data, uint32_t length)
 //   flash_range_erase / program 은 RAM 에 올라가 있다. 여기서 플래시에 있는 함수
 //   (logPrintf 등) 를 부르면 그 순간 죽는다.
 //
-static void flashDoErase(void *param)
+//
+// ★ SDK 의 지우기 · 쓰기는 끝에서 boot2 를 다시 돌려 XIP 를 켠다. 그때 QMI 타이밍 (분주 · RXDELAY)
+//   이 부팅 값으로 돌아간다 → 오버클럭 (25) 에서 바꾼 값이 사라진다. 그래서 RAM 안에서 앞의 값을
+//   저장했다가 되돌린다 (docs/25-clock.md).
+//
+static void __no_inline_not_in_flash_func(flashDoErase)(void *param)
 {
-  const flash_req_t *p_req = (const flash_req_t *)param;
+  const flash_req_t *p_req  = (const flash_req_t *)param;
+  uint32_t           timing = qmi_hw->m[0].timing;
 
   flash_range_erase(p_req->addr, p_req->length);
+  qmi_hw->m[0].timing = timing;
 }
 
-static void flashDoWrite(void *param)
+static void __no_inline_not_in_flash_func(flashDoWrite)(void *param)
 {
-  const flash_req_t *p_req = (const flash_req_t *)param;
+  const flash_req_t *p_req  = (const flash_req_t *)param;
+  uint32_t           timing = qmi_hw->m[0].timing;
 
   flash_range_program(p_req->addr, p_req->p_data, p_req->length);
+  qmi_hw->m[0].timing = timing;
 }
 
 static int flashExecute(void (*func)(void *), void *param)

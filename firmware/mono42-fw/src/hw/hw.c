@@ -46,6 +46,10 @@ bool hwInit(void)
   resetLog();
 #endif
 
+#ifdef _USE_HW_CLOCK
+  clockInit();
+#endif
+
 #ifdef _USE_HW_FAULT
   faultInit();        // 지난 부팅의 폴트 기록이 있으면 부팅 로그에 찍는다
 #endif

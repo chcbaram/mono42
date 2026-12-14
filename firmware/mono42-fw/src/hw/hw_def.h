@@ -7,10 +7,17 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261215R3"
+#define _DEF_FIRMWATRE_VERSION    "V261215R4"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
+
+//-- CLOCK (25)
+//
+// 부팅은 150 MHz (SDK 기본). CLI `clock set` 으로 바꿔 잰다 (docs/25-clock.md).
+#define _USE_HW_CLOCK
+#define      HW_CLOCK_FLASH_MAX_HZ  100000000         // 플래시 SCK 상한 (W25Q128JV 는 133 MHz)
+#define      HW_CLOCK_PERI_MAX_HZ   150000000         // clk_peri 상한 — 넘으면 clk_sys 를 나눈다
 
 //-- LED
 //
@@ -100,6 +107,7 @@
 #define _USE_CLI_HW_BUTTON          1
 #define _USE_CLI_HW_FAULT           1
 #define _USE_CLI_HW_FLASH           1
+#define _USE_CLI_HW_CLOCK           1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).

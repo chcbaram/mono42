@@ -10,15 +10,16 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 보드 | MONO42 V0.1. RP2350B · 플래시 16 MB · PSRAM 8 MB · RLCD 400×300 ([01](01-board.md)) |
 | SDK | pico-sdk 2.3.0 서브모듈 (`firmware/firm-sdk`), TinyUSB 0.18.0 ([10](10-dev-environment.md)) |
 | 확인됨 | **버튼 8개 · LCD** — 시험 펌웨어 `examples/` ([03](03-bringup-probe.md)). 버튼은 `mono42-fw` 드라이버로도 확인 ([22](22-button.md)) |
-| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로, RTOS 없이 한 루프 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)) |
+| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로, RTOS 없이 한 루프 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. 부팅은 150 MHz ([25](25-clock.md)) |
 
 ### 다음 작업
 
-1. **25 클럭 · 오버클럭**
-2. 23 확인 필요 (손으로) — RESET 버튼 한 번 · 전원 껐다 켜기 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
-3. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
-4. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
-5. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+1. **26 FreeRTOS SMP** — 시작 때 배치 (`bsp/rtos` · 공용 `osal/`) 를 제안 · 확인
+2. 부팅 클럭 (기본값) 정하기 — 150 / 게임 때만 올리기 / 늘 250 · 300 ([25](25-clock.md) 4절)
+3. 23 확인 필요 (손으로) — RESET 버튼 한 번 · 전원 껐다 켜기 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+4. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
+5. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
+6. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 
 ## 문서 번호 규칙
 
@@ -47,6 +48,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | [22-button.md](22-button.md) | 버튼 드라이버 · RTOS 없이 1 ms 스캔 · 스냅샷 API · CLI |
 | [23-fault.md](23-fault.md) | 폴트 기록 · HardFault / panic 입구 · 리셋 종류별로 기록이 남는지 |
 | [24-flash.md](24-flash.md) | 내장 플래시 · 쓸 수 있는 영역 · 지우기 50 ms 동안 인터럽트 막힘 |
+| [25-clock.md](25-clock.md) | 클럭 · 오버클럭 · 플래시 타이밍이 되돌아가는 문제 |
 
 ## 로드맵
 
@@ -58,7 +60,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 22 | 버튼 드라이버 | `button event` 로 8개 · 대각 · 채터링 | ✅ **완료** 2026-12-15 |
 | 23 | 폴트 기록 | HardFault · panic · assert → 기록 · LED · 리셋, `fault info` (리셋 원인은 20) | ✅ **완료** 2026-12-15 (RESET 버튼 · 전원 확인 필요) |
 | 24 | 내장 플래시 | `flash_safe_execute`, 설정 저장 자리 (user 64 KB), 지우기 · 쓰기 시간 | ✅ **완료** 2026-12-15 |
-| 25 | 클럭 · 오버클럭 | `clk_sys` 150 → 200 · 250 · 300 MHz 단계, VREG 전압, 플래시 · PSRAM QSPI 분주, `clk_peri` (SPI · UART 속도가 따라 바뀌는지), CLI `clock` 으로 바꾸고 재기, 안정성 시험 (오래 돌리기 · 온도). 기본값은 정한 클럭으로, 설정에 저장 (24) | |
+| 25 | 클럭 · 오버클럭 | `clock set` 150 ~ 300 MHz, 전압 · 플래시 분주 · clk_peri, bench · stress | ✅ **완료** 2026-12-15 (부팅 클럭은 아직 150) |
 | 26 | FreeRTOS SMP | FreeRTOS-Kernel (RP2350 포트) 서브모듈, xiao 26 · 공용 `osal/`. USB · CLI 태스크, `delay()` → `osDelay`, `log.c` 세마포어 되살리기, 버튼 스캔 자리. **30번대 드라이버 전에** (구조 변경 — 시작 때 배치를 제안 · 확인) | |
 | 30 | PSRAM | XIP CS1, 속도 실측, 두 단계 할당기 (SRAM → PSRAM) | |
 | 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도 | |

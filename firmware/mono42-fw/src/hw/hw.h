@@ -19,6 +19,7 @@
 #include "swtimer.h"
 #include "button.h"
 #include "flash.h"
+#include "clock.h"
 #include "qbuffer.h"
 
 
