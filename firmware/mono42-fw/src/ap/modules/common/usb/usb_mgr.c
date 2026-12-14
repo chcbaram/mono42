@@ -16,17 +16,17 @@
  */
 
 
-static bool usbModuleInit(void);
+static bool usbMgrInit(void);
 static void usbThread(void const *arg);
 
 MODULE_DEF(usb)
 {
   .name     = "usb",
   .priority = MODULE_PRI_HIGH,
-  .init     = usbModuleInit,
+  .init     = usbMgrInit,
 };
 
-bool usbModuleInit(void)
+bool usbMgrInit(void)
 {
   return threadCreate("usb", usbThread, NULL, _HW_DEF_THREAD_USB_PRI, _HW_DEF_THREAD_USB_STACK);
 }

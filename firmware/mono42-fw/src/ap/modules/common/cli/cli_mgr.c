@@ -12,20 +12,20 @@
  */
 
 
-static bool cliModuleInit(void);
+static bool cliMgrInit(void);
 static void cliThread(void const *arg);
 
 MODULE_DEF(cli)
 {
   .name     = "cli",
   .priority = MODULE_PRI_NORMAL,
-  .init     = cliModuleInit,
+  .init     = cliMgrInit,
 };
 
 
 
 
-bool cliModuleInit(void)
+bool cliMgrInit(void)
 {
   bool ret;
 
