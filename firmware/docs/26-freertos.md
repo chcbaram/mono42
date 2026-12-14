@@ -60,6 +60,7 @@
 | `fault test udf` | Ctx `cli@c0`, CFSR 0x00010000, 리셋 뒤 `fault info` 로 읽힘 |
 | usb 스레드 | 쉴 때 1 초에 이벤트 2 · 시간 초과 99 |
 | 1200 bps 굽기 | 세 번 모두 버튼 없이 |
+| `button event` (손으로) | 8개 모두 · 누름 28 번 pressed/released 짝이 맞음, 채터링 없음 (37 ~ 148 ms, 첫 리피트 60 ms 라 repeat 1 씩) |
 
 ## 4. 검증 방법
 
@@ -74,7 +75,6 @@ fault test udf   # 리셋 뒤 fault info 의 Ctx 가 태스크 이름@코어
 
 ## 확인 필요
 
-- **`button event` 를 SMP 에서 손으로** — spin lock 으로 바꾼 뒤 `button info` (원시 레벨) 만 봤다. 눌러서 pressed/released/repeat 를 다시 볼 것.
 - `fault test panic` · 코어 1 에서 난 폴트 (`@c1`) 는 아직 안 봤다.
 - 스택 오버플로 · malloc 실패 훅 (`rtosFatal`) 을 일부러 일으켜 보지 않았다.
 - 스레드 등록 방식 (`MODULE_DEF`) — 공용 구조라 제안 후 정한다.

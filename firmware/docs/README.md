@@ -14,13 +14,12 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
-1. 26 확인 필요 (손으로) — SMP 에서 `button event` 다시 ([26](26-freertos.md) 끝)
-2. 스레드 자동 등록 (`MODULE_DEF`, xiao 방식) 을 들일지 — 공용 구조라 제안 · 확인
-3. 부팅 클럭 (기본값) 정하기 — 150 / 게임 때만 올리기 / 늘 250 · 300 ([25](25-clock.md) 4절)
-4. 23 확인 필요 (손으로) — RESET 버튼 한 번 · 전원 껐다 켜기 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
-5. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
-6. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
-7. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+1. 스레드 자동 등록 (`MODULE_DEF`, xiao 방식) 을 들일지 — 공용 구조라 제안 · 확인
+2. 부팅 클럭 (기본값) 정하기 — 150 / 게임 때만 올리기 / 늘 250 · 300 ([25](25-clock.md) 4절)
+3. 23 확인 필요 (손으로) — RESET 버튼 한 번 · 전원 껐다 켜기 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+4. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
+5. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
+6. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 
 ## 문서 번호 규칙
 
@@ -63,7 +62,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 23 | 폴트 기록 | HardFault · panic · assert → 기록 · LED · 리셋, `fault info` (리셋 원인은 20) | ✅ **완료** 2026-12-15 (RESET 버튼 · 전원 확인 필요) |
 | 24 | 내장 플래시 | `flash_safe_execute`, 설정 저장 자리 (user 64 KB), 지우기 · 쓰기 시간 | ✅ **완료** 2026-12-15 |
 | 25 | 클럭 · 오버클럭 | `clock set` 150 ~ 300 MHz, 전압 · 플래시 분주 · clk_peri, bench · stress | ✅ **완료** 2026-12-15 (부팅 클럭은 아직 150) |
-| 26 | FreeRTOS SMP | FreeRTOS-Kernel V11.3.3 (RP2350 포트) 서브모듈 + CMSIS-RTOS2, 공용 `osal/`. usb · cli · log 스레드, `delay()` → `osDelay`, 틱 1 ms 고정, SMP 에서 플래시 · 폴트 | ✅ **완료** 2026-12-15 (`button event` 손 확인 필요) |
+| 26 | FreeRTOS SMP | FreeRTOS-Kernel V11.3.3 (RP2350 포트) 서브모듈 + CMSIS-RTOS2, 공용 `osal/`. usb · cli · log 스레드, `delay()` → `osDelay`, 틱 1 ms 고정, SMP 에서 플래시 · 폴트 | ✅ **완료** 2026-12-15 |
 | 30 | PSRAM | XIP CS1, 속도 실측, 두 단계 할당기 (SRAM → PSRAM) | |
 | 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도. **하위 코드 (초기화 · SPI · 영역 전송) 를 따로 떼어 부트로더도 같이 쓴다** (46) | |
 | 32 | microSD + FatFs | `/games/` 읽기, 원자적 쓰기. 파일 API · FatFs 감싸기는 11_game `files.c` · `fatfs.c` · `sd_mgr.c` 참고 (SD 하드웨어는 PIO 4비트라 다르다) | |
