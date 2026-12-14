@@ -57,7 +57,7 @@ SDK 링커 조각 `default_text_excludes.incl` 을 덮어 (`bsp/ldscript/`) 파�
 - **`psram test` 가 mem 힙을 덮는 문제** — 처음엔 빈 곳 전체를 시험했다. mem 힙이 생긴 뒤에는 mem 에서 가장 큰 덩어리를 받아 시험하고 돌려준다 (그래서 `mem info` 의 fail 이 1 오른다 — 8 MB 를 먼저 시도).
 - **링커 조각** — `SECTIONS { }` 로 감싸고 영역은 SDK 별칭 (`TEXT_STORE`, `PSRAM`). 오브젝트 이름은 `.c.o`.
 - **SRAM 비교 버퍼를 정적으로 잡아 RAM +64 KB** — bench 동안만 malloc 으로.
-- **`bspInit()` 이 두 번 불렸다 (26 부터)** — `main()` 과 `hwInit()` 둘 다. 1 ms 반복 타이머가 둘이 되어 swtimer 가 1 ms 에 두 번 돌았다 (부팅 5.7 초에 10,944 번). 버튼 디바운스 · 리피트가 절반이었다. `hwInit` 에서 지웠다 (xiao 처럼). `thread info` 의 tick 줄에 swtimer 수를 더해 세 시간 기준 (RTOS 틱 · millis · swtimer) 을 같이 본다.
+- **`bspInit()` 이 두 번 불렸다 (26 부터)** — `main()` 과 `hwInit()` 둘 다. 1 ms 반복 타이머가 둘이 되어 swtimer 가 1 ms 에 두 번 돌았다 (부팅 5.7 초에 10,944 번). 버튼 디바운스 · 리피트가 절반이었다. `hwInit` 에서 지웠다 (xiao 처럼). `thread info` 의 tick 줄에 swtimer 수를 더해 세 시간 기준 (RTOS 틱 · millis · swtimer) 을 같이 본다. 고친 뒤 `button event` 를 손으로 (2026-12-15): 8개 · 누름 40 번 짝 맞음, 60 ms 보다 짧은 누름 (46 ms) 만 repeat 이 없다 → 첫 리피트 60 ms 가 제 시간.
 
 ## 3. 잰 값 (2026-12-15, 300 MHz, PSRAM SCK 100 MHz)
 
@@ -114,5 +114,4 @@ thread info         # tick · millis · swtimer
 - **50 에서 SRAM 풀 크기** — Lua 를 붙여 게임별로. RAM 은 지금 정적 124 KB, 나머지가 malloc (SDK 힙).
 - `mem` 을 인터럽트에서 부를 일이 생기면 (DMA 완료 등) 잠금을 다시 본다.
 - 캐시 정리를 범위로 할지 (작은 DMA 버퍼) — 31 LCD · 33 오디오에서.
-- **버튼을 손으로 다시** — swtimer 를 고쳤으니 22 의 디바운스 · 리피트 시간이 원래대로인지 `button event`.
 - PSRAM 을 133 MHz 쪽으로 (300 MHz 에서는 분주 3 = 100 MHz 가 최선. 266 MHz 면 133).
