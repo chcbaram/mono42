@@ -7,9 +7,9 @@
  *   SDK 의 flash_range_erase/program 이 오프셋을 받는다. xiao 는 절대 주소였다 — 베껴 올 때 조심.
  *
  * ★ 지우기 · 쓰기 동안 XIP 가 멈춘다. 그 사이 플래시에서 코드를 읽으면 죽는다.
- *   flash_safe_execute() 를 거친다 (CLAUDE.md 규칙). 지금은 코어 1 을 쓰지 않으므로
- *   SDK 가 코어 0 의 인터럽트만 막는다 — 그 시간 동안 USB · 1 ms 틱도 멈춘다 (docs/24-flash.md 에 잰 값).
- *   코어 1 을 쓰게 되면 (55) 코어 1 쪽에서 flash_safe_execute_core_init() 을 불러야 한다 (qmk-link 06).
+ *   flash_safe_execute() 를 거친다 (CLAUDE.md 규칙). 이 코어의 인터럽트를 막고, FreeRTOS SMP (26) 에서는
+ *   SDK 가 다른 코어를 RAM 에 세워 둔다 (PICO_FLASH_SAFE_EXECUTE_USE_FREERTOS_SMP, 따로 init 불필요).
+ *   그 시간 동안 USB · 1 ms 틱 · 다른 태스크가 모두 멈춘다 (docs/24-flash.md 에 잰 값).
  *
  * ★ p_data 가 플래시에 있으면 안 된다. 쓰는 동안 원본도 못 읽는다 → flashWrite() 가 막는다.
  *

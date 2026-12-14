@@ -15,6 +15,10 @@
  * 넘으면 +1.
  *
  * QMI 타이밍은 XIP 가 그 레지스터로 플래시를 읽는 중에 바꾸므로 RAM 에서 인터럽트를 끄고 바꾼다.
+ * SMP (26) 에서는 다른 코어도 플래시에서 코드를 읽고 있으므로, 바꾸는 차례 전체를
+ * flash_safe_execute() 안에서 돈다 (다른 코어를 RAM 에 세워 두고 이 코어 인터럽트를 끈다).
+ *
+ * 부팅 클럭 (2026-12-15): clockInit() 이 HW_CLOCK_BOOT_MHZ 로 맞춘다 (hwInit 앞쪽, uart · usb 전).
  */
 #include "clock.h"
 
@@ -26,6 +30,7 @@
 #include "hardware/adc.h"
 #include "hardware/sync.h"
 #include "hardware/structs/qmi.h"
+#include "pico/flash.h"
 
 
 typedef struct
@@ -66,6 +71,13 @@ bool clockInit(void)
 
   // 부팅 때는 clk_peri = clk_sys (SDK runtime_init). clockSetSys() 를 거치면 같은 규칙으로 다시 잡는다.
   is_init = true;
+
+  // 부팅 클럭 — 한 번 맞추고 실행 중에는 바꾸지 않는다 (clock set 은 시험용, docs/25-clock.md)
+  bool boot_ok = clockSetSys(HW_CLOCK_BOOT_MHZ);
+  if (boot_ok != true)
+  {
+    logPrintf("[E_] clockSetSys(%d) fail\n", HW_CLOCK_BOOT_MHZ);
+  }
 
   logPrintf("[OK] clockInit()\n");
   logPrintf("     sys %d MHz, peri %d MHz, flash div %d\n",
@@ -137,20 +149,47 @@ void clockSetPeri(uint32_t sys_hz)
   clock_configure(clk_peri, 0, CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS, sys_hz, peri_hz);
 }
 
+typedef struct
+{
+  const clock_vreg_t *p_vreg;
+  uint32_t mhz;
+  uint32_t cur_mhz;
+  uint32_t new_hz;
+  uint32_t div;
+  uint32_t rxdelay;
+  uint     vco, pd1, pd2;
+} clock_req_t;
+
+static void clockApplySys(void *param);
+
+
 bool clockSetSys(uint32_t mhz)
 {
-  const clock_vreg_t *p_vreg = clockFindVreg(mhz);
-  uint32_t cur_mhz = clockGetSysMhz();
-  uint32_t new_hz  = mhz * 1000000;
-  uint32_t div, rxdelay;
-  uint     vco, pd1, pd2;
+  clock_req_t req;
 
-  if (is_init != true || p_vreg == NULL || mhz < 48)
+  req.p_vreg  = clockFindVreg(mhz);
+  req.mhz     = mhz;
+  req.cur_mhz = clockGetSysMhz();
+  req.new_hz  = mhz * 1000000;
+
+  if (is_init != true || req.p_vreg == NULL || mhz < 48)
     return false;
-  if (check_sys_clock_hz(new_hz, &vco, &pd1, &pd2) != true)
+  if (check_sys_clock_hz(req.new_hz, &req.vco, &req.pd1, &req.pd2) != true)
     return false;                           // PLL 로 정확히 만들 수 없는 값
 
-  clockCalcFlash(new_hz, &div, &rxdelay);
+  clockCalcFlash(req.new_hz, &req.div, &req.rxdelay);
+
+  // 다른 코어를 세워 두고 바꾼다 (SMP). 전압 1 ms 기다림을 포함해 수 ms.
+  return flash_safe_execute(clockApplySys, &req, 100) == PICO_OK;
+}
+
+void clockApplySys(void *param)
+{
+  clock_req_t *p = (clock_req_t *)param;
+  const clock_vreg_t *p_vreg = p->p_vreg;
+  uint32_t mhz = p->mhz, cur_mhz = p->cur_mhz, new_hz = p->new_hz;
+  uint32_t div = p->div, rxdelay = p->rxdelay;
+  uint     vco = p->vco, pd1 = p->pd1, pd2 = p->pd2;
 
   if (mhz >= cur_mhz)
   {
@@ -167,8 +206,6 @@ bool clockSetSys(uint32_t mhz)
     clockSetFlash(div, rxdelay);
     vreg_set_voltage(p_vreg->vreg);
   }
-
-  return true;
 }
 
 float clockGetTemp(void)

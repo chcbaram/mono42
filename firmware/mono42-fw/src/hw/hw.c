@@ -22,6 +22,10 @@ bool hwInit(void)
   resetInit();
 #endif
 
+#ifdef _USE_HW_CLOCK
+  clockInit();        // 부팅 클럭 (HW_CLOCK_BOOT_MHZ) — clk_peri 가 바뀌므로 uart · usb 전에
+#endif
+
 #ifdef _USE_HW_UART
   uartInit();
 #endif
@@ -48,10 +52,6 @@ bool hwInit(void)
 
 #ifdef _USE_HW_RESET
   resetLog();
-#endif
-
-#ifdef _USE_HW_CLOCK
-  clockInit();
 #endif
 
 #ifdef _USE_HW_FAULT
