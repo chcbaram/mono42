@@ -43,6 +43,8 @@ target_link_libraries(${PRJ_NAME}
   hardware_vreg
   hardware_psram                # PSRAM (main 전에 SDK 가 켠다, 30)
   hardware_xip_cache            # PSRAM 캐시 내보내기 · 비우기
+  hardware_spi                  # LCD (31)
+  hardware_dma
   tinyusb_device
   cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h
 

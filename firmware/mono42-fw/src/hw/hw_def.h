@@ -79,6 +79,16 @@
 #define _USE_HW_MPOOL
 #define      HW_MPOOL_BENCH_SRAM_KB 256               // `mpool bench` 의 SRAM 만 경우 (192 는 조각나 25 번 실패)
 
+//-- GPIO (31) — 다른 드라이버가 쓰지 않는 일반 핀. 채널은 아래 GpioPinName_t
+#define _USE_HW_GPIO
+#define      HW_GPIO_MAX_CH         GPIO_PIN_MAX
+
+//-- ST7305 — 4.2" RLCD 400x300 1비트, SPI1 + TE (31). 이 보드 전용 드라이버 (hw/driver/lcd)
+#define _USE_HW_ST7305
+#define      HW_ST7305_WIDTH        400
+#define      HW_ST7305_HEIGHT       300
+#define      HW_ST7305_SPI_HZ       20000000          // 요청 값 — 실제는 clk_peri 를 짝수로 나눈 값
+
 //-- SWTIMER
 //
 #define _USE_HW_SWTIMER
@@ -140,6 +150,8 @@
 #define _USE_CLI_HW_PSRAM           1
 #define _USE_CLI_HW_MEM             1
 #define _USE_CLI_HW_MPOOL           1
+#define _USE_CLI_HW_ST7305          1
+#define _USE_CLI_HW_GPIO            1
 #define _USE_CLI_HW_THREAD          1
 
 
@@ -158,6 +170,24 @@ typedef enum
 
   BUTTON_PIN_MAX
 } ButtonPinName_t;
+
+// GPIO 채널 (hw/driver/gpio.c 의 gpio_tbl 순서)
+typedef enum
+{
+  GPIO_SD_CD,
+  GPIO_VBUS_DET,
+  GPIO_CHG_STAT,
+  GPIO_TP_INT,
+  GPIO_IMU_INT1,
+  GPIO_RTC_INT,
+  GPIO_BLE_IRQ,
+  GPIO_VIB_EN,
+  GPIO_AMP_SD_MODE,
+  GPIO_TP_RST,
+  GPIO_BLE_RST,
+
+  GPIO_PIN_MAX
+} GpioPinName_t;
 
 
 #endif

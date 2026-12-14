@@ -1,0 +1,640 @@
+/*
+ * st7305.c — 4.2" RLCD ST7305 (400x300 1비트) 저수준 드라이버 (31)
+ *
+ * 핀   : SPI1 SCK · MOSI, CS · DC · RST · TE (보드 헤더 MONO42_LCD_*)
+ * 초기화 값: 03 시험 펌웨어 (examples/01-lcd-probe) 에서 뜬 값 그대로.
+ *           Zephyr display_st730x.c 의 순서 + Waveshare esp32-s3-rlcd DTS 의 값.
+ *
+ * 화면 방향
+ *   패널은 원래 가로 300 화소 x 400 줄. 우리 화면 (x, y) → 패널 (px = y, py = 399 - x) (03 의 회전 2).
+ *
+ * 패널 1비트 형식
+ *   주소 하나 = 가로 12 화소 x 2 줄 = 3 바이트. 한 줄 쌍 = 75 바이트, 200 쌍 = 15000 바이트.
+ *   바이트 하나 = 가로 4 화소 x 2 줄: bit7 = (px0, 윗줄), bit6 = (px0, 아랫줄), bit5 = (px1, 윗줄) ...
+ *
+ * 묶기 (st7305Pack)
+ *   패널 바이트 하나는 fb 의 같은 바이트 열, 이웃한 두 열 (x 짝수 · 홀수) 의 4 줄에서 온다.
+ *   fb 4 줄의 같은 바이트 열을 32비트로 모아 이웃 비트를 맞바꾼 뒤 2비트씩 꺼내면 패널 바이트 4개가 나온다.
+ *   화소 하나씩 돌리던 03 시험 (11.5 ~ 12.6 ms) 대신 바이트 단위. SRAM 에서 돈다.
+ *   `st7305 check` 가 화소 단위 기준 변환과 비교한다.
+ *
+ * 전송
+ *   패널 버퍼 (SRAM 15000 B) → SPI1 TX DMA. 끝나면 DMA_IRQ_1 (공유 처리기) 에서 SPI 가 다 밀어낼 때까지
+ *   기다렸다가 CS 를 올린다. 전송 중에 명령을 보내지 않도록 API 는 모두 앞 전송을 기다린다.
+ *
+ * TE (GPIO35)
+ *   0x35 0x00 = V-blank 에만 TE. 올라가는 에지를 센다 (raw 처리기라 다른 GPIO 인터럽트와 같이 산다).
+ *   TE 동기를 켜면 보내기 전에 다음 TE 를 기다린다 — 패널이 화면을 다시 그리는 중에 쓰지 않게.
+ *
+ * SPI 속도는 clk_peri 에서 나눈다. `clock set` 으로 clk_peri 가 바뀌면 다음 st7305Write() 에서 다시 맞춘다.
+ */
+#include "st7305.h"
+
+
+#ifdef _USE_HW_ST7305
+#include "cli.h"
+#include "log.h"
+#include "hardware/spi.h"
+#include "hardware/dma.h"
+#include "hardware/gpio.h"
+#include "hardware/irq.h"
+#include "hardware/clocks.h"
+#include <stdlib.h>
+#include <string.h>
+
+
+#if CLI_USE(HW_ST7305)
+static void cliCmd(cli_args_t *args);
+#endif
+
+#define LCD_SPI           spi1
+#define PNL_W             300                 // 패널 원래 방향 가로 화소
+#define PNL_H             400                 // 줄
+#define PNL_PAIR_BYTES    (PNL_W / 4)         // 줄 쌍 하나 = 75 바이트
+#define PNL_BYTES         (PNL_PAIR_BYTES * PNL_H / 2)
+#define PNL_COL_START     0x12                // 25 주소 x 12 = 300 화소 → 0x12 ~ 0x2A (03 실측)
+#define TE_TIMEOUT_US     50000               // TE 약 27 Hz (37 ms) — 그보다 길게
+
+static bool     is_init    = false;
+static bool     te_sync    = true;
+static bool     is_invert  = false;
+static int      dma_ch     = -1;
+static uint32_t spi_hz     = HW_ST7305_SPI_HZ;
+static uint32_t spi_peri   = 0;               // 속도를 맞출 때의 clk_peri
+
+static volatile bool     tx_busy  = false;
+static volatile uint32_t tx_begin = 0;
+static volatile uint32_t tx_us    = 0;        // 마지막 전송 시간
+static volatile uint32_t te_count = 0;
+static volatile uint32_t te_last  = 0;        // 마지막 TE 시각 (us)
+static volatile uint32_t te_period = 0;       // TE 간격 (us)
+
+static uint32_t pack_us    = 0;
+static uint32_t wait_us    = 0;               // TE 를 기다린 시간
+static uint32_t frame_cnt  = 0;
+
+static uint8_t  pnl_buf[PNL_BYTES] __attribute__((aligned(4)));
+
+static void st7305Cmd(uint8_t cmd, const uint8_t *p_data, uint32_t len);
+static void st7305Pack(const uint8_t *p_fb, uint8_t *p_out);
+static void st7305ApplySpeed(void);
+static void st7305DmaIsr(void);
+static void st7305TeIsr(void);
+
+#define CMD(c, ...)                                         \
+  do {                                                      \
+    static const uint8_t d_[] = {__VA_ARGS__};              \
+    st7305Cmd(c, d_, sizeof(d_));                           \
+  } while (0)
+#define CMD0(c)   st7305Cmd(c, NULL, 0)
+
+
+
+
+bool st7305Init(void)
+{
+  spi_init(LCD_SPI, spi_hz);
+  spi_set_format(LCD_SPI, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
+  spi_peri = clock_get_hz(clk_peri);
+  gpio_set_function(MONO42_LCD_SCK_PIN,  GPIO_FUNC_SPI);
+  gpio_set_function(MONO42_LCD_MOSI_PIN, GPIO_FUNC_SPI);
+
+  const uint outs[] = {MONO42_LCD_CS_PIN, MONO42_LCD_DC_PIN, MONO42_LCD_RST_PIN};
+  for (uint32_t i = 0; i < 3; i++)
+  {
+    gpio_init(outs[i]);
+    gpio_put(outs[i], 1);
+    gpio_set_dir(outs[i], GPIO_OUT);
+  }
+
+  gpio_init(MONO42_LCD_TE_PIN);
+  gpio_set_dir(MONO42_LCD_TE_PIN, GPIO_IN);
+  gpio_add_raw_irq_handler(MONO42_LCD_TE_PIN, st7305TeIsr);
+  gpio_set_irq_enabled(MONO42_LCD_TE_PIN, GPIO_IRQ_EDGE_RISE, true);
+  irq_set_enabled(IO_IRQ_BANK0, true);
+
+  dma_ch = dma_claim_unused_channel(false);
+  if (dma_ch >= 0)
+  {
+    dma_channel_config c = dma_channel_get_default_config(dma_ch);
+    channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
+    channel_config_set_read_increment(&c, true);
+    channel_config_set_write_increment(&c, false);
+    channel_config_set_dreq(&c, spi_get_dreq(LCD_SPI, true));
+    dma_channel_configure(dma_ch, &c, &spi_get_hw(LCD_SPI)->dr, pnl_buf, PNL_BYTES, false);
+
+    dma_channel_set_irq1_enabled(dma_ch, true);
+    irq_add_shared_handler(DMA_IRQ_1, st7305DmaIsr, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
+    irq_set_enabled(DMA_IRQ_1, true);
+  }
+
+  // 리셋 · 초기화 (03 시험 펌웨어와 같은 값)
+  gpio_put(MONO42_LCD_RST_PIN, 0);
+  delay(20);
+  gpio_put(MONO42_LCD_RST_PIN, 1);
+  delay(100);
+
+  CMD0(0x10);                         // sleep in
+  delay(100);
+  CMD(0xD6, 0x17, 0x02);              // NVM load
+  CMD(0xD1, 0x01);                    // booster on
+  CMD(0xC0, 0x11, 0x04);              // gate voltage
+  CMD(0xC1, 0x69, 0x69, 0x69, 0x69);  // VSH
+  CMD(0xC2, 0x19, 0x19, 0x19, 0x19);  // VSL
+  CMD(0xC4, 0x4B, 0x4B, 0x4B, 0x4B);  // VSHN
+  CMD(0xC5, 0x19, 0x19, 0x19, 0x19);  // VSLN
+  CMD(0xD8, 0x80, 0xE9);              // OSC
+  CMD(0xB2, 0x02);                    // frame rate
+  CMD(0xB3, 0xE5, 0xF6, 0x05, 0x46, 0x77, 0x77, 0x77, 0x77, 0x76, 0x45);  // HPM gate waveform
+  CMD(0xB4, 0x05, 0x46, 0x77, 0x77, 0x77, 0x77, 0x76, 0x45);              // LPM gate waveform
+  CMD(0xB7, 0x13);                    // source EQ
+  CMD(0xB0, 0x64);                    // gate 수
+  CMD(0xC9, 0x00);                    // source voltage select
+  CMD(0x36, 0x48);                    // MADCTL
+  CMD(0x3A, 0x11);                    // data format
+  CMD(0xB9, 0x20);                    // mono
+  CMD(0xB8, 0x29);                    // panel setting
+  CMD(0x35, 0x00);                    // TE on (V-blank)
+  CMD(0xD0, 0xFF);                    // auto power down
+  CMD(0xB1, 0x00, 0x00);              // first gate
+  CMD0(0x38);                         // high power mode
+  CMD0(0x20);                         // normal
+  CMD0(0x11);                         // sleep out
+  delay(100);
+
+  // 켜기 전에 흰 화면을 써 둔다 (RAM 에 남은 쓰레기가 보이지 않게)
+  is_init = (dma_ch >= 0);
+  if (is_init)
+  {
+    bool sync = te_sync;
+    te_sync = false;
+    memset(pnl_buf, 0x00, sizeof(pnl_buf));
+    st7305Write(NULL);
+    st7305WaitDone(100);
+    te_sync = sync;
+  }
+  CMD0(0x29);                         // display on
+
+  logPrintf("[%s] st7305Init()\n", is_init ? "OK" : "E_");
+  logPrintf("     %dx%d, spi %d Hz, dma %d\n", ST7305_WIDTH, ST7305_HEIGHT,
+            (int)spi_get_baudrate(LCD_SPI), dma_ch);
+
+#if CLI_USE(HW_ST7305)
+  cliAdd("st7305", cliCmd);
+#endif
+  return is_init;
+}
+
+bool st7305IsInit(void)
+{
+  return is_init;
+}
+
+// p_fb == NULL 이면 패널 버퍼를 그대로 보낸다 (안에서만 쓴다)
+bool st7305Write(const uint8_t *p_fb)
+{
+  if (!is_init)
+    return false;
+
+  if (!st7305WaitDone(100))
+    return false;
+
+  if (p_fb != NULL)
+  {
+    uint32_t t0 = time_us_32();
+    st7305Pack(p_fb, pnl_buf);
+    pack_us = time_us_32() - t0;
+  }
+
+  st7305ApplySpeed();
+
+  if (te_sync)
+  {
+    uint32_t t0  = time_us_32();
+    uint32_t cnt = te_count;
+    while (cnt == te_count && time_us_32() - t0 < TE_TIMEOUT_US)
+    {
+    }
+    wait_us = time_us_32() - t0;
+  }
+  else
+  {
+    wait_us = 0;
+  }
+
+  static const uint8_t col[2] = {PNL_COL_START, PNL_COL_START + PNL_W / 12 - 1};
+  static const uint8_t row[2] = {0x00, PNL_H / 2 - 1};
+  st7305Cmd(0x2A, col, 2);
+  st7305Cmd(0x2B, row, 2);
+
+  uint8_t cmd = 0x2C;
+  gpio_put(MONO42_LCD_CS_PIN, 0);
+  gpio_put(MONO42_LCD_DC_PIN, 0);
+  spi_write_blocking(LCD_SPI, &cmd, 1);
+  gpio_put(MONO42_LCD_DC_PIN, 1);
+
+  tx_busy  = true;
+  tx_begin = time_us_32();
+  dma_channel_transfer_from_buffer_now(dma_ch, pnl_buf, PNL_BYTES);
+  frame_cnt++;
+  return true;
+}
+
+bool st7305IsBusy(void)
+{
+  return tx_busy;
+}
+
+bool st7305WaitDone(uint32_t timeout_ms)
+{
+  uint32_t t0 = millis();
+  while (tx_busy)
+  {
+    if (millis() - t0 >= timeout_ms)
+      return false;
+  }
+  return true;
+}
+
+void st7305SetTeSync(bool enable)
+{
+  te_sync = enable;
+}
+
+bool st7305GetTeSync(void)
+{
+  return te_sync;
+}
+
+uint32_t st7305GetTeHz(void)
+{
+  uint32_t period = te_period;
+
+  if (period == 0 || time_us_32() - te_last > 1000000)
+    return 0;
+  return (1000000 + period / 2) / period;
+}
+
+void st7305SetInvert(bool enable)
+{
+  st7305WaitDone(100);
+  is_invert = enable;
+  CMD0(enable ? 0x21 : 0x20);
+}
+
+void st7305DisplayOn(bool enable)
+{
+  st7305WaitDone(100);
+  CMD0(enable ? 0x29 : 0x28);
+}
+
+uint32_t st7305SetSpeed(uint32_t hz)
+{
+  st7305WaitDone(100);
+  spi_hz   = hz;
+  spi_peri = 0;
+  st7305ApplySpeed();
+  return spi_get_baudrate(LCD_SPI);
+}
+
+uint32_t st7305GetSpeed(void)
+{
+  return spi_get_baudrate(LCD_SPI);
+}
+
+static void st7305ApplySpeed(void)
+{
+  uint32_t peri = clock_get_hz(clk_peri);
+
+  if (peri != spi_peri)
+  {
+    spi_set_baudrate(LCD_SPI, spi_hz);
+    spi_peri = peri;
+  }
+}
+
+static void st7305Cmd(uint8_t cmd, const uint8_t *p_data, uint32_t len)
+{
+  gpio_put(MONO42_LCD_CS_PIN, 0);
+  gpio_put(MONO42_LCD_DC_PIN, 0);
+  spi_write_blocking(LCD_SPI, &cmd, 1);
+  if (len > 0)
+  {
+    gpio_put(MONO42_LCD_DC_PIN, 1);
+    spi_write_blocking(LCD_SPI, p_data, len);
+  }
+  gpio_put(MONO42_LCD_CS_PIN, 1);
+}
+
+static void __not_in_flash_func(st7305Pack)(const uint8_t *p_fb, uint8_t *p_out)
+{
+  // fb 바이트 열 c (x = 8c ~ 8c+7) 의 화소 쌍 j (x = 8c+2j 짝수 · 8c+2j+1 홀수)
+  //   → 패널 줄 쌍 r = 199 - 4c - j (윗줄 = 홀수 x, 아랫줄 = 짝수 x)
+  // fb 줄 4개 (y = 4b ~ 4b+3) → 패널 바이트 열 b
+  for (uint32_t c = 0; c < ST7305_FB_STRIDE; c++)
+  {
+    uint8_t       *p_row = &p_out[(PNL_H / 2 - 1 - 4 * c) * PNL_PAIR_BYTES];
+    const uint8_t *p_src = &p_fb[c];
+
+    for (uint32_t b = 0; b < PNL_PAIR_BYTES; b++)
+    {
+      uint32_t w = ((uint32_t)p_src[0] << 24) |
+                   ((uint32_t)p_src[ST7305_FB_STRIDE] << 16) |
+                   ((uint32_t)p_src[ST7305_FB_STRIDE * 2] << 8) |
+                   ((uint32_t)p_src[ST7305_FB_STRIDE * 3]);
+      p_src += ST7305_FB_STRIDE * 4;
+
+      // 이웃 비트 맞바꾸기: 홀수 x (윗줄) 가 쌍의 위 비트로
+      w = ((w & 0x55555555) << 1) | ((w >> 1) & 0x55555555);
+
+      // 쌍 j 는 바이트마다 bit (7-2j, 6-2j). 줄 k 의 쌍을 bit (7-2k, 6-2k) 로 모은다
+      for (uint32_t j = 0; j < 4; j++)
+      {
+        uint32_t sh = 6 - 2 * j;
+        uint32_t v  = (((w >> (24 + sh)) & 3) << 6) |
+                      (((w >> (16 + sh)) & 3) << 4) |
+                      (((w >> (8 + sh)) & 3) << 2) |
+                      ((w >> sh) & 3);
+        (p_row - j * PNL_PAIR_BYTES)[b] = (uint8_t)v;
+      }
+    }
+  }
+}
+
+static void __not_in_flash_func(st7305DmaIsr)(void)
+{
+  if (dma_ch < 0 || !dma_channel_get_irq1_status(dma_ch))
+    return;
+  dma_channel_acknowledge_irq1(dma_ch);
+
+  while (spi_is_busy(LCD_SPI))
+  {
+  }
+  // TX 만 보냈으니 RX FIFO 에 남은 것 · overrun 을 비운다
+  while (spi_is_readable(LCD_SPI))
+  {
+    (void)spi_get_hw(LCD_SPI)->dr;
+  }
+  spi_get_hw(LCD_SPI)->icr = SPI_SSPICR_RORIC_BITS;
+
+  gpio_put(MONO42_LCD_CS_PIN, 1);
+  tx_us   = time_us_32() - tx_begin;
+  tx_busy = false;
+}
+
+static void __not_in_flash_func(st7305TeIsr)(void)
+{
+  if (gpio_get_irq_event_mask(MONO42_LCD_TE_PIN) & GPIO_IRQ_EDGE_RISE)
+  {
+    gpio_acknowledge_irq(MONO42_LCD_TE_PIN, GPIO_IRQ_EDGE_RISE);
+
+    uint32_t now = time_us_32();
+    te_period = now - te_last;
+    te_last   = now;
+    te_count++;
+  }
+}
+
+
+
+
+#if CLI_USE(HW_ST7305)
+enum { PAT_TEST, PAT_CHECKER, PAT_BLACK, PAT_WHITE, PAT_MAX };
+static const char *pat_name[PAT_MAX] = {"test", "checker", "black", "white"};
+
+static void fbPixel(uint8_t *fb, int x, int y, bool black)
+{
+  if (x < 0 || y < 0 || x >= ST7305_WIDTH || y >= ST7305_HEIGHT)
+    return;
+  uint8_t *p = &fb[y * ST7305_FB_STRIDE + (x >> 3)];
+  uint8_t  m = 0x80 >> (x & 7);
+  if (black) *p |= m;
+  else       *p &= ~m;
+}
+
+static bool fbGet(const uint8_t *fb, int x, int y)
+{
+  return (fb[y * ST7305_FB_STRIDE + (x >> 3)] & (0x80 >> (x & 7))) != 0;
+}
+
+static void fbRect(uint8_t *fb, int x, int y, int w, int h, bool fill)
+{
+  for (int j = 0; j < h; j++)
+    for (int i = 0; i < w; i++)
+      if (fill || i == 0 || j == 0 || i == w - 1 || j == h - 1)
+        fbPixel(fb, x + i, y + j, true);
+}
+
+static void fbLine(uint8_t *fb, int x0, int y0, int x1, int y1)
+{
+  int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+  int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+  int err = dx + dy;
+  while (true)
+  {
+    fbPixel(fb, x0, y0, true);
+    if (x0 == x1 && y0 == y1) break;
+    int e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+
+static void fbPattern(uint8_t *fb, int pattern)
+{
+  const int W = ST7305_WIDTH, H = ST7305_HEIGHT;
+
+  memset(fb, (pattern == PAT_BLACK) ? 0xFF : 0x00, ST7305_FB_SIZE);
+  switch (pattern)
+  {
+    case PAT_TEST:
+      // 방향을 알 수 있게 모서리마다 다른 모양 (03 과 같은 무늬)
+      fbRect(fb, 0, 0, W, H, false);
+      fbRect(fb, 2, 2, W - 4, H - 4, false);
+      fbRect(fb, 8, 8, 48, 48, true);              // 왼쪽 위: 꽉 찬 큰 네모
+      fbRect(fb, W - 56, 8, 48, 48, false);        // 오른쪽 위: 빈 큰 네모
+      fbRect(fb, 8, H - 32, 24, 24, true);         // 왼쪽 아래: 꽉 찬 작은 네모
+      fbLine(fb, W / 2, 20, W / 2 - 30, 60);       // 위를 가리키는 화살표
+      fbLine(fb, W / 2, 20, W / 2 + 30, 60);
+      fbLine(fb, W / 2, 20, W / 2, 120);
+      fbLine(fb, 0, 0, W - 1, H - 1);
+      for (int i = 0; i < 8; i++)                  // 굵기가 다른 세로줄
+        fbRect(fb, 120 + i * 20, H - 60, i + 1, 40, true);
+      break;
+
+    case PAT_CHECKER:
+      for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+          fbPixel(fb, x, y, ((x >> 3) ^ (y >> 3)) & 1);
+      break;
+  }
+}
+
+// 화소 단위 기준 변환 (03 의 회전 2) 과 st7305Pack 비교
+static uint32_t checkPack(const uint8_t *fb, uint8_t *out)
+{
+  uint32_t err = 0;
+
+  st7305Pack(fb, out);
+  for (int py = 0; py < PNL_H; py++)
+  {
+    for (int px = 0; px < PNL_W; px++)
+    {
+      bool    v   = fbGet(fb, PNL_H - 1 - py, px);
+      uint8_t bit = ((py & 1) ? 0x40 : 0x80) >> (2 * (px & 3));
+      bool    got = (out[(py / 2) * PNL_PAIR_BYTES + px / 4] & bit) != 0;
+      if (v != got)
+        err++;
+    }
+  }
+  return err;
+}
+
+static void cliCmd(cli_args_t *args)
+{
+  bool ret = false;
+
+  if (args->argc == 1 && args->isStr(0, "info"))
+  {
+    cliPrintf("init     : %s\n", is_init ? "OK" : "Fail");
+    cliPrintf("size     : %d x %d (fb %d B)\n", ST7305_WIDTH, ST7305_HEIGHT, ST7305_FB_SIZE);
+    cliPrintf("spi      : %d Hz (req %d, peri %d)\n", (int)spi_get_baudrate(LCD_SPI), (int)spi_hz,
+              (int)clock_get_hz(clk_peri));
+    cliPrintf("te       : %d Hz, count %d, sync %s\n", (int)st7305GetTeHz(), (int)te_count,
+              te_sync ? "on" : "off");
+    cliPrintf("invert   : %s\n", is_invert ? "on" : "off");
+    cliPrintf("frame    : %d, pack %d us, wait %d us, send %d us\n",
+              (int)frame_cnt, (int)pack_us, (int)wait_us, (int)tx_us);
+    ret = true;
+  }
+
+  if (args->argc >= 1 && args->isStr(0, "pattern") && is_init)
+  {
+    int pattern = PAT_TEST;
+    if (args->argc >= 2)
+    {
+      for (int i = 0; i < PAT_MAX; i++)
+        if (args->isStr(1, pat_name[i]))
+          pattern = i;
+    }
+
+    uint8_t *fb = malloc(ST7305_FB_SIZE);
+    if (fb != NULL)
+    {
+      fbPattern(fb, pattern);
+      st7305Write(fb);
+      st7305WaitDone(100);
+      free(fb);
+      cliPrintf("pattern %s : pack %d us, wait %d us, send %d us\n",
+                pat_name[pattern], (int)pack_us, (int)wait_us, (int)tx_us);
+    }
+    ret = true;
+  }
+
+  if (args->argc == 2 && args->isStr(0, "speed"))
+  {
+    uint32_t real = st7305SetSpeed(args->getData(1) * 1000000);
+    cliPrintf("spi %d Hz\n", (int)real);
+    ret = true;
+  }
+
+  if (args->argc == 2 && args->isStr(0, "te"))
+  {
+    st7305SetTeSync(args->isStr(1, "on"));
+    cliPrintf("te sync %s\n", te_sync ? "on" : "off");
+    ret = true;
+  }
+
+  if (args->argc == 2 && args->isStr(0, "invert"))
+  {
+    st7305SetInvert(args->isStr(1, "on"));
+    cliPrintf("invert %s\n", is_invert ? "on" : "off");
+    ret = true;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "check"))
+  {
+    uint8_t *fb  = malloc(ST7305_FB_SIZE);
+    uint8_t *out = malloc(PNL_BYTES);
+    if (fb != NULL && out != NULL)
+    {
+      uint32_t err = 0;
+      for (int i = 0; i < PAT_MAX; i++)
+      {
+        fbPattern(fb, i);
+        err += checkPack(fb, out);
+      }
+      srand(time_us_32());
+      for (int i = 0; i < 4; i++)
+      {
+        for (uint32_t k = 0; k < ST7305_FB_SIZE; k++)
+          fb[k] = rand();
+        err += checkPack(fb, out);
+      }
+      uint32_t t0 = time_us_32();
+      st7305Pack(fb, out);
+      cliPrintf("check %s : err %d, pack %d us\n", err == 0 ? "OK" : "Fail", (int)err,
+                (int)(time_us_32() - t0));
+    }
+    free(fb);
+    free(out);
+    ret = true;
+  }
+
+  // 네모를 움직이며 n 프레임 — 걸린 시간 · fps, 찢어짐을 눈으로 본다
+  if (args->argc >= 1 && args->isStr(0, "bench") && is_init)
+  {
+    uint32_t frames = (args->argc >= 2) ? args->getData(1) : 200;
+    uint8_t *fb     = malloc(ST7305_FB_SIZE);
+
+    if (fb != NULL)
+    {
+      uint32_t sum_pack = 0, sum_wait = 0, sum_send = 0;
+      uint32_t t0 = millis();
+      for (uint32_t i = 0; i < frames; i++)
+      {
+        int x = (i * 4) % (ST7305_WIDTH * 2 - 160);
+        if (x > ST7305_WIDTH - 80)
+          x = ST7305_WIDTH * 2 - 160 - x;
+
+        memset(fb, 0, ST7305_FB_SIZE);
+        fbRect(fb, 0, 0, ST7305_WIDTH, ST7305_HEIGHT, false);
+        fbRect(fb, x, 20, 80, ST7305_HEIGHT - 40, true);
+        st7305Write(fb);
+        sum_pack += pack_us;
+        sum_wait += wait_us;
+        st7305WaitDone(100);
+        sum_send += tx_us;
+
+        if (cliAvailable())
+        {
+          frames = i + 1;
+          break;
+        }
+      }
+      uint32_t ms = millis() - t0;
+      free(fb);
+
+      cliPrintf("bench %d frames, %d ms, %d.%d fps (spi %d Hz, te sync %s)\n", (int)frames, (int)ms,
+                (int)(frames * 1000 / ms), (int)(frames * 10000 / ms % 10),
+                (int)spi_get_baudrate(LCD_SPI), te_sync ? "on" : "off");
+      cliPrintf("  avg pack %d us, wait %d us, send %d us\n", (int)(sum_pack / frames),
+                (int)(sum_wait / frames), (int)(sum_send / frames));
+    }
+    ret = true;
+  }
+
+  if (!ret)
+  {
+    cliPrintf("st7305 info\n");
+    cliPrintf("st7305 pattern [test|checker|black|white]\n");
+    cliPrintf("st7305 speed <MHz>\n");
+    cliPrintf("st7305 te on|off\n");
+    cliPrintf("st7305 invert on|off\n");
+    cliPrintf("st7305 check\n");
+    cliPrintf("st7305 bench [frames]\n");
+  }
+}
+#endif
+
+#endif

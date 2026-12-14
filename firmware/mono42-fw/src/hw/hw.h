@@ -24,6 +24,8 @@
 #include "psram.h"
 #include "mem.h"
 #include "mpool.h"
+#include "lcd/st7305.h"
+#include "gpio.h"
 #include "qbuffer.h"
 
 

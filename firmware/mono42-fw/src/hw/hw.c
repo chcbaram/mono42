@@ -27,9 +27,11 @@ bool hwInit(void)
   resetLog();
   faultInit();
   ledInit();
+  gpioInit();
   swtimerInit();
   buttonInit();
   flashInit();
+  st7305Init();
 
   return true;
 }

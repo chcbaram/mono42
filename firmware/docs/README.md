@@ -10,14 +10,14 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 보드 | MONO42 V0.1. RP2350B · 플래시 16 MB · PSRAM 8 MB · RLCD 400×300 ([01](01-board.md)) |
 | SDK | pico-sdk 2.3.0 서브모듈 (`firmware/firm-sdk`), TinyUSB 0.18.0 ([10](10-dev-environment.md)) |
 | 확인됨 | **버튼 8개 · LCD** — 시험 펌웨어 `examples/` ([03](03-bringup-probe.md)). 버튼은 `mono42-fw` 드라이버로도 확인 ([22](22-button.md)) |
-| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. **부팅은 300 MHz** (2026-12-15 결정) ([25](25-clock.md)). **FreeRTOS SMP** — 커널 V11.3.3 + CMSIS-RTOS2, 코어 2개, usb · cli · log 스레드는 `MODULE_DEF` 로 자기 등록, 틱은 클럭과 상관없이 1 ms ([26](26-freertos.md)). **PSRAM 8 MB** — SDK 가 켜고 클럭 따라 타이밍, 범용 힙 `mem` (TLSF) · 두 단계 풀 `mpool` (SRAM → PSRAM), 캐시 놓치면 SRAM 의 10 ~ 14 배 ([30](30-psram.md)) |
+| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. **부팅은 300 MHz** (2026-12-15 결정) ([25](25-clock.md)). **FreeRTOS SMP** — 커널 V11.3.3 + CMSIS-RTOS2, 코어 2개, usb · cli · log 스레드는 `MODULE_DEF` 로 자기 등록, 틱은 클럭과 상관없이 1 ms ([26](26-freertos.md)). **PSRAM 8 MB** — SDK 가 켜고 클럭 따라 타이밍, 범용 힙 `mem` (TLSF) · 두 단계 풀 `mpool` (SRAM → PSRAM), 캐시 놓치면 SRAM 의 10 ~ 14 배 ([30](30-psram.md)). **LCD** — 보드 전용 `st7305` (1비트 fb, 바이트 단위 변환 0.79 ms, SPI DMA, TE 27 Hz 동기), 부팅 로고 애니메이션, 부팅 뒤 정보 화면 (기기 정보 · 버튼), 일반 핀 `gpio` ([31](31-lcd.md)) |
 
 ### 다음 작업
 
-1. **31 LCD 드라이버** (ST7305 400×300, SPI1 + TE) — 하위 코드는 부트로더와 같이 쓴다 (46)
+1. **31 확인 필요 (눈으로)** — 테두리 네 변, SPI 37.5 / 75 MHz 깨짐, TE 동기 찢어짐, 로고 · 정보 화면 배치 ([31](31-lcd.md) 끝). 결과로 `HW_ST7305_SPI_HZ` 기본값을 정한다
 2. 23 확인 필요 (손으로) — RESET 버튼 한 번 뒤 `reset info` · `fault info` (전원은 확인, 커버를 열 때) ([23](23-fault.md) 끝)
 3. 버튼 리피트 기본값 (첫 리피트 60 ms) — 52 런처에서 메뉴용 값을 정한다 ([22](22-button.md) 확인 필요)
-4. LCD 확인 필요 항목 (바탕 색 · 테두리 · SPI 속도) — [03](03-bringup-probe.md) 끝 → 31 LCD 드라이버 때
+4. 출력 핀 극성 (VIB_EN · TP_RST · BLE_RST) 회로도 확인 ([31](31-lcd.md) 5절)
 5. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 
 ## 문서 번호 규칙
@@ -50,6 +50,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | [25-clock.md](25-clock.md) | 클럭 · 오버클럭 · 플래시 타이밍이 되돌아가는 문제 |
 | [26-freertos.md](26-freertos.md) | FreeRTOS SMP · CMSIS-RTOS2 · 틱을 클럭과 떼기 · USB 스레드 |
 | [30-psram.md](30-psram.md) | PSRAM · 공용 psram.h / mem.h · TLSF · 두 단계 풀 · 캐시 일관성 · 코드 SRAM 실행 |
+| [31-lcd.md](31-lcd.md) | LCD ST7305 · 1비트 fb 바이트 단위 변환 · DMA · TE · 부팅 로고 · 정보 화면 · GPIO |
 
 ## 로드맵
 
@@ -64,7 +65,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 25 | 클럭 · 오버클럭 | `clock set` 150 ~ 300 MHz, 전압 · 플래시 분주 · clk_peri, bench · stress | ✅ **완료** 2026-12-15 (부팅 300 MHz — 34 전류 측정 뒤 다시 본다) |
 | 26 | FreeRTOS SMP | FreeRTOS-Kernel V11.3.3 (RP2350 포트) 서브모듈 + CMSIS-RTOS2, 공용 `osal/`. usb · cli · log 스레드, `delay()` → `osDelay`, 틱 1 ms 고정, SMP 에서 플래시 · 폴트 | ✅ **완료** 2026-12-15 |
 | 30 | PSRAM · 할당기 | SDK `hardware_psram`, 클럭 따라 타이밍, 공용 `psram.h` · `mem.h`, TLSF, 두 단계 풀 `mpool`, 캐시 일관성, 속도 실측 | ✅ **완료** 2026-12-15 |
-| 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도. **하위 코드 (초기화 · SPI · 영역 전송) 를 따로 떼어 부트로더도 같이 쓴다** (46) | |
+| 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도. **하위 코드 (초기화 · SPI · 영역 전송) 를 따로 떼어 부트로더도 같이 쓴다** (46) | 🔶 **동작** 2026-12-15 (눈 확인 남음) |
 | 32 | microSD + FatFs | `/games/` 읽기, 원자적 쓰기. 파일 API · FatFs 감싸기는 11_game `files.c` · `fatfs.c` · `sd_mgr.c` 참고 (SD 하드웨어는 PIO 4비트라 다르다) | |
 | 33 | 오디오 I2S | MAX98357A, 믹서 출력. 11_game `i2s.c` · `mixer.c` · 문서 07 (같은 앰프): 믹서 버퍼 · 22 kHz 비용 · 언더런 복구 · **I2S 태스크를 가장 높은 우선순위로** | |
 | 34 | 진동 · IMU · RTC · 연료 게이지 · 충전 · 터치 | 런타임 호스트 함수가 쓸 드라이버. **배터리로 돌 때 (VBUS_DET GPIO24 Low) LED 깜빡임 끄기** — 지금 `ap.c` 의 500 ms 깜빡임은 USB 전원 전제 | |
