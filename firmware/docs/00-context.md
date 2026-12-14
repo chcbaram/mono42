@@ -39,6 +39,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-14 | 정식 골격 전에 **시험 펌웨어 (`examples/`) 로 버튼 · LCD 부터** | 공용 헤더 결정을 기다리지 않고 보드부터 확인한다 (사용자 요청). → [03](03-bringup-probe.md) |
 | 2026-12-14 | **공용 `src/common` 은 xiao-stm32c5 판을 그대로** (헤더 + `hw/src` 의 cli · cli_gui · swtimer). 구현 (`hw/driver`) 은 qmk-link 의 RP2350 코드를 옮긴다 | xiao 판에 CDC × 2 (`cdc.h` · `uartSetDriver`) · `button.h` · 패킷 (`cmd.h`) 이 이미 있어 공용 헤더를 새로 만들 일이 거의 없다 (사용자 결정) |
 | 2026-12-14 | **RTOS 없이 한 루프** (qmk-link 방식) 로 시작 — `delay()` 가 `cliLoopIdle()` 을 돌린다 | 20 · 21 은 이걸로 충분하다. FreeRTOS 로 갈지는 30번대 전에 다시 본다 |
+| 2026-12-15 | **FreeRTOS SMP 를 26 에서 들인다** (25 클럭 다음, 30번대 드라이버 전) | 드라이버의 기다리기 · 잠금 방식이 RTOS 유무로 달라져 30번대 뒤에 바꾸면 다 다시 고친다. Lua 런타임 (50~) 이 한 프레임을 오래 도는 동안 USB · CLI · studio 가 살아 있으려면 태스크를 나누는 게 가장 단순하다. 오디오 믹서 · 코어 1 그리기 (55) 도 태스크가 자연스럽다. 틱이 클럭을 따라가므로 25 다음 |
 | 2026-12-14 | watchdog scratch 는 **[0] [1] 만** 쓴다 | [2] [3] 은 BOOTROM 재부팅, [4]~[7] 은 `watchdog_reboot()` 이 쓴다. 실기에서 깨졌다 ([20](20-skeleton.md) 3절) |
 | 2026-12-14 | LCD 방향 = **회전 2번** (화면 `(x,y)` → 패널 `(y, 399−x)`) | 실기에서 D-pad 좌우로 확인 |
 
@@ -53,7 +54,6 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 |---|---|
 | USB VID:PID (앱 · 부트로더 따로) — 지금은 `CAFE:4D42` 임시 | 배포 전 |
 | CDC 1 을 연 직후의 첫 패킷을 도구가 놓치는 문제 (pyserial 은 열면서 입력을 비운다, [21](21-usb-cdc-cli.md)) — 도구에서 막을지 펌웨어가 기다릴지 | 60번대 |
-| RTOS: 베어 루프 (qmk-link, `delay()` 가 idle 처리) vs FreeRTOS SMP (xiao 방식) | 30번대 전 |
 | studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) | 60번대 |
 | studio `docs/04-device.md` 의 "runtime 폴더째 넣는다" 를 참조 방식으로 고치기, pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 | 50번대 |
 | 부트로더 메모리 맵 · RP2350 파티션 테이블을 쓸지 | 40번대 |
