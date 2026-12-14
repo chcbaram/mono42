@@ -64,17 +64,18 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 26 | FreeRTOS SMP | FreeRTOS-Kernel (RP2350 포트) 서브모듈, xiao 26 · 공용 `osal/`. USB · CLI 태스크, `delay()` → `osDelay`, `log.c` 세마포어 되살리기, 버튼 스캔 자리. **30번대 드라이버 전에** (구조 변경 — 시작 때 배치를 제안 · 확인) | |
 | 30 | PSRAM | XIP CS1, 속도 실측, 두 단계 할당기 (SRAM → PSRAM) | |
 | 31 | LCD 드라이버 | 바이트 단위 변환, TE 동기, SPI 속도 | |
-| 32 | microSD + FatFs | `/games/` 읽기, 원자적 쓰기 | |
-| 33 | 오디오 I2S | MAX98357A, 믹서 출력 | |
+| 32 | microSD + FatFs | `/games/` 읽기, 원자적 쓰기. 파일 API · FatFs 감싸기는 11_game `files.c` · `fatfs.c` · `sd_mgr.c` 참고 (SD 하드웨어는 PIO 4비트라 다르다) | |
+| 33 | 오디오 I2S | MAX98357A, 믹서 출력. 11_game `i2s.c` · `mixer.c` · 문서 07 (같은 앰프): 믹서 버퍼 · 22 kHz 비용 · 언더런 복구 · **I2S 태스크를 가장 높은 우선순위로** | |
 | 34 | 진동 · IMU · RTC · 연료 게이지 · 충전 · 터치 | 런타임 호스트 함수가 쓸 드라이버. **배터리로 돌 때 (VBUS_DET GPIO24 Low) LED 깜빡임 끄기** — 지금 `ap.c` 의 500 ms 깜빡임은 USB 전원 전제 | |
-| 35 | BLE nRF52840 | UART 연결만 | |
-| 40~45 | 부트로더 | 구조 · 메모리 맵 → 골격 → 앱 점프 → CDC 다운로드 → 슬롯 업데이트 → 확인 · 되돌리기 | |
+| 35 | BLE nRF52840 | UART 연결만. 패드 연결은 nRF 쪽 펌웨어에서 11_game `ble_pad.c` 참고 | |
+| 40~45 | 부트로더 | 구조 · 메모리 맵 → 골격 → 앱 점프 → CDC 다운로드 → 슬롯 업데이트 → 확인 · 되돌리기. **부트로더를 RAM 에서 돌리는 안 (`copy_to_ram`) 검토** — 지우는 동안 USB 가 멈추지 않는지 41 · 43 에서 잰다. 플래시 배치는 GB ROM 영역 (56) 까지 넣어 다시 정한다 | |
 | 50 | 런타임 빌드 이식 | `upstream.json` + `M42_RUNTIME_DIR`, `m42.cmake`, 박은 시험 카트의 프레임 시간이 pico-bench 실측과 맞는지 | |
 | 51 | 화면 · 버튼 연결 | `m42_fb()` → LCD, 버튼 → `m42_btn_set`, fb 비트 뜻 통일 | |
-| 52 | app_api_t · 런처 | MONO42 판 `app_api.h`, 런처, PAUSE 조합키 | |
+| 52 | app_api_t · 런처 | MONO42 판 `app_api.h`, 런처, PAUSE 조합키. 바탕은 11_game `app_api.h` · `launcher.c` · 문서 08 — 메뉴 키 리피트 400 ms → 120 ms, 화면 갱신 중 입력 놓침 · 두 칸 이동 (엣지 래치 · 키 이벤트 큐) | |
 | 53 | 카트 실행기 | SD `/games/<id>/`, reader · writer, 저장 | |
 | 54 | 호스트 함수 나머지 | 소리 · 진동 · 기울기 · 시각 · 터치 | |
-| 55 | 성능 | `m42_vm_interrupt`, SRAM 코드, 코어 1 그리기, 클럭 (25 의 오버클럭으로 게임별 프레임 시간 다시 재기), `LUA_32BITS` | |
+| 55 | 성능 | `m42_vm_interrupt`, SRAM 코드, 코어 1 그리기, 클럭 (25 의 오버클럭으로 게임별 프레임 시간 다시 재기), `LUA_32BITS`. 재는 법은 11_game 문서 09 (프레임 시간 · 플레임 그래프 · 스레드 타임라인) | |
+| 56 | GB 에뮬레이터 | 11_game `emul/gb` (Walnut-CGB · minigb_apu) 이식, 대기 루프 건너뛰기 · 사운드 반복 상한. ROM 은 SD → 내장 플래시 복사 후 XIP 실행 (플래시에 수 MB ROM 영역 필요 → 24 · 40 배치) | |
 | 60 | 장치 프로토콜 | CDC 1 `02 FD`, `DEV_INFO` · LOG | |
 | 61 | 파일 주고받기 | `ls` · `put` (CRC32) · `get` | |
 | 62 | RUN / STOP / SHOT / LOG | studio 에서 실행 · 멈춤 · 화면 캡처 | |

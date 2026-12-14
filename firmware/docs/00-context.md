@@ -24,6 +24,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | `~/hdd/git/xiao-stm32c5/firmware` | **USB 컴포짓 CDC × 2** (22 · 61), 장치 패킷 `02 FD` (61), 부트로더 · 업데이트 · 확인/되돌리기 (40~47), 버튼 드라이버 (23), **문서 방식** (번호 대역 · README 의 다음 작업) |
 | `~/hdd/git/rp2350-pico2/firmware` | 원래의 RP2350 구조 (studio 04 문서가 가리킨 것). qmk-link 가 이것을 다듬은 판이라 qmk-link 를 따른다 |
 | `~/hdd/git/mono42-studio` | `docs/04-device.md` (기기 쪽 구조 안), `docs/00-handoff.md`, `docs/12-device-speed.md` (Pico 2 실측), `runtime/` (Lua 런타임), `tools/pico-bench/` (런타임을 pico-sdk 로 빌드하는 예), `crates/proto` |
+| `~/hdd/git/nu40dk-kit/firmware/11_game` | **이전 게임기** (nRF52840 · Zephyr, 400×300 1비트 e-paper, MAX98357). 계층 · 이름 규칙이 같다. 런처 + `app_api.h` (52), GB 에뮬레이터 Walnut-CGB + minigb_apu (56), I2S · 믹서 (33), 파일 · FatFs 감싸기 (32), 최적화 재는 법 (55), Xbox BLE 패드 (35, nRF 쪽), `MODULE_DEF` 자동 등록 (구조 — 들이려면 확인). 가져오지 않는 것: e-paper 구동 · 캘리브레이션, 한글 폰트 (런타임 폰트를 쓴다), Zephyr 설정 · 파티션 |
 | `~/hdd/git/esp32-s3-rlcd` | 4.2" RLCD (ST730x) DTS 설정값 — 실제로 뜬 값 |
 | `~/hdd/develop/zephyr-home/zephyr-4.4.0/zephyr/zephyr/drivers/display/display_st730x.c` | ST730x 초기화 순서 · 1비트 데이터 형식 |
 
