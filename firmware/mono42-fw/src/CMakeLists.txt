@@ -56,4 +56,9 @@ target_compile_definitions(${PRJ_NAME} PRIVATE
 pico_enable_stdio_usb(${PRJ_NAME} 0)
 pico_enable_stdio_uart(${PRJ_NAME} 0)
 
+# 모듈 등록 테이블 .module (MODULE_DEF) 을 플래시에 더한다 — SDK 기본 링커 스크립트의 확장 자리 (26)
+pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/ldscript
+  FILES section_extra_post_text.incl
+)
+
 pico_add_extra_outputs(${PRJ_NAME})

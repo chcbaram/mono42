@@ -29,7 +29,21 @@
 | log | BelowNormal | 1.5 KB | `logWait(100)` → `logUpdate()` (CDC 1 LOG 패킷) |
 | Tmr Svc · IDLE0 · IDLE1 | | | 커널 |
 
-값은 `hw_def.h` 의 `_HW_DEF_THREAD_*`. 스레드 등록은 지금 `ap.c` 에 직접 있다 (xiao 는 `MODULE_DEF` 자동 등록 — 공용 구조라 들일 때 따로 제안).
+값은 `hw_def.h` 의 `_HW_DEF_THREAD_*`.
+
+### 모듈 자동 등록 (`MODULE_DEF`, 2026-12-15 제안 · 확인)
+
+usb · cli · log 스레드는 `ap.c` 가 직접 만들지 않고 각 모듈이 스스로 등록한다 (xiao 와 같다). 기능을 더할 때 `ap.c` 를 고치지 않고 파일만 넣으면 된다.
+
+| 파일 | |
+|---|---|
+| `ap/modules/module.h` · `module.c` | xiao 그대로. `.module` 섹션의 `_smodule ~ _emodule` 을 훑어 우선순위 순으로 `init`, CLI `module info` |
+| `ap/modules/common/{usb,cli,log}/*_m.c` | xiao 그대로. usb 만 스레드 몸통이 `usbWaitEvent(10)` → `usbUpdate()` |
+| `bsp/ldscript/section_extra_post_text.incl` | `.module` 섹션 (이 보드 전용) |
+
+- **링커**: pico-sdk 2.3.0 의 기본 링커 스크립트는 조각 (`script_include/*.incl`) 으로 나뉘어 있고, `section_extra_post_text.incl` (비어 있음) 을 덮어 플래시에 섹션을 더하라고 열어 두었다. `pico_add_linker_script_override_path` 로 `bsp/ldscript` 를 먼저 보게 한다. SDK 링커 스크립트 전체를 복사하지 않는다.
+- 조각 파일은 `SECTIONS { }` 로 감싸고 영역은 별칭 `TEXT_STORE` 를 쓴다 (안 감싸면 `ld: syntax error`).
+- `logBoot(false)` 는 `hwInit` 끝에서 `apInit` 의 `moduleInit()` · `threadBegin()` 뒤로 옮겼다 → `log boot` 에 모듈 결과 · 스레드 생성 · 남은 힙까지 남는다.
 
 ### 바뀐 곳
 
@@ -60,11 +74,13 @@
 | `fault test udf` | Ctx `cli@c0`, CFSR 0x00010000, 리셋 뒤 `fault info` 로 읽힘 |
 | usb 스레드 | 쉴 때 1 초에 이벤트 2 · 시간 초과 99 |
 | 1200 bps 굽기 | 세 번 모두 버튼 없이 |
+| `module info` | usb (pri 1) · log (2) · cli (6) 모두 OK, `.module` 0x100155F0 에 3 × 48 B |
 | `button event` (손으로) | 8개 모두 · 누름 28 번 pressed/released 짝이 맞음, 채터링 없음 (37 ~ 148 ms, 첫 리피트 60 ms 라 repeat 1 씩) |
 
 ## 4. 검증 방법
 
 ```
+module info      # 등록된 모듈 · 우선순위 · init 결과
 thread info      # 스레드 · 스택 · core mask · tick 과 millis
 thread task      # 커널 태스크 목록 · 남은 힙
 usb info         # wake / 1s — 시간 초과 ≈ 99, 이벤트는 몇 개
@@ -77,5 +93,4 @@ fault test udf   # 리셋 뒤 fault info 의 Ctx 가 태스크 이름@코어
 
 - `fault test panic` · 코어 1 에서 난 폴트 (`@c1`) 는 아직 안 봤다.
 - 스택 오버플로 · malloc 실패 훅 (`rtosFatal`) 을 일부러 일으켜 보지 않았다.
-- 스레드 등록 방식 (`MODULE_DEF`) — 공용 구조라 제안 후 정한다.
 - Lua 태스크를 어느 코어에 묶을지 (50 / 55).

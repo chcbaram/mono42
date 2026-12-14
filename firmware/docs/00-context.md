@@ -44,6 +44,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-15 | **API 는 CMSIS-RTOS2 (v2), 커널은 공식 FreeRTOS-Kernel V11.3.3** | 이전 프로젝트들은 v1 이 많았으나 공용 `common/` 이 xiao 판 (v2) 이고, v1 은 유지보수가 끝났다. 실제로 쓰는 API 가 적어 옮기기 쉽다. 커널은 라즈베리파이 포크 대신 공식 태그 (RP2350 포트는 Community-Supported-Ports 서브모듈) |
 | 2026-12-15 | **SysTick 은 1 MHz tick 생성기로** (clk_sys 아님) | `clock set` 으로 클럭을 바꿔도 틱이 1 ms 로 남는다 (26) |
 | 2026-12-15 | **TinyUSB 는 `OPT_OS_PICO` 그대로, 이벤트 훅으로 usb 스레드를 깨운다** | SDK 가 넣는 `CFG_TUSB_OS` 를 뒤집지 않고 같은 효과. 태스크라 CDC 콜백에서 잠금 · delay 가 된다 (26) |
+| 2026-12-15 | **모듈 자동 등록 `MODULE_DEF` (xiao 그대로)** | 기능이 늘어도 `ap.c` 를 고치지 않는다. `.module` 섹션은 SDK 2.3.0 링커 확장 자리 (`section_extra_post_text.incl`) 로 더해 SDK 링커 스크립트를 복사하지 않는다 (26) |
 | 2026-12-14 | watchdog scratch 는 **[0] [1] 만** 쓴다 | [2] [3] 은 BOOTROM 재부팅, [4]~[7] 은 `watchdog_reboot()` 이 쓴다. 실기에서 깨졌다 ([20](20-skeleton.md) 3절) |
 | 2026-12-14 | LCD 방향 = **회전 2번** (화면 `(x,y)` → 패널 `(y, 399−x)`) | 실기에서 D-pad 좌우로 확인 |
 

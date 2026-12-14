@@ -1,0 +1,19 @@
+/*
+ * 모듈 등록 테이블 (ap/modules/module.h 의 MODULE_DEF) — mono42 26
+ *
+ * pico-sdk 2.3.0 의 기본 링커 스크립트는 이 파일을 text 끝 ~ data 시작 사이에 INCLUDE 한다
+ * (비어 있는 SDK 원본을 src/CMakeLists.txt 의 pico_add_linker_script_override_path 로 덮는다).
+ * SDK 조각 파일처럼 SECTIONS 로 감싼다. 영역은 SDK 별칭 TEXT_STORE (= 플래시).
+ * const 라 RAM 으로 복사할 것이 없다. 심볼 이름은 xiao 링커 스크립트와 같다.
+ */
+SECTIONS
+{
+    .module :
+    {
+        . = ALIGN(4);
+        _smodule = .;
+        KEEP (*(.module))
+        KEEP (*(.module*))
+        _emodule = .;
+    } > TEXT_STORE
+}

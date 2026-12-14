@@ -74,10 +74,7 @@ bool hwInit(void)
   flashInit();        // swtimer 핸들 (flash test) 을 받으므로 swtimerInit() 뒤
 #endif
 
-#ifdef _USE_HW_LOG
-  // 여기까지가 부팅이다. 이후 로그는 boot 버퍼에 쌓지 않는다 (CLI `log boot` 로 본다).
-  logBoot(false);
-#endif
+  // 부팅 로그는 apInit() 의 moduleInit() 뒤에 닫는다 (모듈 결과까지 `log boot` 에 남도록, xiao 와 같다)
 
   return true;
 }
