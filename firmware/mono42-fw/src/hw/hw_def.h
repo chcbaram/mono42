@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261216R18"
+#define _DEF_FIRMWATRE_VERSION    "V261216R20"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -23,6 +23,8 @@
 #define _HW_DEF_THREAD_LOG_STACK        (1536)
 #define _HW_DEF_THREAD_VIBRATOR_PRI     osPriorityAboveNormal   // 화면을 그리는 main 보다 먼저 — 진동 길이가 늘어나지 않게 (34)
 #define _HW_DEF_THREAD_VIBRATOR_STACK   (1*1024)
+#define _HW_DEF_THREAD_STORAGE_PRI      osPriorityBelowNormal   // 카드를 붙이고 떼기만 한다 (32)
+#define _HW_DEF_THREAD_STORAGE_STACK    (2*1024)
 
 
 // 설정값 없는 기능 (한 줄)
@@ -31,6 +33,9 @@
 #define _USE_HW_FAULT                                 // HardFault · panic · assert 를 RAM 에 기록하고 리셋 (23)
 #define _USE_HW_PSRAM                                 // APS6404L 8 MB, QMI 창 1 = 0x11000000. 켜기는 SDK (main 전) (30)
 #define _USE_HW_MEM                                   // 공용 mem.h — PSRAM 범용 힙 TLSF, psramInit() 이 memInit() (30)
+
+#define _USE_HW_SD                                    // microSD 4비트 (PIO1 · DMA 14, 15 · DMA_IRQ_2), 설정은 sdio_rp2350_config.h (32)
+#define _USE_HW_FATFS                                 // FatFs R0.15, 설정은 lib/fatfs/ffconf.h (32)
 
 
 //-- THREAD (26)
@@ -181,6 +186,8 @@
 #define _USE_CLI_HW_IMU             1
 #define _USE_CLI_HW_LSM6DS3TR       1
 #define _USE_CLI_HW_PWM             1
+#define _USE_CLI_HW_SD              1
+#define _USE_CLI_HW_FATFS           1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).

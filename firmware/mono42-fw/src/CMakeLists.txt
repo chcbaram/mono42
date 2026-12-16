@@ -17,6 +17,13 @@ add_executable(${PRJ_NAME}
 
   # TLSF 할당기 (mattconte/tlsf 원본 — lib/tlsf/SOURCES.md). mem · mpool 이 쓴다
   lib/tlsf/tlsf.c
+
+  # microSD 4비트 PIO 통신 (Rabbit Hole Computing 원본 — lib/sdio_rp2350/SOURCES.md)
+  lib/sdio_rp2350/sdio_rp2350.cpp
+
+  # FatFs R0.15 (ffconf.h 만 맞춤 — lib/fatfs/SOURCES.md)
+  lib/fatfs/ff.c
+  lib/fatfs/ffunicode.c
 )
 
 target_include_directories(${PRJ_NAME} PUBLIC
@@ -27,6 +34,8 @@ target_include_directories(${PRJ_NAME} PUBLIC
   bsp/rtos
   lib/cmsis_rtos2
   lib/tlsf
+  lib/sdio_rp2350
+  lib/fatfs
   common
   common/core
   common/hw/include
@@ -45,6 +54,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_xip_cache            # PSRAM 캐시 내보내기 · 비우기
   hardware_spi                  # LCD (31)
   hardware_dma
+  hardware_pio                  # microSD (32)
   hardware_pwm                  # 진동 (34)
   hardware_i2c                  # 터치 · IMU · RTC (34)
   tinyusb_device

@@ -1,0 +1,332 @@
+#include "module.h"
+#include "service/storage/storage.h"
+
+
+#if defined(_USE_HW_SD) && defined(_USE_HW_FATFS)
+#include "ff.h"
+
+
+/*
+ * storage — SD 카드를 붙이고 떼는 스레드, 전원이 꺼져도 안전한 저장 (32)
+ *
+ * 저장 순서 (FAT 의 f_rename 은 있는 파일을 덮지 못한다)
+ *   1. <이름>.tmp 에 다 쓰고 닫는다
+ *   2. <이름>     → <이름>.bak
+ *   3. <이름>.tmp → <이름>
+ *   4. <이름>.bak 를 지운다
+ * 어디서 끊겨도 <이름> 이나 <이름>.bak 중 하나는 온전하다. <이름> 이 없고 .bak 이 있으면 2 와 3 사이에서
+ * 끊긴 것이므로 .bak 을 되돌린다. .tmp 만 있으면 다 쓰였는지 알 수 없어 쓰지 않는다.
+ */
+
+
+#define STORAGE_TEST_DIR    "/m42_test"
+
+
+static bool storageModuleInit(void);
+static void storageThread(void const *arg);
+#if CLI_USE(HW_SD)
+static void cliStorage(cli_args_t *args);
+#endif
+
+MODULE_DEF(storage)
+{
+  .name     = "storage",
+  .priority = MODULE_PRI_NORMAL,
+  .init     = storageModuleInit,
+};
+
+static volatile bool is_ready = false;
+static osMutexId_t   h_mutex  = NULL;                 // 아래 정적 버퍼와 저장 순서를 지킨다
+static FIL           file;
+static FILINFO       fno;
+static char          tmp_path[STORAGE_PATH_MAX + 8];
+static char          bak_path[STORAGE_PATH_MAX + 8];
+
+
+
+
+bool storageModuleInit(void)
+{
+  const osMutexAttr_t attr = {.name = "storage", .attr_bits = osMutexPrioInherit};
+
+  h_mutex = osMutexNew(&attr);
+  if (h_mutex == NULL)
+    return false;
+
+#if CLI_USE(HW_SD)
+  cliAdd("storage", cliStorage);
+#endif
+  return threadCreate("storage", storageThread, NULL, _HW_DEF_THREAD_STORAGE_PRI, _HW_DEF_THREAD_STORAGE_STACK);
+}
+
+void storageThread(void const *arg)
+{
+  (void)arg;
+
+  while (1)
+  {
+    switch (sdUpdate())
+    {
+      case SDCARD_CONNECTED:
+        is_ready = fatfsReInit();
+        logPrintf("[%s] storage : card in, %s\n", is_ready ? "OK" : "E_", is_ready ? "mounted" : "no FAT32");
+        break;
+
+      case SDCARD_DISCONNECTED:
+        is_ready = false;
+        fatfsReInit();
+        logPrintf("[  ] storage : card out\n");
+        break;
+
+      case SDCARD_ERROR:
+        logPrintf("[E_] storage : card init fail\n");
+        break;
+
+      default:
+        break;
+    }
+    delay(20);
+  }
+}
+
+bool storageIsReady(void)
+{
+  return is_ready;
+}
+
+static bool storageIsExist(const char *p_path)
+{
+  return f_stat(p_path, &fno) == FR_OK;
+}
+
+// 이름을 만들고, 지난번 저장이 끊겼으면 되돌린다
+static bool storagePrepare(const char *p_path)
+{
+  if (!is_ready || strlen(p_path) >= STORAGE_PATH_MAX)
+    return false;
+
+  snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", p_path);
+  snprintf(bak_path, sizeof(bak_path), "%s.bak", p_path);
+
+  if (f_stat(p_path, &fno) == FR_NO_FILE && storageIsExist(bak_path))
+    return f_rename(bak_path, p_path) == FR_OK;
+  return true;
+}
+
+bool storageLoad(const char *p_path, void *p_data, uint32_t max_len, uint32_t *p_len)
+{
+  bool ret = false;
+  UINT len = 0;
+
+  osMutexAcquire(h_mutex, osWaitForever);
+  if (storagePrepare(p_path) && f_open(&file, p_path, FA_READ) == FR_OK)
+  {
+    uint32_t size = f_size(&file);
+
+    ret = size <= max_len && f_read(&file, p_data, size, &len) == FR_OK && len == size;
+    f_close(&file);
+  }
+  osMutexRelease(h_mutex);
+
+  if (p_len != NULL)
+    *p_len = ret ? len : 0;
+  return ret;
+}
+
+bool storageSave(const char *p_path, const void *p_data, uint32_t length)
+{
+  bool ret = false;
+  UINT len = 0;
+
+  osMutexAcquire(h_mutex, osWaitForever);
+  if (storagePrepare(p_path) && f_open(&file, tmp_path, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
+  {
+    ret = f_write(&file, p_data, length, &len) == FR_OK && len == length;
+    ret = f_close(&file) == FR_OK && ret;             // 닫을 때 크기와 FAT 가 적힌다
+
+    if (ret && storageIsExist(p_path))
+    {
+      f_unlink(bak_path);                             // 4 에서 끊긴 찌꺼기
+      ret = f_rename(p_path, bak_path) == FR_OK;
+    }
+    ret = ret && f_rename(tmp_path, p_path) == FR_OK;
+    if (ret)
+      f_unlink(bak_path);
+    else
+      f_unlink(tmp_path);
+  }
+  osMutexRelease(h_mutex);
+  return ret;
+}
+
+
+
+
+#if CLI_USE(HW_SD)
+static bool storageTestPut(const char *p_path, const char *p_str)
+{
+  static FIL test_file;
+  UINT       len = 0;
+
+  if (f_open(&test_file, p_path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+    return false;
+  f_write(&test_file, p_str, strlen(p_str), &len);
+  return f_close(&test_file) == FR_OK && len == strlen(p_str);
+}
+
+static bool storageTestIs(const char *p_path, const char *p_str)
+{
+  char     buf[32] = {0, };
+  uint32_t len;
+
+  return storageLoad(p_path, buf, sizeof(buf) - 1, &len) && strcmp(buf, p_str) == 0;
+}
+
+static void storageTestPrint(const char *p_name, bool is_ok)
+{
+  cliPrintf("%-28s : %s\n", p_name, is_ok ? "OK" : "FAIL");
+}
+
+static void storageTestClean(void)
+{
+  f_unlink(STORAGE_TEST_DIR "/save.m42");
+  f_unlink(STORAGE_TEST_DIR "/save.m42.tmp");
+  f_unlink(STORAGE_TEST_DIR "/save.m42.bak");
+  f_unlink(STORAGE_TEST_DIR "/한글 긴 파일 이름 시험.txt");
+  f_unlink(STORAGE_TEST_DIR "/bench.bin");
+  f_unlink(STORAGE_TEST_DIR);                         // 비어 있을 때만 지워진다
+}
+
+static void storageTest(void)
+{
+  const char *p_path = STORAGE_TEST_DIR "/save.m42";
+  const char *p_bak  = STORAGE_TEST_DIR "/save.m42.bak";
+  const char *p_tmp  = STORAGE_TEST_DIR "/save.m42.tmp";
+  const char *p_long = STORAGE_TEST_DIR "/한글 긴 파일 이름 시험.txt";
+
+  storageTestClean();
+  f_mkdir(STORAGE_TEST_DIR);
+
+  storageTestPrint("save new", storageSave(p_path, "one", 3) && storageTestIs(p_path, "one"));
+  storageTestPrint("save over", storageSave(p_path, "two!", 4) && storageTestIs(p_path, "two!"));
+  storageTestPrint("no .tmp .bak left", f_stat(p_bak, NULL) == FR_NO_FILE && f_stat(p_tmp, NULL) == FR_NO_FILE);
+
+  // 끊긴 상태를 만들어 되돌아오는지
+  storageTestPrint("cut while writing .tmp", storageTestPut(p_tmp, "ga") && storageTestIs(p_path, "two!"));
+  storageTestPrint("cut between renames", f_rename(p_path, p_bak) == FR_OK && storageTestIs(p_path, "two!"));
+  storageTestPrint("cut before .bak delete", storageTestPut(p_bak, "old") && storageTestIs(p_path, "two!") &&
+                                             storageSave(p_path, "three", 5) && storageTestIs(p_path, "three"));
+  f_unlink(p_path);
+  storageTestPrint("first save cut (.tmp only)", storageTestPut(p_tmp, "ga") && !storageTestIs(p_path, "ga"));
+
+  storageTestPrint("long utf-8 name", storageSave(p_long, "ok", 2) && storageTestIs(p_long, "ok"));
+  storageTestClean();
+  storageTestPrint("test files removed", f_stat(STORAGE_TEST_DIR, NULL) == FR_NO_FILE);
+}
+
+#define BENCH_FILE_SIZE     (4 * 1024 * 1024)
+
+static void storageBenchRun(const char *p_name, uint8_t *p_buf, uint32_t buf_len)
+{
+  static FIL bench_file;
+  uint32_t   err_cnt = 0;
+  uint32_t   wr_us   = 0;
+  uint32_t   rd_us   = 0;
+  uint32_t   max_us  = 0;
+  bool       is_ok   = true;
+  UINT       len;
+
+  if (f_open(&bench_file, STORAGE_TEST_DIR "/bench.bin", FA_READ | FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+  {
+    cliPrintf("open fail\n");
+    return;
+  }
+
+  for (uint32_t pos = 0; is_ok && pos < BENCH_FILE_SIZE; pos += buf_len)
+  {
+    for (uint32_t i = 0; i < buf_len; i++)
+      p_buf[i] = (uint8_t)((pos + i) * 31 + ((pos + i) >> 9));
+
+    uint32_t pre_us = micros();
+    is_ok = f_write(&bench_file, p_buf, buf_len, &len) == FR_OK && len == buf_len;
+    uint32_t exe_us = micros() - pre_us;
+
+    wr_us += exe_us;
+    if (exe_us > max_us) max_us = exe_us;
+  }
+  is_ok = f_sync(&bench_file) == FR_OK && is_ok;
+  is_ok = f_rewind(&bench_file) == FR_OK && is_ok;
+
+  for (uint32_t pos = 0; is_ok && pos < BENCH_FILE_SIZE; pos += buf_len)
+  {
+    memset(p_buf, 0, buf_len);
+
+    uint32_t pre_us = micros();
+    is_ok = f_read(&bench_file, p_buf, buf_len, &len) == FR_OK && len == buf_len;
+    rd_us += micros() - pre_us;
+
+    for (uint32_t i = 0; i < buf_len; i++)
+    {
+      if (p_buf[i] != (uint8_t)((pos + i) * 31 + ((pos + i) >> 9)))
+        err_cnt++;
+    }
+  }
+  f_close(&bench_file);
+
+  cliPrintf("%-14s %3d KB : write %5d KB/s (max %3d ms), read %5d KB/s, bad %u %s\n", p_name, (int)(buf_len / 1024),
+            wr_us ? (int)((uint64_t)BENCH_FILE_SIZE * 1000000 / 1024 / wr_us) : 0, (int)(max_us / 1000),
+            rd_us ? (int)((uint64_t)BENCH_FILE_SIZE * 1000000 / 1024 / rd_us) : 0, (unsigned)err_cnt, is_ok ? "" : "FAIL");
+}
+
+static void storageBench(void)
+{
+  static uint32_t sram_buf[16 * 1024 / 4 + 1];
+  uint8_t        *p_psram = memMalloc(64 * 1024);
+
+  storageTestClean();
+  f_mkdir(STORAGE_TEST_DIR);
+
+  storageBenchRun("SRAM", (uint8_t *)sram_buf, 4 * 1024);
+  storageBenchRun("SRAM", (uint8_t *)sram_buf, 16 * 1024);
+  storageBenchRun("SRAM unaligned", (uint8_t *)sram_buf + 1, 16 * 1024);
+  if (p_psram != NULL)
+  {
+    storageBenchRun("PSRAM", p_psram, 16 * 1024);
+    storageBenchRun("PSRAM", p_psram, 64 * 1024);
+    memFree(p_psram);
+  }
+  storageTestClean();
+}
+
+void cliStorage(cli_args_t *args)
+{
+  bool ret = false;
+
+  if (args->argc == 1 && args->isStr(0, "info"))
+  {
+    cliPrintf("card  : %s\n", sdGetStateMsg());
+    cliPrintf("ready : %d\n", is_ready);
+    ret = true;
+  }
+
+  if (args->argc == 1 && (args->isStr(0, "test") || args->isStr(0, "bench")))
+  {
+    if (!is_ready)
+      cliPrintf("not ready\n");
+    else if (args->isStr(0, "test"))
+      storageTest();
+    else
+      storageBench();
+    ret = true;
+  }
+
+  if (!ret)
+  {
+    cliPrintf("storage info\n");
+    cliPrintf("storage test    (files in %s, removed at the end)\n", STORAGE_TEST_DIR);
+    cliPrintf("storage bench   (4 MB file in %s, removed at the end)\n", STORAGE_TEST_DIR);
+  }
+}
+#endif
+
+#endif

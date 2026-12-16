@@ -36,6 +36,8 @@ bool hwInit(void)
   rtcInit();
   batteryInit();
   imuInit();
+  sdInit();
+  fatfsInit();
   st7305Init();
   touchInit();
 

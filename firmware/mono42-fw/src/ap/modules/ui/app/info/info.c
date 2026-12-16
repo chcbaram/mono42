@@ -1,6 +1,7 @@
 #include "module.h"
 #include "ui/logo/logo.h"
 #include "service/vibrator/vibrator.h"
+#include "service/storage/storage.h"
 #include "lcd/lcd_fonts.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -738,8 +739,21 @@ chip_state_t chipMotor(char *buf, uint32_t len)
 
 chip_state_t chipSd(char *buf, uint32_t len)
 {
-  snprintf(buf, len, "card %s, no driver yet", gpioPinRead(SD_CD) == _DEF_LOW ? "in" : "out");
-  return CHIP_NONE;
+  sd_info_t info;
+
+  if (!sdIsDetected())
+  {
+    snprintf(buf, len, "no card");
+    return CHIP_NONE;
+  }
+  if (!sdGetInfo(&info))
+  {
+    snprintf(buf, len, "%s", sdGetState() == SDCARD_ERROR ? "card error" : "connecting");
+    return sdGetState() == SDCARD_ERROR ? CHIP_FAIL : CHIP_NONE;
+  }
+  snprintf(buf, len, "%d.%d GB, %s", (int)(info.card_size / 1024), (int)(info.card_size % 1024 * 10 / 1024),
+           storageIsReady() ? "mounted" : "no FAT32");
+  return storageIsReady() ? CHIP_OK : CHIP_FAIL;
 }
 
 chip_state_t chipAmp(char *buf, uint32_t len)
