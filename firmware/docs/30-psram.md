@@ -47,6 +47,20 @@ pico-sdk 2.3.0 이 PSRAM 을 다 해 준다. 보드 헤더 (`bsp/board/mono42.h`
 - TLSF 관리 구조 (약 3 KB) 는 늘 SRAM (malloc). 할당마다 보는 표라 PSRAM 에 두면 느리다.
 - 50 에서는 `M42_REALLOC` → `mpoolRealloc` (lua_Alloc 과 같은 뜻) 연결만.
 
+#### 그림으로 보기
+
+**어디에 있나** — 할당마다 보는 표는 SRAM 에, 나눠 줄 메모리는 PSRAM 에 있다. `mpool` 은 만들 때 `mem` 에서 PSRAM 몫을 통째로 받아 그 안을 다시 나눠 준다.
+
+![TLSF 표와 메모리의 위치](images/30-tlsf-layout.svg)
+
+**찾기** — 빈 블록을 훑지 않고, 크기로 표의 칸을 계산해 바로 꺼낸다.
+
+![600 B 를 받을 때 표에서 칸을 찾는 순서](images/30-tlsf-search.svg)
+
+**나누기 · 합치기** — 남는 부분은 다시 빈 블록이 되고, 돌려준 블록은 옆의 빈 블록과 합친다.
+
+![블록 나누기와 합치기](images/30-tlsf-split-merge.svg)
+
 ### 코드를 SRAM 에서 돌리기 — 파일 단위
 
 SDK 링커 조각 `default_text_excludes.incl` 을 덮어 (`bsp/ldscript/`) 파일을 플래시 `.text` 에서 빼면, 그 코드는 `.data` 로 가 부팅 때 SRAM 으로 복사되어 돈다. 소스를 고치지 않는다. 지금은 `tlsf.c` 만 (2.5 KB). 50 · 55 에서 Lua VM 파일들도 같은 방법. 패턴은 오브젝트 이름 `*tlsf.c.o` (`.obj` 아님).

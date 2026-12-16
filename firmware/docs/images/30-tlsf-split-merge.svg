@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" font-family="'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+<title>받을 때는 남는 만큼 잘라 두고, 돌려줄 때는 옆과 합친다</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2933"/></marker></defs>
+<rect x="0" y="0" width="880" height="400" rx="0" fill="#ffffff"/>
+<text x="24" y="34" font-size="18" text-anchor="start" fill="#1f2933" font-weight="700">받을 때는 남는 만큼 잘라 두고, 돌려줄 때는 옆과 합친다</text>
+<text x="24" y="74" font-size="14" text-anchor="start" fill="#1f2933" font-weight="700">처음 — 704 B 짜리 빈 블록</text>
+<rect x="24" y="84" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="34" y="84" width="120" height="42" rx="2" fill="#9fb3c8" stroke="#9aa5b1"/>
+<text x="94.0" y="110" font-size="13" text-anchor="middle" fill="#1f2933">사용 중</text>
+<rect x="154" y="84" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="164" y="84" width="560" height="42" rx="2" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="444.0" y="110" font-size="13" text-anchor="middle" fill="#1f2933">빈 블록 704 B</text>
+<rect x="724" y="84" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="734" y="84" width="122" height="42" rx="2" fill="#9fb3c8" stroke="#9aa5b1"/>
+<text x="795.0" y="110" font-size="13" text-anchor="middle" fill="#1f2933">사용 중</text>
+<text x="24" y="166" font-size="14" text-anchor="start" fill="#1f2933" font-weight="700">memMalloc(600) — 앞 600 B 를 주고, 남은 100 B 는 빈 블록으로 표의 100 B 칸에</text>
+<rect x="24" y="176" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="34" y="176" width="120" height="42" rx="2" fill="#9fb3c8" stroke="#9aa5b1"/>
+<text x="94.0" y="202" font-size="13" text-anchor="middle" fill="#1f2933">사용 중</text>
+<rect x="154" y="176" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="164" y="176" width="440" height="42" rx="2" fill="#ff9f5a" stroke="#9aa5b1"/>
+<text x="384.0" y="202" font-size="13" text-anchor="middle" fill="#1f2933">받은 블록 600 B</text>
+<rect x="604" y="176" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="614" y="176" width="110" height="42" rx="2" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="669.0" y="202" font-size="13" text-anchor="middle" fill="#1f2933">빈 100 B</text>
+<rect x="724" y="176" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="734" y="176" width="122" height="42" rx="2" fill="#9fb3c8" stroke="#9aa5b1"/>
+<text x="795.0" y="202" font-size="13" text-anchor="middle" fill="#1f2933">사용 중</text>
+<text x="24" y="258" font-size="14" text-anchor="start" fill="#1f2933" font-weight="700">memFree() — 바로 옆이 비어 있으면 합쳐 다시 704 B. 조각이 덜 쌓인다</text>
+<rect x="24" y="268" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="34" y="268" width="120" height="42" rx="2" fill="#9fb3c8" stroke="#9aa5b1"/>
+<text x="94.0" y="294" font-size="13" text-anchor="middle" fill="#1f2933">사용 중</text>
+<rect x="154" y="268" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="164" y="268" width="560" height="42" rx="2" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="444.0" y="294" font-size="13" text-anchor="middle" fill="#1f2933">빈 블록 704 B</text>
+<rect x="724" y="268" width="10" height="42" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<rect x="734" y="268" width="122" height="42" rx="2" fill="#9fb3c8" stroke="#9aa5b1"/>
+<text x="795.0" y="294" font-size="13" text-anchor="middle" fill="#1f2933">사용 중</text>
+<rect x="24" y="338" width="10" height="16" rx="2" fill="#1f2933" stroke="#9aa5b1"/>
+<text x="42" y="351" font-size="13" text-anchor="start" fill="#52606d">블록 머리 4 B (704 = 600 + 4 + 100). 앞뒤 블록을 바로 알 수 있어 합칠 때도 훑지 않는다.</text>
+<text x="24" y="380" font-size="12" text-anchor="start" fill="#52606d">그림의 폭은 실제 비율이 아니다.</text>
+</svg>
