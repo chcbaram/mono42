@@ -2,11 +2,11 @@
  * gpio.c — 일반 핀 (31)
  *
  * 헤더는 공용 gpio.h (rp2040_fw 판, uint8_t) 그대로. 핀 번호는 보드 헤더 MONO42_*_PIN.
- * 다른 드라이버 (버튼 · LCD · SPI · I2C · I2S · SD …) 가 쓰는 핀은 넣지 않는다.
+ * 다른 드라이버 (버튼 · LCD · SPI · I2C · I2S · SD · PWM …) 가 쓰는 핀은 넣지 않는다.
  * 채널 순서 = hw_def.h 의 GpioPinName_t.
  *
  * 출력 초기값 (★ 극성은 회로도로 확인 필요 — 31-lcd.md)
- *   VIB_EN Low (진동 꺼짐), AMP_SD_MODE Low (MAX98357A 셧다운),
+ *   AMP_SD_MODE Low (MAX98357A 셧다운),
  *   TP_RST · BLE_RST High (Low 가 리셋이라고 보고 풀어 둔다)
  *
  * CLI `gpio all` 은 표와 상관없이 48 핀 전체의 기능 · 방향 · 레벨 · 풀을 레지스터에서 읽는다.
@@ -41,7 +41,6 @@ static const gpio_tbl_t gpio_tbl[GPIO_MAX_CH] =
   {MONO42_IMU_INT1_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(IMU_INT1)   },
   {MONO42_RTC_INT_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(RTC_INT)    },
   {MONO42_BLE_IRQ_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(BLE_IRQ)    },
-  {MONO42_VIB_EN_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(VIB_EN)     },
   {MONO42_AMP_SD_MODE_PIN, _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(AMP_SD_MODE)},
   {MONO42_TP_RST_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(TP_RST)     },
   {MONO42_BLE_RST_PIN,     _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(BLE_RST)    },

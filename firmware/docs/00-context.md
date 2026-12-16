@@ -57,6 +57,9 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-15 | **`hw_def.h` 의 설정값 없는 한 줄 정의는 위에 모은다** | 사용자 지시 (xiao 배치) |
 | 2026-12-14 | watchdog scratch 는 **[0] [1] 만** 쓴다 | [2] [3] 은 BOOTROM 재부팅, [4]~[7] 은 `watchdog_reboot()` 이 쓴다. 실기에서 깨졌다 ([20](20-skeleton.md) 3절) |
 | 2026-12-14 | LCD 방향 = **회전 2번** (화면 `(x,y)` → 패널 `(y, 399−x)`) | 실기에서 D-pad 좌우로 확인 |
+| 2026-12-16 | **게임 기준은 27 fps** (studio `M42_FPS_DEFAULT` 27) | LCD 가 26.5 Hz (실측 26.7) 라 30 fps 게임은 늘 느리게 돈다. 이식할 때 지킬 것: `m42_vm_set_fps()` 는 `m42_vm_load()` 보다 먼저, 소리는 프레임 수가 아니라 I2S 가 필요한 만큼 `m42_snd_mix`, 시각은 RTC 로 가끔 `m42_clock_set`. `m42_vibe()` 를 `m42_vm_frame()` 뒤에 읽으면 37 ms 이하 진동은 켜지지 않는다 (시뮬레이터도 같다) |
+| 2026-12-16 | **배터리로 돌 때 LED 는 완전히 끈다** | 전기를 아낀다. 잔량 · 충전은 화면에 나온다 ([34](34-sensors.md)) |
+| 2026-12-16 | **ap 모듈 묶음은 `common` · `service` · `ui`** (`ui/launcher` · `ui/app/<이름>`) | ping-pet · convex · stm32h7-gfx 에서 쓰던 모양이다. 화면을 차지하면 `ui/app`, 화면 없이 뒤에서 돌며 앱이 불러 쓰면 `service`, 어느 보드에나 있는 기반이면 `common`. 검토하고 버린 이름: `board` (xiao 에서는 PC 에 알리는 장치 모듈이라는 뜻이고 `bsp/board` 와 겹친다), `device` (60 의 장치 프로토콜 `dev` 와 헷갈린다). 앞으로: `service/` 에 sound · storage · power · ble, `ui/app/` 에 game · gb · settings |
 
 ## 4. 하지 않기로 한 것
 
@@ -72,6 +75,5 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) | 60번대 |
 | studio `docs/04-device.md` 의 "runtime 폴더째 넣는다" 를 참조 방식으로 고치기, pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 | 50번대 |
 | 부트로더 메모리 맵 · RP2350 파티션 테이블을 쓸지 | 40번대 |
-| 배터리로 돌 때 LED — 완전히 끌지, 충전 상태 (CHG_STAT GPIO40) 표시로만 쓸지. USB 유무는 VBUS_DET 가 아니라 `usbIsConnect()` 로 본다 ([31](31-lcd.md) 확인 필요) | 34 |
 | 디버그 프로브를 CN3 에 물릴 수 있는지 (SWD 굽기 · UART1 콘솔) | 필요할 때 |
 | ap 모듈 이름 규칙 — 지금은 xiao 그대로 (겹치면 `_m`, `xxxModuleInit`). 검토한 안: 겹치면 `_mgr` + 모든 모듈 `xxxMgrInit` · `xxxMgrUpdate` (2026-12-15 바꿨다가 되돌림), 또는 입구 파일을 늘 `<이름>_mgr.c` | 모듈이 늘기 전 (31 ~ 50) |

@@ -25,7 +25,7 @@ ap.add_argument("--scale", type=float, default=0.5)
 ap.add_argument("--preview")
 ap.add_argument("--black-bg", action="store_true")
 ap.add_argument("src", nargs="?", default=os.path.join(here, "boot_logo.gif"))
-ap.add_argument("dst", nargs="?", default=os.path.join(here, "../../src/ap/modules/logo/logo_img.c"))
+ap.add_argument("dst", nargs="?", default=os.path.join(here, "../../src/ap/modules/ui/logo/logo_img.c"))
 args = ap.parse_args()
 src, dst = args.src, args.dst
 

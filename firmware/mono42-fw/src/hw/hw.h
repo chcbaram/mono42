@@ -28,6 +28,10 @@
 #include "gpio.h"
 #include "i2c.h"
 #include "touch.h"
+#include "rtc.h"
+#include "battery.h"
+#include "imu.h"
+#include "pwm.h"
 #include "qbuffer.h"
 
 

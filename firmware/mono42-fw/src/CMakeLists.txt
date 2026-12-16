@@ -45,6 +45,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_xip_cache            # PSRAM 캐시 내보내기 · 비우기
   hardware_spi                  # LCD (31)
   hardware_dma
+  hardware_pwm                  # 진동 (34)
   hardware_i2c                  # 터치 · IMU · RTC (34)
   tinyusb_device
   cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h
@@ -59,6 +60,8 @@ target_link_libraries(${PRJ_NAME}
 # SDK panic() 을 폴트 기록으로 (hw/driver/fault.c 의 faultPanic)
 target_compile_definitions(${PRJ_NAME} PRIVATE
   PICO_PANIC_FUNCTION=faultPanic
+  PICO_MAX_SHARED_IRQ_HANDLERS=8  # 기본 4 는 모자란다: USB · LCD DMA · GPIO 처리기 (TE · CHG_STAT · IMU) 하나마다 한 자리.
+                                  # 넘으면 SDK 가 panic → 부팅 중 리셋을 되풀이한다 (34)
   TLSF_USED_SIZE_SUPPORT=1      # tlsf_used_size() — mem · mpool 의 쓴 양 · 최고치
 )
 

@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261216R11"
+#define _DEF_FIRMWATRE_VERSION    "V261216R17"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -21,6 +21,8 @@
 #define _HW_DEF_THREAD_USB_STACK        (2*1024)
 #define _HW_DEF_THREAD_LOG_PRI          osPriorityBelowNormal
 #define _HW_DEF_THREAD_LOG_STACK        (1536)
+#define _HW_DEF_THREAD_VIBRATOR_PRI     osPriorityAboveNormal   // 화면을 그리는 main 보다 먼저 — 진동 길이가 늘어나지 않게 (34)
+#define _HW_DEF_THREAD_VIBRATOR_STACK   (1*1024)
 
 
 // 설정값 없는 기능 (한 줄)
@@ -77,6 +79,24 @@
 //-- I2C (34) — CH1 = i2c0 (IMU · RTC · 연료 게이지), CH2 = i2c1 (터치)
 #define _USE_HW_I2C
 #define      HW_I2C_MAX_CH          2
+#define      HW_I2C_SENSOR_KHZ      400               // CH1 의 세 칩 모두 400 kHz 까지
+
+//-- PWM (34) — 진동 모터. 채널은 아래 PwmPinName_t, 공용 pwm.h
+#define _USE_HW_PWM
+#define      HW_PWM_MAX_CH          PWM_PIN_MAX
+
+//-- RTC (34) — RV-8803-C7, 공용 rtc.h
+#define _USE_HW_RTC
+#define      HW_RTC_I2C_CH          _DEF_I2C1
+
+//-- BATTERY (34) — 연료 게이지 MAX17048 + 충전 IC 의 CHG_STAT, 공용 battery.h
+#define _USE_HW_BATTERY
+#define      HW_BATTERY_I2C_CH      _DEF_I2C1
+
+//-- IMU (34) — LSM6DS3TR-C, 공용 imu.h
+#define _USE_HW_IMU
+#define _USE_HW_LSM6DS3TR
+#define      HW_I2C_CH_IMU          _DEF_I2C1
 
 //-- TOUCH (34, 당겨서) — FT3269 (LCD YDP420HT004-V3), 공용 touch.h
 #define _USE_HW_TOUCH
@@ -118,7 +138,7 @@
 //-- CLI
 //
 #define _USE_HW_CLI
-#define      HW_CLI_CMD_LIST_MAX    32
+#define      HW_CLI_CMD_LIST_MAX    48
 #define      HW_CLI_CMD_NAME_MAX    16
 #define      HW_CLI_LINE_HIS_MAX    8
 #define      HW_CLI_LINE_BUF_MAX    64
@@ -156,6 +176,11 @@
 #define _USE_CLI_HW_I2C             1
 #define _USE_CLI_HW_TOUCH           1
 #define _USE_CLI_HW_THREAD          1
+#define _USE_CLI_HW_RTC             1
+#define _USE_CLI_HW_BATTERY         1
+#define _USE_CLI_HW_IMU             1
+#define _USE_CLI_HW_LSM6DS3TR       1
+#define _USE_CLI_HW_PWM             1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).
@@ -184,13 +209,20 @@ typedef enum
   IMU_INT1,
   RTC_INT,
   BLE_IRQ,
-  VIB_EN,
   AMP_SD_MODE,
   TP_RST,
   BLE_RST,
 
   GPIO_PIN_MAX
 } GpioPinName_t;
+
+// PWM 채널 (hw/driver/pwm.c 의 pwm_tbl 순서)
+typedef enum
+{
+  PWM_VIB,
+
+  PWM_PIN_MAX
+} PwmPinName_t;
 
 
 #endif

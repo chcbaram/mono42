@@ -30,9 +30,13 @@ void apMain(void)
 
   while (1)
   {
-    // 버튼이 하나라도 눌려 있으면 LED 를 켜 둔다 (USB 없이도 입력이 보인다). 아니면 0.5 초 깜빡임.
-    // ★ USB 전원 전제다. 배터리로 돌 때 (usbIsConnect() 거짓) 는 끈다 — 34 단계 (docs/README 로드맵).
-    if (buttonGetData() != 0)
+    // USB 로 붙어 있을 때만 LED 를 쓴다: 버튼이 눌려 있으면 켜 두고, 아니면 0.5 초 깜빡임.
+    // 배터리로 돌 때는 끈다 (34).
+    if (!usbIsConnect())
+    {
+      ledOff(_DEF_LED1);
+    }
+    else if (buttonGetData() != 0)
     {
       ledOn(_DEF_LED1);
     }
