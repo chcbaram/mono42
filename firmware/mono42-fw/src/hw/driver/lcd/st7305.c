@@ -764,6 +764,38 @@ static void cliCmd(cli_args_t *args)
     ret = true;
   }
 
+  // 찢어짐 시험 : 가로 막대가 아래로 흐른다. 패널은 화면 x 방향으로 훑으므로 (py = 399 - x) 찢어지면
+  // 세로선을 경계로 막대가 어긋난다. TE 동기가 꺼져 있으면 35 ms 간격 — TE 와 조금씩 엇갈리게.
+  if (args->argc >= 1 && args->isStr(0, "tear") && is_init)
+  {
+    uint32_t sec = (args->argc >= 2) ? args->getData(1) : 20;
+    uint8_t *fb  = malloc(ST7305_FB_SIZE);
+
+    if (fb != NULL)
+    {
+      uint32_t n = 0, t0 = millis(), next = time_us_32();
+      while (millis() - t0 < sec * 1000 && !cliAvailable())
+      {
+        for (int y = 0; y < ST7305_HEIGHT; y++)
+          memset(&fb[y * ST7305_FB_STRIDE], ((y + 600000 - n * 8) % 100 < 40) ? 0xFF : 0x00, ST7305_FB_STRIDE);
+        if (!te_sync)
+        {
+          while ((int32_t)(time_us_32() - next) < 0)
+          {
+          }
+          next += 35000;
+        }
+        st7305Write(fb);
+        n++;
+      }
+      uint32_t ms = millis() - t0;
+      st7305WaitDone(100);
+      free(fb);
+      cliPrintf("tear %d frames, %d ms, te sync %s\n", (int)n, (int)ms, te_sync ? "on" : "off");
+    }
+    ret = true;
+  }
+
   // 극성 반전 배치 (B8h DOTINV, 데이터시트 80 쪽) : 0 = 세로줄, 1 = 1-dot (기본), 2 = 2-dot. 리셋하면 기본으로
   if (args->argc == 2 && args->isStr(0, "dot") && is_init)
   {
@@ -791,6 +823,7 @@ static void cliCmd(cli_args_t *args)
     cliPrintf("st7305 te on|off\n");
     cliPrintf("st7305 invert on|off\n");
     cliPrintf("st7305 check\n");
+    cliPrintf("st7305 tear [sec]\n");
     cliPrintf("st7305 dot 0|1|2\n");
     cliPrintf("st7305 bench [frames]\n");
   }
