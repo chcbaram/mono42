@@ -65,6 +65,14 @@ static const info_item_t info_items[] =
   {"UPTIME", itemUptime},
 };
 
+// 배치 (y). 정보 줄이 늘어 버튼 영역을 침범하면 빌드가 멈춘다
+#define INFO_ITEM_CNT   (sizeof(info_items) / sizeof(info_items[0]))
+#define INFO_ITEM_Y     50
+#define INFO_ITEM_H     12                        // 글꼴 07x10 + 2
+#define INFO_BTN_Y      182                       // 버튼 제목. 구분선은 8 위
+
+_Static_assert(INFO_ITEM_Y + INFO_ITEM_CNT * INFO_ITEM_H <= INFO_BTN_Y - 8, "info_items overlap the button area");
+
 MODULE_DEF(info)
 {
   .name     = "info",
@@ -224,23 +232,23 @@ void infoDraw(void)
   fbFill(12, 42, ST7305_WIDTH - 24, 2, true);
 
   // 정보 줄
-  int y = 54;
-  for (uint32_t i = 0; i < sizeof(info_items) / sizeof(info_items[0]); i++)
+  int y = INFO_ITEM_Y;
+  for (uint32_t i = 0; i < INFO_ITEM_CNT; i++)
   {
     buf[0] = 0;
     info_items[i].func(buf, sizeof(buf));
     fbText(16, y, &font_07x10, true, "%-7s", info_items[i].name);
     fbText(16 + 8 * 7, y, &font_07x10, true, "%s", buf);
-    y += 14;
+    y += INFO_ITEM_H;
   }
 
   // 버튼 — 기기 배치대로 (왼쪽 D-pad, 오른쪽 A · B, 아래 SELECT · START)
-  int by = 168;
+  const int by = INFO_BTN_Y;
   fbFill(12, by - 8, ST7305_WIDTH - 24, 1, true);
   fbText(16, by, &font_07x10, true, "BUTTON  0x%02X", (unsigned)buttonGetData());
 
   const int s  = 30;                  // D-pad 칸
-  const int dx = 40, dy = by + 22;
+  const int dx = 40, dy = by + 18;
   drawButton(dx + s, dy,         s, s, BTN_UP,    "U");
   drawButton(dx,     dy + s,     s, s, BTN_LEFT,  "L");
   drawButton(dx + 2 * s, dy + s, s, s, BTN_RIGHT, "R");

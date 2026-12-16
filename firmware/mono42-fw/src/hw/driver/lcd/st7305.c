@@ -72,6 +72,7 @@ static volatile uint32_t te_period = 0;       // TE 간격 (us)
 static uint32_t pack_us    = 0;
 static uint32_t wait_us    = 0;               // TE 를 기다린 시간
 static uint32_t frame_cnt  = 0;
+static volatile uint32_t pack_seq = 0;
 static uint32_t fps        = 0;
 static uint32_t fps_cnt    = 0;               // 지금 1 초 창에서 센 프레임
 static uint32_t fps_ms     = 0;
@@ -205,7 +206,11 @@ bool st7305Write(const uint8_t *p_fb)
   if (p_fb != NULL)
   {
     uint32_t t0 = time_us_32();
+    pack_seq++;                             // 홀수 = 쓰는 중 (`st7305 shot` 이 본다)
+    __dmb();
     st7305Pack(p_fb, pnl_buf);
+    __dmb();
+    pack_seq++;
     pack_us = time_us_32() - t0;
   }
 
@@ -508,6 +513,110 @@ static uint32_t checkPack(const uint8_t *fb, uint8_t *out)
   return err;
 }
 
+// 패널 버퍼 (마지막으로 보낸 화면) 를 CLI 로 내보낸다 — tools/lcd_shot.py 가 PNG 로 만든다
+//
+//   SHOT BEGIN <가로> <세로> raw <바이트> enc <바이트> crc <CRC32> inv <0|1>
+//   :<base64 한 줄, 48 바이트씩>
+//   SHOT END
+//
+//   RLE: t < 0x80 은 뒤따르는 t+1 바이트 그대로, t >= 0x80 은 다음 바이트를 t-0x7E (2 ~ 129) 번.
+//   fb 가 아니라 패널 버퍼라 돌리기 · 묶기가 틀리면 그대로 보인다. 패널 안의 문제 (SPI 깨짐 등) 는 보이지 않는다.
+static uint32_t shotEncode(const uint8_t *p_src, uint32_t len, uint8_t *p_dst)
+{
+  uint32_t i = 0, n = 0;
+
+  while (i < len)
+  {
+    uint32_t run = 1;
+    while (i + run < len && run < 129 && p_src[i + run] == p_src[i])
+      run++;
+
+    if (run >= 2)
+    {
+      p_dst[n++] = (uint8_t)(0x7E + run);
+      p_dst[n++] = p_src[i];
+      i += run;
+    }
+    else
+    {
+      uint32_t head = n++;
+      uint32_t cnt  = 0;
+      while (i < len && cnt < 128 && (i + 1 >= len || p_src[i] != p_src[i + 1]))
+      {
+        p_dst[n++] = p_src[i++];
+        cnt++;
+      }
+      p_dst[head] = (uint8_t)(cnt - 1);
+    }
+  }
+  return n;
+}
+
+static void cliShot(void)
+{
+  static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const uint32_t    enc_max = PNL_BYTES + PNL_BYTES / 2 + 2;
+  uint8_t *p_raw = malloc(PNL_BYTES);
+  uint8_t *p_enc = malloc(enc_max);
+  bool     ok    = false;
+
+  if (p_raw != NULL && p_enc != NULL)
+  {
+    // 화면 스레드가 쓰는 중이면 다시 — 앞뒤로 같은 짝수여야 한 장이다
+    for (int i = 0; i < 100 && !ok; i++)
+    {
+      uint32_t seq = pack_seq;
+      __dmb();
+      memcpy(p_raw, pnl_buf, PNL_BYTES);
+      __dmb();
+      ok = (seq & 1) == 0 && seq == pack_seq;
+      if (!ok)
+        delay(1);
+    }
+  }
+
+  if (ok)
+  {
+    uint32_t crc = 0xFFFFFFFF;
+    for (uint32_t i = 0; i < PNL_BYTES; i++)
+    {
+      crc ^= p_raw[i];
+      for (int k = 0; k < 8; k++)
+        crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1)));
+    }
+    crc = ~crc;
+
+    uint32_t len = shotEncode(p_raw, PNL_BYTES, p_enc);
+    cliPrintf("SHOT BEGIN %d %d raw %d enc %d crc %08X inv %d\n", PNL_W, PNL_H, PNL_BYTES, (int)len,
+              (unsigned)crc, is_invert ? 1 : 0);
+    for (uint32_t i = 0; i < len; i += 48)
+    {
+      char     line[68];
+      uint32_t n = 0;
+      for (uint32_t k = i; k < i + 48 && k < len; k += 3)
+      {
+        uint32_t left = len - k;
+        uint32_t v    = (uint32_t)p_enc[k] << 16;
+        if (left > 1) v |= (uint32_t)p_enc[k + 1] << 8;
+        if (left > 2) v |= p_enc[k + 2];
+        line[n++] = b64[(v >> 18) & 63];
+        line[n++] = b64[(v >> 12) & 63];
+        line[n++] = left > 1 ? b64[(v >> 6) & 63] : '=';
+        line[n++] = left > 2 ? b64[v & 63] : '=';
+      }
+      line[n] = 0;
+      cliPrintf(":%s\n", line);
+    }
+    cliPrintf("SHOT END\n");
+  }
+  else
+  {
+    cliPrintf("SHOT FAIL\n");
+  }
+  free(p_raw);
+  free(p_enc);
+}
+
 static void cliCmd(cli_args_t *args)
 {
   bool ret = false;
@@ -642,9 +751,16 @@ static void cliCmd(cli_args_t *args)
     ret = true;
   }
 
+  if (args->argc == 1 && args->isStr(0, "shot") && is_init)
+  {
+    cliShot();
+    ret = true;
+  }
+
   if (!ret)
   {
     cliPrintf("st7305 info\n");
+    cliPrintf("st7305 shot\n");
     cliPrintf("st7305 pattern [test|checker|black|white]\n");
     cliPrintf("st7305 speed <MHz>\n");
     cliPrintf("st7305 te on|off\n");
