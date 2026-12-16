@@ -1,0 +1,24 @@
+; i2s_tx.pio — I2S 보내기 (33). 16비트 스테레오, BCLK = 32 x 표본율
+;
+; 타이밍은 pico-extras audio_i2s.pio (Raspberry Pi, BSD-3-Clause) 와 같다.
+;   side-set 비트 0 = BCLK, 비트 1 = LRCLK (BCLK 다음 핀)
+;   한 비트 = 2 사이클 → 상태 기계 클럭 = 표본율 x 64
+;   32비트 워드 하나 = 한 프레임. 위 16비트가 먼저 나가 오른쪽 (LRCLK High) 이 된다
+;     → int16_t {왼쪽, 오른쪽} 배열을 그대로 DMA 로 보내면 된다.
+;   LRCLK 는 마지막 비트보다 한 비트 먼저 바뀐다 (I2S 규격)
+
+.program i2s_tx
+.side_set 2
+
+bitloop1:
+    out pins, 1         side 0b10
+    jmp x-- bitloop1    side 0b11
+    out pins, 1         side 0b00
+    set x, 14           side 0b01
+
+bitloop0:
+    out pins, 1         side 0b00
+    jmp x-- bitloop0    side 0b01
+    out pins, 1         side 0b10
+public entry_point:
+    set x, 14           side 0b11

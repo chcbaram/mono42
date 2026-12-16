@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261216R21"
+#define _DEF_FIRMWATRE_VERSION    "V261216R23"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -96,6 +96,12 @@
 //-- PWM (34) — 진동 모터. 채널은 아래 PwmPinName_t, 공용 pwm.h
 #define _USE_HW_PWM
 #define      HW_PWM_MAX_CH          PWM_PIN_MAX
+
+//-- I2S · MIXER (33) — 앰프 MAX98357A, 공용 i2s.h · mixer.h. PIO2 · DMA_IRQ_3
+#define _USE_HW_I2S
+#define _USE_HW_MIXER
+#define      HW_MIXER_MAX_CH        2                 // 게임 + 메뉴 효과음
+#define      HW_MIXER_MAX_BUF_LEN   4096              // 채널마다 int16_t. 16 kHz 스테레오 128 ms
 
 //-- RTC (34) — RV-8803-C7, 공용 rtc.h
 #define _USE_HW_RTC
@@ -197,6 +203,7 @@
 #define _USE_CLI_HW_FATFS           1
 #define _USE_CLI_HW_FS              1
 #define _USE_CLI_HW_NVS             1
+#define _USE_CLI_HW_I2S             1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).

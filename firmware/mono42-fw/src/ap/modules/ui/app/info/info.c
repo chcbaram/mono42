@@ -24,6 +24,7 @@
  *   INFO : 기기 정보 · 버튼 · 터치. 기능이 늘면 info_items[] 에 줄을 더한다 (이름 + 값을 쓰는 함수)
  *   CHIP : 칩마다 한 줄 (chip_items[]), 0.2 초마다. OK 는 부팅 때 결과가 아니라 지금 값이 오는지로 정한다.
  *          스스로 확인할 길이 없는 것은 '-'.
+ *          소리: B = 짧은 삑, 위아래 = 음량 (5 씩, 바꾸면 삑. 3 초 조용하면 저장)
  *          진동 모터: A 또는 MOTOR 줄 터치 = 돌리기, 좌우 = 세기 (약한 세기에서 도는지 본다)
  *
  * 그리기는 이 파일 안의 작은 1비트 도우미 (점 · 네모 · 글자) 로 한다.
@@ -168,6 +169,8 @@ static touch_info_t touch;                   // 마지막으로 읽은 터치 (�
 static uint32_t touch_ms   = 0;
 static info_tab_t tab      = TAB_INFO;
 static int      motor_power = 255;            // CHIP 탭의 진동 시험 세기
+static bool     is_volume_dirty = false;      // 음량을 바꾸고 아직 저장하지 않았다
+static uint32_t sound_ms   = 0;               // 마지막으로 삑 소리를 낸 때
 
 
 
@@ -191,6 +194,34 @@ static void motorAdjust(int step)
   int level = constrain((motor_power + 1) / 32 + step, 1, 8);
 
   motor_power = cmin(level * 32, 255);
+}
+
+// 짧은 삑. 이 동안 화면은 멈춘다 (약 0.1 초)
+static void soundBeep(void)
+{
+  i2sPlayBeep(880, 100, 80);
+  sound_ms = millis();
+}
+
+static void volumeAdjust(int step)
+{
+  int16_t pre = i2sGetVolume();
+
+  i2sSetVolume(pre + step);
+  if (i2sGetVolume() != pre)
+    is_volume_dirty = true;
+  soundBeep();
+}
+
+// 누를 때마다 저장하지 않는다. 플래시를 지우는 50 ms 동안 소리가 튀므로 조용해진 뒤 한 번만 (33)
+static void volumeSave(void)
+{
+  if (!is_volume_dirty || millis() - sound_ms < 3000 || i2sIsBusy())
+    return;
+
+  is_volume_dirty = false;
+  if (!i2sCfgSave())
+    logPrintf("[E_] info volume save\n");
 }
 
 // 탭이나 MOTOR 줄을 눌렀을 때. 탭은 손가락에 맞게 위아래로 넉넉히 받는다
@@ -258,7 +289,11 @@ void infoModuleUpdate(void const *arg)
     if (pressed & (1 << BTN_LEFT))  motorAdjust(-1);
     if (pressed & (1 << BTN_RIGHT)) motorAdjust(+1);
     if (pressed & (1 << BTN_A))     motorRun();
+    if (pressed & (1 << BTN_UP))    volumeAdjust(+5);
+    if (pressed & (1 << BTN_DOWN))  volumeAdjust(-5);
+    if (pressed & (1 << BTN_B))     soundBeep();
   }
+  volumeSave();
 
   if (btn == pre_btn && !redraw && millis() - pre_ms < (tab == TAB_CHIP ? 200 : 1000))
     return;
@@ -440,7 +475,7 @@ static void drawChip(void)
   }
 
   fbFill(12, CHIP_FOOT_Y - 8, ST7305_WIDTH - 24, 1, true);
-  fbText(16, CHIP_FOOT_Y, &font_07x10, true, "SELECT: tab    A: run motor    LEFT/RIGHT: power");
+  fbText(16, CHIP_FOOT_Y, &font_07x10, true, "SEL: tab  A: motor (L/R)  B: beep  UP/DOWN: volume");
 }
 
 static void drawInfo(void)
@@ -756,9 +791,15 @@ chip_state_t chipSd(char *buf, uint32_t len)
   return storageIsReady() ? CHIP_OK : CHIP_FAIL;
 }
 
+// I2S 는 보내기만 한다. 앰프가 정말 소리를 내는지는 귀로 듣는다
 chip_state_t chipAmp(char *buf, uint32_t len)
 {
-  snprintf(buf, len, "no driver yet");
+  if (!i2sIsInit())
+  {
+    snprintf(buf, len, "driver fail");
+    return CHIP_FAIL;
+  }
+  snprintf(buf, len, "%d Hz, volume %d%s", (int)i2sGetSampleRate(), i2sGetVolume(), i2sIsBusy() ? ", play" : "");
   return CHIP_NONE;
 }
 

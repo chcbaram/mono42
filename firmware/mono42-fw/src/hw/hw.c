@@ -38,6 +38,7 @@ bool hwInit(void)
   rtcInit();
   batteryInit();
   imuInit();
+  i2sInit();
   sdInit();
   fatfsInit();
   st7305Init();

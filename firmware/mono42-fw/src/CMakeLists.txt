@@ -61,7 +61,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_xip_cache            # PSRAM 캐시 내보내기 · 비우기
   hardware_spi                  # LCD (31)
   hardware_dma
-  hardware_pio                  # microSD (32)
+  hardware_pio                  # microSD (32) · I2S (33)
   hardware_pwm                  # 진동 (34)
   hardware_i2c                  # 터치 · IMU · RTC (34)
   tinyusb_device
@@ -95,5 +95,8 @@ pico_enable_stdio_uart(${PRJ_NAME} 0)
 pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/ldscript
   FILES section_extra_post_text.incl section_extra_post_data.incl default_text_excludes.incl
 )
+
+# I2S 보내기 PIO (33) → i2s_tx.pio.h
+pico_generate_pio_header(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/hw/driver/i2s/i2s_tx.pio)
 
 pico_add_extra_outputs(${PRJ_NAME})

@@ -34,6 +34,7 @@
 #include "battery.h"
 #include "imu.h"
 #include "pwm.h"
+#include "i2s.h"
 #include "sd.h"
 #include "fatfs.h"
 #include "qbuffer.h"
