@@ -72,6 +72,6 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) | 60번대 |
 | studio `docs/04-device.md` 의 "runtime 폴더째 넣는다" 를 참조 방식으로 고치기, pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 | 50번대 |
 | 부트로더 메모리 맵 · RP2350 파티션 테이블을 쓸지 | 40번대 |
-| 배터리로 돌 때 LED — 완전히 끌지, 충전 상태 (CHG_STAT GPIO40) 표시로만 쓸지. VBUS_DET 레벨은 아직 실측 안 함 | 34 |
+| 배터리로 돌 때 LED — 완전히 끌지, 충전 상태 (CHG_STAT GPIO40) 표시로만 쓸지. USB 유무는 VBUS_DET 가 아니라 `usbIsConnect()` 로 본다 ([31](31-lcd.md) 확인 필요) | 34 |
 | 디버그 프로브를 CN3 에 물릴 수 있는지 (SWD 굽기 · UART1 콘솔) | 필요할 때 |
 | ap 모듈 이름 규칙 — 지금은 xiao 그대로 (겹치면 `_m`, `xxxModuleInit`). 검토한 안: 겹치면 `_mgr` + 모든 모듈 `xxxMgrInit` · `xxxMgrUpdate` (2026-12-15 바꿨다가 되돌림), 또는 입구 파일을 늘 `<이름>_mgr.c` | 모듈이 늘기 전 (31 ~ 50) |

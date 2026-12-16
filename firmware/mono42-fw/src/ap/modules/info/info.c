@@ -318,8 +318,8 @@ void itemUsb(char *buf, uint32_t len)
 
 void itemGpio(char *buf, uint32_t len)
 {
-  snprintf(buf, len, "SD_CD %d VBUS %d CHG %d TP %d IMU %d RTC %d BLE %d",
-           gpioPinRead(SD_CD), gpioPinRead(VBUS_DET), gpioPinRead(CHG_STAT),
+  snprintf(buf, len, "SD_CD %d CHG %d TP %d IMU %d RTC %d BLE %d",
+           gpioPinRead(SD_CD), gpioPinRead(CHG_STAT),
            gpioPinRead(TP_INT), gpioPinRead(IMU_INT1), gpioPinRead(RTC_INT),
            gpioPinRead(BLE_IRQ));
 }
