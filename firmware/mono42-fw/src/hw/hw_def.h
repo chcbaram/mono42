@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261216R4"
+#define _DEF_FIRMWATRE_VERSION    "V261216R10"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -88,7 +88,7 @@
 #define _USE_HW_ST7305
 #define      HW_ST7305_WIDTH        400
 #define      HW_ST7305_HEIGHT       300
-#define      HW_ST7305_SPI_HZ       20000000          // 요청 값 — 실제는 clk_peri 를 짝수로 나눈 값
+#define      HW_ST7305_SPI_HZ       25000000          // 스펙 최대 33.3 MHz. 실제는 clk_peri 를 짝수로 나눈 값
 
 //-- SWTIMER
 //

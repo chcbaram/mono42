@@ -2,8 +2,7 @@
  * st7305.c — 4.2" RLCD ST7305 (400x300 1비트) 저수준 드라이버 (31)
  *
  * 핀   : SPI1 SCK · MOSI, CS · DC · RST · TE (보드 헤더 MONO42_LCD_*)
- * 초기화 값: 03 시험 펌웨어 (examples/01-lcd-probe) 에서 뜬 값 그대로.
- *           Zephyr display_st730x.c 의 순서 + Waveshare esp32-s3-rlcd DTS 의 값.
+ * 초기화 값: 제조사 예제 (st7305InitPanel 위). 03 시험 펌웨어에서 뜬 값은 회색 무늬가 깜빡여 바꿨다 (31-lcd.md)
  *
  * 화면 방향
  *   패널은 원래 가로 300 화소 x 400 줄. 우리 화면 (x, y) → 패널 (px = y, py = 399 - x) (03 의 회전 2).
@@ -95,6 +94,44 @@ static void st7305TeIsr(void);
 
 
 
+// 제조사 예제 (osptek display-rlcd-4.2inch-300x400, esp32s3-4.2-st7305-bringup) 의 값 · 순서.
+// 다른 곳 둘 (31-lcd.md):
+//   B2h 53 → 26.5 Hz : 53 Hz 에서는 검정이 흐려진다
+//   C0h VGH 12h → 11h : 데이터시트 표의 끝이 11h (16.5 V)
+static void st7305InitPanel(void)
+{
+  gpio_put(MONO42_LCD_RST_PIN, 0);
+  delay(10);
+  gpio_put(MONO42_LCD_RST_PIN, 1);
+  delay(10);
+
+  CMD(0xD6, 0x13, 0x02);              // NVM load
+  CMD(0xD1, 0x01);                    // booster on
+  CMD(0xC0, 0x11, 0x0A);              // gate  VGH 16.5 V, VGL -10 V
+  CMD(0xC1, 0x73, 0x3E, 0x3C, 0x3C);  // VSHP  6.0 V  (C9h = 0 이라 첫 값을 쓴다)
+  CMD(0xC2, 0x00, 0x21, 0x23, 0x23);  // VSLP  0 V
+  CMD(0xC4, 0x32, 0x5C, 0x5A, 0x5A);  // VSHN -3.5 V
+  CMD(0xC5, 0x32, 0x35, 0x37, 0x37);  // VSLN  0 V
+  CMD(0xD8, 0x80, 0xE9);              // OSC
+  CMD(0xB2, 0x02);                    // frame rate : HPM 26.5 Hz
+  CMD(0xB3, 0xE5, 0xF6, 0x17, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x71);  // HPM gate waveform
+  CMD(0xB4, 0x05, 0x46, 0x77, 0x77, 0x77, 0x77, 0x76, 0x45);              // LPM gate waveform
+  CMD(0x62, 0x32, 0x03, 0x1F);        // gate timing
+  CMD(0xB7, 0x13);                    // source EQ
+  CMD(0xB0, 0x64);                    // gate 수
+  CMD0(0x11);                         // sleep out
+  delay(120);
+  CMD(0xC9, 0x00);                    // source voltage select
+  CMD(0x36, 0x48);                    // MADCTL
+  CMD(0x3A, 0x11);                    // data format
+  CMD(0xB9, 0x20);                    // mono
+  CMD(0xB8, 0x29);                    // panel setting (1-dot inversion)
+  CMD(0x35, 0x00);                    // TE on (V-blank)
+  CMD(0xD0, 0xFF);                    // auto power down
+  CMD0(0x38);                         // high power mode
+  CMD0(0x20);                         // normal
+}
+
 bool st7305Init(void)
 {
   spi_init(LCD_SPI, spi_hz);
@@ -132,39 +169,7 @@ bool st7305Init(void)
     irq_set_enabled(DMA_IRQ_1, true);
   }
 
-  // 리셋 · 초기화 (03 시험 펌웨어와 같은 값)
-  gpio_put(MONO42_LCD_RST_PIN, 0);
-  delay(20);
-  gpio_put(MONO42_LCD_RST_PIN, 1);
-  delay(100);
-
-  CMD0(0x10);                         // sleep in
-  delay(100);
-  CMD(0xD6, 0x17, 0x02);              // NVM load
-  CMD(0xD1, 0x01);                    // booster on
-  CMD(0xC0, 0x11, 0x04);              // gate voltage
-  CMD(0xC1, 0x69, 0x69, 0x69, 0x69);  // VSH
-  CMD(0xC2, 0x19, 0x19, 0x19, 0x19);  // VSL
-  CMD(0xC4, 0x4B, 0x4B, 0x4B, 0x4B);  // VSHN
-  CMD(0xC5, 0x19, 0x19, 0x19, 0x19);  // VSLN
-  CMD(0xD8, 0x80, 0xE9);              // OSC
-  CMD(0xB2, 0x02);                    // frame rate
-  CMD(0xB3, 0xE5, 0xF6, 0x05, 0x46, 0x77, 0x77, 0x77, 0x77, 0x76, 0x45);  // HPM gate waveform
-  CMD(0xB4, 0x05, 0x46, 0x77, 0x77, 0x77, 0x77, 0x76, 0x45);              // LPM gate waveform
-  CMD(0xB7, 0x13);                    // source EQ
-  CMD(0xB0, 0x64);                    // gate 수
-  CMD(0xC9, 0x00);                    // source voltage select
-  CMD(0x36, 0x48);                    // MADCTL
-  CMD(0x3A, 0x11);                    // data format
-  CMD(0xB9, 0x20);                    // mono
-  CMD(0xB8, 0x29);                    // panel setting
-  CMD(0x35, 0x00);                    // TE on (V-blank)
-  CMD(0xD0, 0xFF);                    // auto power down
-  CMD(0xB1, 0x00, 0x00);              // first gate
-  CMD0(0x38);                         // high power mode
-  CMD0(0x20);                         // normal
-  CMD0(0x11);                         // sleep out
-  delay(100);
+  st7305InitPanel();
 
   // 켜기 전에 흰 화면을 써 둔다 (RAM 에 남은 쓰레기가 보이지 않게)
   is_init = (dma_ch >= 0);
@@ -422,8 +427,8 @@ static void __not_in_flash_func(st7305TeIsr)(void)
 
 
 #if CLI_USE(HW_ST7305)
-enum { PAT_TEST, PAT_CHECKER, PAT_BLACK, PAT_WHITE, PAT_MAX };
-static const char *pat_name[PAT_MAX] = {"test", "checker", "black", "white"};
+enum { PAT_TEST, PAT_CHECKER, PAT_BLACK, PAT_WHITE, PAT_GRAY, PAT_MAX };
+static const char *pat_name[PAT_MAX] = {"test", "checker", "black", "white", "gray"};
 
 static void fbPixel(uint8_t *fb, int x, int y, bool black)
 {
@@ -468,6 +473,14 @@ static void fbPattern(uint8_t *fb, int pattern)
   const int W = ST7305_WIDTH, H = ST7305_HEIGHT;
 
   memset(fb, (pattern == PAT_BLACK) ? 0xFF : 0x00, ST7305_FB_SIZE);
+  if (pattern == PAT_GRAY)                  // 멈춘 2x2 Bayer 0 · 25 · 50 · 75 · 100 %
+  {
+    static const uint8_t bayer[4] = {0, 2, 3, 1};
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++)
+        fbPixel(fb, x, y, bayer[((y & 1) << 1) | (x & 1)] < x / (W / 5));
+    return;
+  }
   switch (pattern)
   {
     case PAT_TEST:
@@ -751,6 +764,18 @@ static void cliCmd(cli_args_t *args)
     ret = true;
   }
 
+  // 극성 반전 배치 (B8h DOTINV, 데이터시트 80 쪽) : 0 = 세로줄, 1 = 1-dot (기본), 2 = 2-dot. 리셋하면 기본으로
+  if (args->argc == 2 && args->isStr(0, "dot") && is_init)
+  {
+    int dot = args->getData(1);
+    st7305WaitDone(100);
+    if (dot == 0)      CMD(0xB8, 0x09);
+    else if (dot == 1) CMD(0xB8, 0x29);
+    else if (dot == 2) CMD(0xB8, 0x49);
+    cliPrintf("dot inversion %d\n", dot);
+    ret = true;
+  }
+
   if (args->argc == 1 && args->isStr(0, "shot") && is_init)
   {
     cliShot();
@@ -761,11 +786,12 @@ static void cliCmd(cli_args_t *args)
   {
     cliPrintf("st7305 info\n");
     cliPrintf("st7305 shot\n");
-    cliPrintf("st7305 pattern [test|checker|black|white]\n");
+    cliPrintf("st7305 pattern [test|checker|black|white|gray]\n");
     cliPrintf("st7305 speed <MHz>\n");
     cliPrintf("st7305 te on|off\n");
     cliPrintf("st7305 invert on|off\n");
     cliPrintf("st7305 check\n");
+    cliPrintf("st7305 dot 0|1|2\n");
     cliPrintf("st7305 bench [frames]\n");
   }
 }
