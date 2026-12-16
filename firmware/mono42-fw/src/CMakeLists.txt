@@ -42,6 +42,7 @@ target_include_directories(${PRJ_NAME} PUBLIC
   hw
   hw/driver
   hw/driver/usb
+  hw/driver/sd
 )
 
 target_link_libraries(${PRJ_NAME}

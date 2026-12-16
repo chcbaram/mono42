@@ -1,6 +1,6 @@
 # sdio_rp2350 — 출처
 
-RP2350 의 PIO 로 SD 카드와 4비트 SDIO 통신을 하는 코드. **고치지 않은 원본**이다. 설정은 `hw/driver/sdio_rp2350_config.h` 에서만 한다.
+RP2350 의 PIO 로 SD 카드와 4비트 SDIO 통신을 하는 코드. **고치지 않은 원본**이다. 설정은 `hw/driver/sd/sdio_rp2350_config.h` 에서만 한다.
 
 | 파일 | 출처 | 판 |
 |---|---|---|
