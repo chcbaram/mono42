@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261216R1"
+#define _DEF_FIRMWATRE_VERSION    "V261216R2"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -177,17 +177,17 @@ typedef enum
 // GPIO 채널 (hw/driver/gpio.c 의 gpio_tbl 순서)
 typedef enum
 {
-  GPIO_SD_CD,
-  GPIO_VBUS_DET,
-  GPIO_CHG_STAT,
-  GPIO_TP_INT,
-  GPIO_IMU_INT1,
-  GPIO_RTC_INT,
-  GPIO_BLE_IRQ,
-  GPIO_VIB_EN,
-  GPIO_AMP_SD_MODE,
-  GPIO_TP_RST,
-  GPIO_BLE_RST,
+  SD_CD,
+  VBUS_DET,
+  CHG_STAT,
+  TP_INT,
+  IMU_INT1,
+  RTC_INT,
+  BLE_IRQ,
+  VIB_EN,
+  AMP_SD_MODE,
+  TP_RST,
+  BLE_RST,
 
   GPIO_PIN_MAX
 } GpioPinName_t;

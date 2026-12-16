@@ -13,7 +13,7 @@
  *
  *   0xA4 = 0   : INT 를 누르는 동안 Low 로 (기본 01 은 보고마다 펄스)
  *
- * 리셋 핀은 gpio 채널 GPIO_TP_RST, INT 는 GPIO_TP_INT. INT 가 High 면 읽지 않는다 (ft3269GetInfo).
+ * 리셋 핀은 gpio 채널 TP_RST, INT 는 TP_INT. INT 가 High 면 읽지 않는다 (ft3269GetInfo).
  */
 #include "touch/ft3269.h"
 
@@ -50,11 +50,11 @@ bool ft3269Init(void)
   if (!i2cIsBegin(ch))
     i2cBegin(ch, FT_I2C_KHZ);
 
-  gpioPinWrite(GPIO_TP_RST, _DEF_HIGH);
+  gpioPinWrite(TP_RST, _DEF_HIGH);
   delay(2);
-  gpioPinWrite(GPIO_TP_RST, _DEF_LOW);
+  gpioPinWrite(TP_RST, _DEF_LOW);
   delay(20);
-  gpioPinWrite(GPIO_TP_RST, _DEF_HIGH);
+  gpioPinWrite(TP_RST, _DEF_HIGH);
   delay(300);
 
   is_init = i2cReadByte(ch, FT_ADDR, FT_REG_CHIP_ID, &chip_id, FT_TIMEOUT_MS);
@@ -92,7 +92,7 @@ static bool ft3269ReadInfo(ft3269_info_t *p_info);
 // INT 가 High 로 돌아온 뒤 한 번은 읽어 뗀 것 (count 0) 을 받는다.
 bool ft3269GetInfo(ft3269_info_t *p_info)
 {
-  if (gpioPinRead(GPIO_TP_INT) == _DEF_HIGH && last_count == 0)
+  if (gpioPinRead(TP_INT) == _DEF_HIGH && last_count == 0)
   {
     p_info->count = 0;
     skip_cnt++;
@@ -102,7 +102,7 @@ bool ft3269GetInfo(ft3269_info_t *p_info)
   bool ret = ft3269ReadInfo(p_info);
   if (ret)
     last_count = p_info->count;
-  else if (gpioPinRead(GPIO_TP_INT) == _DEF_HIGH)
+  else if (gpioPinRead(TP_INT) == _DEF_HIGH)
     last_count = 0;                         // 뗀 뒤 읽기가 실패해도 다음에는 쉰다
   return ret;
 }

@@ -319,9 +319,9 @@ void itemUsb(char *buf, uint32_t len)
 void itemGpio(char *buf, uint32_t len)
 {
   snprintf(buf, len, "SD_CD %d VBUS %d CHG %d TP %d IMU %d RTC %d BLE %d",
-           gpioPinRead(GPIO_SD_CD), gpioPinRead(GPIO_VBUS_DET), gpioPinRead(GPIO_CHG_STAT),
-           gpioPinRead(GPIO_TP_INT), gpioPinRead(GPIO_IMU_INT1), gpioPinRead(GPIO_RTC_INT),
-           gpioPinRead(GPIO_BLE_IRQ));
+           gpioPinRead(SD_CD), gpioPinRead(VBUS_DET), gpioPinRead(CHG_STAT),
+           gpioPinRead(TP_INT), gpioPinRead(IMU_INT1), gpioPinRead(RTC_INT),
+           gpioPinRead(BLE_IRQ));
 }
 
 void itemTouch(char *buf, uint32_t len)

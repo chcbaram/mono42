@@ -17,30 +17,34 @@
 
 #ifdef _USE_HW_GPIO
 
+// enum 이름을 그대로 CLI 이름으로 쓴다 (다른 baram 보드와 같은 방식)
+#define NAME_DEF(x)  x, #x
+
 typedef struct
 {
-  uint32_t    pin;
-  uint8_t     mode;
-  uint8_t     on_state;
-  uint8_t     off_state;
-  uint8_t     init_value;
-  const char *name;
+  uint32_t      pin;
+  uint8_t       mode;
+  uint8_t       on_state;
+  uint8_t       off_state;
+  uint8_t       init_value;
+  GpioPinName_t pin_name;
+  const char   *p_name;
 } gpio_tbl_t;
 
 
 static const gpio_tbl_t gpio_tbl[GPIO_MAX_CH] =
 {
-  {MONO42_SD_CD_PIN,       _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "SD_CD"      },
-  {MONO42_VBUS_DET_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "VBUS_DET"   },
-  {MONO42_CHG_STAT_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "CHG_STAT"   },
-  {MONO42_TP_INT_PIN,      _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "TP_INT"     },
-  {MONO42_IMU_INT1_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "IMU_INT1"   },
-  {MONO42_RTC_INT_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "RTC_INT"    },
-  {MONO42_BLE_IRQ_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "BLE_IRQ"    },
-  {MONO42_VIB_EN_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "VIB_EN"     },
-  {MONO42_AMP_SD_MODE_PIN, _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  "AMP_SD_MODE"},
-  {MONO42_TP_RST_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, "TP_RST"     },
-  {MONO42_BLE_RST_PIN,     _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, "BLE_RST"    },
+  {MONO42_SD_CD_PIN,       _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(SD_CD)      },
+  {MONO42_VBUS_DET_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(VBUS_DET)   },
+  {MONO42_CHG_STAT_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(CHG_STAT)   },
+  {MONO42_TP_INT_PIN,      _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(TP_INT)     },
+  {MONO42_IMU_INT1_PIN,    _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(IMU_INT1)   },
+  {MONO42_RTC_INT_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(RTC_INT)    },
+  {MONO42_BLE_IRQ_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(BLE_IRQ)    },
+  {MONO42_VIB_EN_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(VIB_EN)     },
+  {MONO42_AMP_SD_MODE_PIN, _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(AMP_SD_MODE)},
+  {MONO42_TP_RST_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(TP_RST)     },
+  {MONO42_BLE_RST_PIN,     _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(BLE_RST)    },
 };
 
 
@@ -56,6 +60,7 @@ bool gpioInit(void)
 
   for (int i = 0; i < GPIO_MAX_CH; i++)
   {
+    assert(i == (int)gpio_tbl[i].pin_name);         // 표 순서 = enum 순서
     gpio_init(gpio_tbl[i].pin);
     if (gpio_tbl[i].mode & _DEF_OUTPUT)
     {
@@ -179,7 +184,7 @@ void cliGpio(cli_args_t *args)
   {
     for (int i = 0; i < GPIO_MAX_CH; i++)
     {
-      cliPrintf("%2d  %-12s gpio %2d  %-3s  %d\n", i, gpio_tbl[i].name, (int)gpio_tbl[i].pin,
+      cliPrintf("%2d  %-12s gpio %2d  %-3s  %d\n", i, gpio_tbl[i].p_name, (int)gpio_tbl[i].pin,
                 (gpio_tbl[i].mode & _DEF_OUTPUT) ? "out" : "in", gpioPinRead(i));
     }
     ret = true;
@@ -189,7 +194,7 @@ void cliGpio(cli_args_t *args)
   {
     for (int i = 0; i < GPIO_MAX_CH; i++)
     {
-      cliPrintf("%d:%s ", i, gpio_tbl[i].name);
+      cliPrintf("%d:%s ", i, gpio_tbl[i].p_name);
     }
     cliPrintf("\n");
     while (cliKeepLoop())

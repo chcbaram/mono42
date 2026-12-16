@@ -35,7 +35,7 @@
 | 4 | I2C0_SDA | | 28~31 | SD_D0~D3 |
 | 5 | I2C0_SCL | | 32 | SD_CLK |
 | 6 | UART1_TX (CN3) | | 33 | SD_CMD |
-| 7 | UART1_RX (CN3) | | 34 | SD_CD |
+| 7 | UART1_RX (CN3) | | 34 | SD_CD (Low = 카드 있음) |
 | 8 | **LCD_DC** ✔ | | 35 | **LCD_TE** ✔ |
 | 9 | **LCD_CS** ✔ | | 36 | **BTN_UP** ✔ |
 | 10 | **LCD_SCK** (SPI1) ✔ | | 37 | **BTN_DOWN** ✔ |
