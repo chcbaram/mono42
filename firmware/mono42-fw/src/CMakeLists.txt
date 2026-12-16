@@ -24,6 +24,10 @@ add_executable(${PRJ_NAME}
   # FatFs R0.15 (ffconf.h 만 맞춤 — lib/fatfs/SOURCES.md)
   lib/fatfs/ff.c
   lib/fatfs/ffunicode.c
+
+  # littlefs 2.11 (원본 — lib/littlefs/SOURCES.md). 설정 저장 nvs 의 밑
+  lib/littlefs/lfs.c
+  lib/littlefs/lfs_util.c
 )
 
 target_include_directories(${PRJ_NAME} PUBLIC
@@ -36,6 +40,7 @@ target_include_directories(${PRJ_NAME} PUBLIC
   lib/tlsf
   lib/sdio_rp2350
   lib/fatfs
+  lib                           # 공용 fs.h 가 "littlefs/lfs.h" 로 부른다
   common
   common/core
   common/hw/include
@@ -43,6 +48,7 @@ target_include_directories(${PRJ_NAME} PUBLIC
   hw/driver
   hw/driver/usb
   hw/driver/sd
+  hw/driver/fs
 )
 
 target_link_libraries(${PRJ_NAME}
@@ -73,6 +79,8 @@ target_compile_definitions(${PRJ_NAME} PRIVATE
   PICO_PANIC_FUNCTION=faultPanic
   PICO_MAX_SHARED_IRQ_HANDLERS=8  # 기본 4 는 모자란다: USB · LCD DMA · GPIO 처리기 (TE · CHG_STAT · IMU) 하나마다 한 자리.
                                   # 넘으면 SDK 가 panic → 부팅 중 리셋을 되풀이한다 (34)
+  LFS_THREADSAFE                # fs.c 의 잠금을 쓴다 (36)
+  LFS_DEFINES=lfs_defines.h     # hw/driver/fs/lfs_defines.h
   TLSF_USED_SIZE_SUPPORT=1      # tlsf_used_size() — mem · mpool 의 쓴 양 · 최고치
 )
 

@@ -33,6 +33,8 @@ bool hwInit(void)
   swtimerInit();
   buttonInit();
   flashInit();
+  fsInit();
+  nvsInit();
   rtcInit();
   batteryInit();
   imuInit();
