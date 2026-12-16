@@ -16,12 +16,18 @@
  * 그 전에 새 요청이 오면 그것으로 바꾼다. 할 일이 없으면 큐에서 잠들어 CPU 를 쓰지 않는다.
  * 화면 그리기가 길어져도 진동 길이가 늘어나지 않게 우선순위를 main 보다 높게 둔다.
  *
+ * 출발 도움: 이 모터는 세기 64 에서 돌 때도 안 돌 때도 있고 96 부터 늘 돈다 (실기, 배터리 4.15 V).
+ * 그래서 약한 세기로 멈춘 모터를 켤 때는 처음 VIBRATOR_KICK_MS 만 최대로 돌린 뒤 그 세기로 낮춘다.
+ * 이미 돌고 있으면 하지 않는다. 켬 칸의 전체 길이는 그대로다.
+ *
  * 런타임 (54) 은 프레임마다 m42_vibe() 값으로 vibratorOn(세기, 100) 을 부르면 된다
  * — 게임이 멈춰도 100 ms 뒤에는 꺼진다.
  */
 
 
 #define VIBRATOR_QUEUE_LEN  4
+#define VIBRATOR_KICK_MS    30
+#define VIBRATOR_START_MIN  128       // 이보다 약하면 출발을 돕는다. 96 에 배터리가 줄었을 때의 여유를 더한 값
 
 typedef struct
 {
@@ -101,32 +107,84 @@ bool vibratorIsBusy(void)
 void vibratorThread(void const *arg)
 {
   static vibrator_req_t req;
-  uint32_t              step = 0;
-  uint32_t              wait = osWaitForever;
+  uint32_t              step     = 0;
+  uint32_t              wait     = osWaitForever;
+  uint32_t              left     = 0;         // 출발 도움이 끝난 뒤 이 칸에 남은 시간
+  uint32_t              kick_ms  = 0;         // 출발 도움을 시작한 시각
+  bool                  is_kick  = false;
 
   (void)arg;
 
   while (1)
   {
     if (osMessageQueueGet(h_queue, &req, NULL, wait) == osOK)
+    {
       step = 0;
+    }
+    else if (is_kick && left > 0)
+    {
+      // 출발했으니 원하는 세기로 낮춘다
+      is_kick = false;
+      pwmWrite(PWM_VIB, req.strength);
+      wait = left;
+      left = 0;
+      continue;
+    }
     else
+    {
       step++;
+    }
+    left = 0;
 
     while (step < req.count && req.ms[step] == 0)       // 0 ms 칸은 건너뛴다
       step++;
 
-    if (step < req.count)
+    if (step >= req.count)
     {
-      is_busy = true;
-      pwmWrite(PWM_VIB, step % 2 == 0 ? req.strength : 0);
-      wait = req.ms[step];
+      pwmWrite(PWM_VIB, 0);
+      is_kick = false;
+      is_busy = false;
+      wait    = osWaitForever;
+      continue;
+    }
+
+    is_busy = true;
+    wait    = req.ms[step];
+
+    if (step % 2 != 0)
+    {
+      pwmWrite(PWM_VIB, 0);
+      is_kick = false;
+      continue;
+    }
+
+    if (req.strength >= VIBRATOR_START_MIN)
+    {
+      is_kick = false;
+    }
+    else if (pwmRead(PWM_VIB) == 0)
+    {
+      is_kick = true;
+      kick_ms = millis();
+    }
+
+    // 도움을 받는 중에 새 요청이 와도 (프레임마다 부를 때) 남은 만큼은 채운다
+    uint32_t pass = millis() - kick_ms;
+    if (is_kick && pass < VIBRATOR_KICK_MS)
+    {
+      uint32_t kick = VIBRATOR_KICK_MS - pass;
+
+      pwmWrite(PWM_VIB, pwmGetMax(PWM_VIB));
+      if (wait > kick)
+      {
+        left = wait == osWaitForever ? osWaitForever : wait - kick;
+        wait = kick;
+      }
     }
     else
     {
-      pwmWrite(PWM_VIB, 0);
-      is_busy = false;
-      wait    = osWaitForever;
+      is_kick = false;
+      pwmWrite(PWM_VIB, req.strength);
     }
   }
 }
