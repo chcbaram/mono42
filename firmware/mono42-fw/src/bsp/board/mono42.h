@@ -83,6 +83,14 @@
 #define MONO42_I2C0_SDA_PIN     4
 #define MONO42_I2C0_SCL_PIN     5
 #define MONO42_IMU_INT1_PIN     21
+// IMU 칩 축 → 게임 기울기 축 (런타임: x + = 오른쪽이 내려감, y + = 아래 (사람 쪽) 가 내려감, 놓은 판 = z +1000 mg).
+// 칩 축 번호 (0 x, 1 y, 2 z) 와 부호. 실측으로 맞춘다 (54)
+#define MONO42_TILT_X_AXIS      0
+#define MONO42_TILT_X_SIGN      (+1)
+#define MONO42_TILT_Y_AXIS      1
+#define MONO42_TILT_Y_SIGN      (+1)
+#define MONO42_TILT_Z_AXIS      2
+#define MONO42_TILT_Z_SIGN      (+1)
 #define MONO42_RTC_INT_PIN      22
 
 // --- 디버그 UART1 (CN3) : GPIO6/7 은 UART_AUX 기능으로 TX/RX ---

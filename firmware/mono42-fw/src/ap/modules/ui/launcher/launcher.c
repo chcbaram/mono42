@@ -8,6 +8,7 @@
 #include "ui/logo/logo.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 
 #ifdef _USE_HW_ST7305
@@ -464,9 +465,46 @@ static uint32_t readKeys(void)
   return pressed;
 }
 
-static void soundClick(void)
+// 게임 시작 차임: B5 → E6 두 음이 올라간다. 사인 + 배음 조금 (종소리 느낌), 빠르게 올라가 천천히 줄어든다.
+// 120 ms (16 kHz 스테레오 3,840 샘플) 라 믹서 한 채널 (4,096) 에 한 번에 들어간다 — 기다리지 않는다.
+static void soundStart(void)
 {
-  i2sPlayBeep(1200, 60, 15);
+  static const struct { float hz; float ms; float tau_ms; } notes[] = {{987.77f, 45, 22}, {1318.51f, 75, 38}};
+  static int16_t *p_buf = NULL;
+  static uint32_t frames = 0;
+  int8_t          ch;
+
+  if (p_buf == NULL)
+  {
+    uint32_t rate = i2sGetSampleRate();
+
+    for (int k = 0; k < 2; k++)
+      frames += (uint32_t)(rate * notes[k].ms / 1000);
+    if ((p_buf = memMalloc(frames * 2 * sizeof(int16_t))) == NULL)
+      return;
+
+    uint32_t pos = 0;
+    for (int k = 0; k < 2; k++)
+    {
+      uint32_t n   = (uint32_t)(rate * notes[k].ms / 1000);
+      float    w   = 2.0f * 3.14159265f * notes[k].hz / rate;
+      float    att = rate * 0.002f;                           // 2 ms 에 올라간다
+      float    dec = rate * notes[k].tau_ms / 1000;
+
+      for (uint32_t i = 0; i < n; i++, pos++)
+      {
+        float env  = (i < att ? i / att : 1.0f) * expf(-(float)i / dec);
+        float tail = (n - i < att) ? (n - i) / att : 1.0f;    // 끝도 부드럽게 (딸깍 없이)
+        float v    = sinf(w * i) + 0.3f * sinf(2 * w * i) + 0.1f * sinf(3 * w * i);
+        int16_t s  = (int16_t)(7000.0f / 1.4f * v * env * tail);
+
+        p_buf[pos * 2 + 0] = s;
+        p_buf[pos * 2 + 1] = s;
+      }
+    }
+  }
+  if ((ch = i2sGetEmptyChannel()) >= 0)
+    i2sWrite(ch, p_buf, frames * 2);
 }
 
 static void selMove(int d)
@@ -527,7 +565,7 @@ static void handleKeys(uint32_t key)
           drawLoading(gameGetInfo(sel)->title);
           st7305Write(p_fb);
           if (gameRun(sel))
-            soundClick();
+            soundStart();
           else
             is_dirty = true;                             // 바빴다 (측정 중) — 다시 그려 팝업을 지운다
         }

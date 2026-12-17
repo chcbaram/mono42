@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261218R27"
+#define _DEF_FIRMWATRE_VERSION    "V261218R28"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -104,6 +104,7 @@
 #define _USE_HW_MIXER
 #define      HW_MIXER_MAX_CH        2                 // 게임 + 메뉴 효과음
 #define      HW_MIXER_MAX_BUF_LEN   4096              // 채널마다 int16_t. 16 kHz 스테레오 128 ms
+#define      HW_I2S_CH_GAME         0                 // 게임 소리 전용. i2sGetEmptyChannel 은 1 만 준다 (54)
 
 //-- RTC (34) — RV-8803-C7, 공용 rtc.h
 #define _USE_HW_RTC

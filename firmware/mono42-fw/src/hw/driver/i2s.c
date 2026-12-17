@@ -310,9 +310,20 @@ uint32_t i2sGetSampleRate(void)
   return sample_rate;
 }
 
+// 빈 채널. HW_I2S_CH_GAME 은 게임 소리 전용이라 주지 않는다 (54) — 게임이 잠깐 멈춰 비었을 때
+// 메뉴 소리가 그 채널을 잡으면 두 쪽이 한 링 버퍼에 같이 쓰게 된다
 int8_t i2sGetEmptyChannel(void)
 {
-  return mixerGetEmptyChannel(&mixer);
+  for (int8_t ch = 0; ch < MIXER_MAX_CH; ch++)
+  {
+#ifdef HW_I2S_CH_GAME
+    if (ch == HW_I2S_CH_GAME)
+      continue;
+#endif
+    if (mixerIsEmpty(&mixer, ch))
+      return ch;
+  }
+  return -1;
 }
 
 uint32_t i2sGetFrameSize(void)

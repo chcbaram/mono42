@@ -6,6 +6,7 @@
 #include "ui/gfx/gfx.h"
 #include "ui/app/info/info.h"
 #include "ui/launcher/launcher.h"
+#include "service/vibrator/vibrator.h"
 #include "hardware/clocks.h"
 #include <malloc.h>
 #include <stdio.h>
@@ -307,6 +308,8 @@ _Static_assert(offsetof(m42_cart_t, version) == offsetof(game_info_t, version), 
 
 // ── 실행 ──
 
+static void hostOpen(void);
+
 static void playShowError(void)
 {
   m42_text_opt_t opt = {.c = 1, .scale = 1, .outline = -1, .wrap = 384};
@@ -330,6 +333,7 @@ static bool playOpen(int i)
     return false;
   }
   m42UseCart(i);
+  hostOpen();
   if (m42Load(c->files[0].src, (size_t)(c->files[0].end - c->files[0].src), c->id))
   {
     snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
@@ -375,6 +379,160 @@ static void pauseDraw(int sel)
   }
 }
 
+// ── 호스트: 소리 · 진동 · 기울기 · 터치 · 시각 (54) ──
+//
+// studio 02 「호스트가 할 일」: 프레임마다 입력 (버튼 · 터치 · 기울기 · 시각) 을 넣고, 프레임 뒤에 진동 세기를 모터에,
+// 소리는 m42_snd_mix 로 만들어 I2S 에. 모두 이 스레드 (런타임과 같은 스레드) 에서.
+//
+// 소리: 프레임 수로 세지 않고, 믹서 채널에 쌓인 양이 목표 (snd_target_ms) 에 모자라는 만큼 만든다 (33 2절).
+//       화면이 27 이 아니라 26.7 Hz 라 세면 모자라고, CUBE 처럼 프레임이 늦으면 한 번에 더 만든다.
+//       게임 채널은 HW_I2S_CH_GAME 하나를 혼자 쓴다 (메뉴 소리는 다른 채널, i2sGetEmptyChannel 이 주지 않는다).
+//       일시정지 동안은 만들지 않는다 — 쌓인 만큼 (최대 snd_target_ms) 나가고 조용해진다.
+
+#define SND_TARGET_MS_DEF 80                  // 쌓아 둘 소리. 늦은 프레임 (CUBE 최대 56 ms) + TE 기다림을 덮는다
+#define SND_CHUNK         64                  // 한 번에 만드는 표본 (16 kHz 에서 4 ms)
+#define CLOCK_SYNC_MS     60000               // 이만큼마다 RTC 시각을 다시 넣는다
+
+typedef struct
+{
+  uint32_t snd_target_ms;
+  bool     snd_primed;                        // 한 번 채웠다 (그 뒤에 비면 끊긴 것)
+  uint32_t snd_made;                          // 만든 표본 (모노)
+  uint32_t snd_under;                         // 프레임 앞에서 채널이 비어 있던 횟수 (끊김)
+  uint32_t snd_min_ms;                        // 프레임 앞에서 가장 적게 남았던 양
+  uint32_t snd_us_max;                        // 한 프레임의 m42_snd_mix 시간
+  uint64_t snd_us_sum;
+  uint8_t  vibe;                              // 모터에 낸 세기
+  uint32_t vibe_cnt;                          // 세기를 바꾼 횟수
+  int      tilt[3];                           // 넣은 기울기 (mg)
+  bool     tilt_ok;
+  bool     touch_down;
+  int      touch_x, touch_y;
+  uint32_t touch_cnt;                         // 닿은 횟수
+  uint32_t clock_ms;                          // 마지막으로 시각을 넣은 때
+  bool     clock_ok;
+  float    acc_scale;                         // g / LSB
+} host_t;
+
+static host_t host = {.snd_target_ms = SND_TARGET_MS_DEF};
+
+static void hostClock(void)
+{
+  host.clock_ms = millis();
+  host.clock_ok = rtcIsTimeSet();
+  if (host.clock_ok)
+    m42_clock_set((int64_t)rtcGetEpochTime() + rtcGetTimeZone() * 60);   // 현지 시각 (초)
+}
+
+static void hostOpen(void)
+{
+  imu_config_t cfg;
+
+  host.snd_primed = false;
+  host.snd_made   = 0;
+  host.snd_under  = 0;
+  host.snd_min_ms = UINT32_MAX;
+  host.snd_us_max = 0;
+  host.snd_us_sum = 0;
+  host.vibe       = 0;
+  host.vibe_cnt   = 0;
+  host.touch_cnt  = 0;
+  host.touch_down = false;
+  imuGetConfig(&cfg);
+  host.acc_scale = cfg.acc_scale;
+  hostClock();                                       // init() 에서 date() 를 쓸 수 있게 불러오기 전에
+}
+
+// 일시정지 · 끝: 모터를 끈다. 소리는 쌓인 것만 나가고 그친다
+static void hostQuiet(void)
+{
+  if (host.vibe != 0)
+    vibratorOff();
+  host.vibe       = 0;
+  host.snd_primed = false;                           // 다시 시작할 때 빈 것을 끊김으로 세지 않는다
+}
+
+// 프레임 앞: 터치 · 기울기 · 시각
+static void hostInput(void)
+{
+  touch_info_t ti;
+  imu_raw_t    raw;
+
+  if (touchGetInfo(&ti))                             // 실패하면 앞 값 그대로 (34: 실패 = 뗌 으로 보면 깜빡인다)
+  {
+    bool down = ti.count > 0;
+    if (down)
+    {
+      host.touch_x = ti.point[0].x;
+      host.touch_y = ti.point[0].y;
+      if (!host.touch_down)
+        host.touch_cnt++;
+    }
+    host.touch_down = down;
+  }
+  m42_touch_set(host.touch_down, host.touch_x, host.touch_y);
+
+  host.tilt_ok = imuRead(&raw);
+  if (host.tilt_ok)
+  {
+    host.tilt[0] = (int)(raw.acc[MONO42_TILT_X_AXIS] * host.acc_scale * 1000.0f) * MONO42_TILT_X_SIGN;
+    host.tilt[1] = (int)(raw.acc[MONO42_TILT_Y_AXIS] * host.acc_scale * 1000.0f) * MONO42_TILT_Y_SIGN;
+    host.tilt[2] = (int)(raw.acc[MONO42_TILT_Z_AXIS] * host.acc_scale * 1000.0f) * MONO42_TILT_Z_SIGN;
+    m42_tilt_set(host.tilt[0], host.tilt[1], host.tilt[2]);
+  }
+
+  if (millis() - host.clock_ms >= CLOCK_SYNC_MS)    // 런타임은 프레임마다 1/fps 초씩 센다 — 26.7 Hz 라 조금씩 늦는다
+    hostClock();
+}
+
+// 프레임 뒤: 진동 세기가 바뀌었을 때만 모터에 (vibrator 스레드에 요청)
+static void hostVibe(void)
+{
+  uint8_t v = m42_vibe();
+
+  if (v == host.vibe)
+    return;
+  host.vibe = v;
+  host.vibe_cnt++;
+  if (v > 0)
+    vibratorOn(v, 0);                                // 0 = 끌 때까지
+  else
+    vibratorOff();
+}
+
+// 프레임 뒤: 모자라는 만큼 소리를 만들어 게임 채널에
+static void hostSound(void)
+{
+  static int16_t mono[SND_CHUNK];
+  static int16_t st[SND_CHUNK * 2];
+  uint32_t       rate   = i2sGetSampleRate();
+  uint32_t       target = rate * host.snd_target_ms / 1000 * 2;            // 스테레오 표본
+  uint32_t       fill   = HW_MIXER_MAX_BUF_LEN - 1 - i2sAvailableForWrite(HW_I2S_CH_GAME);
+  uint32_t       t0     = micros();
+
+  if (host.snd_primed)
+  {
+    uint32_t ms = fill / 2 * 1000 / rate;
+    if (ms < host.snd_min_ms) host.snd_min_ms = ms;
+    if (fill < 2)             host.snd_under++;
+  }
+  while (fill < target)                              // target (80 ms = 2,560) + 한 덩이 < 채널 4,095
+  {
+    m42_snd_mix(mono, SND_CHUNK);
+    for (int k = 0; k < SND_CHUNK; k++)
+      st[k * 2 + 0] = st[k * 2 + 1] = mono[k];
+    if (!i2sWrite(HW_I2S_CH_GAME, st, SND_CHUNK * 2))
+      break;
+    fill          += SND_CHUNK * 2;
+    host.snd_made += SND_CHUNK;
+  }
+  host.snd_primed = true;
+
+  uint32_t us = micros() - t0;
+  host.snd_us_sum += us;
+  if (us > host.snd_us_max) host.snd_us_max = us;
+}
+
 static void runPlay(int i)
 {
   const uint32_t combo = (1 << BTN_SELECT) | (1 << BTN_START);
@@ -407,6 +565,7 @@ static void runPlay(int i)
     {
       play.is_paused = !play.is_paused;
       sel            = 0;
+      hostQuiet();
       ignore         = mask;
       pressed        = 0;
     }
@@ -455,6 +614,7 @@ static void runPlay(int i)
 
       ignore &= mask;                                // 뗀 버튼은 다시 넘긴다
       m42_btn_set((uint8_t)(mask & ~ignore));
+      hostInput();
       e = m42Frame(&us);
       if (e)
       {
@@ -467,6 +627,8 @@ static void runPlay(int i)
         play.frames++;
         play.sum_us += us;
         if (us > play.max_us) play.max_us = us;
+        hostVibe();
+        hostSound();
       }
     }
 
@@ -480,6 +642,7 @@ static void runPlay(int i)
   playClose();
 
 out:
+  hostQuiet();
   play.end_ms    = millis();
   play.is_paused = false;
   st7305WaitDone(100);
@@ -661,6 +824,15 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  // 게임 소리를 얼마나 쌓아 둘지 (ms). 적으면 반응이 빠르고 늦은 프레임에 끊긴다
+  if (args->argc >= 1 && args->isStr(0, "snd"))
+  {
+    if (args->argc == 2)
+      host.snd_target_ms = constrain(args->getData(1), 20, 120);
+    cliPrintf("snd target %d ms\n", (int)host.snd_target_ms);
+    return;
+  }
+
   if (args->argc == 1 && args->isStr(0, "stat"))
   {
     uint32_t ms = (play.end_ms ? play.end_ms : millis()) - play.start_ms;
@@ -675,7 +847,15 @@ void cliCmd(cli_args_t *args)
                 play.frames ? (int)(play.sum_us / play.frames) : 0, (int)play.max_us, (int)play.late);
       cliPrintf("heap   : %d KB (sram %d, psram %d)\n", (int)(m42_vm_heap_used() / 1024),
                 (int)(mpoolGetSramUsed(&m42_pool) / 1024), (int)(mpoolGetPsramUsed(&m42_pool) / 1024));
-      cliPrintf("input  : hold 0x%02X\n", (int)inputGetHold());
+      cliPrintf("input  : hold 0x%02X, touch %s %d,%d (%d), tilt %s %d %d %d mg\n", (int)inputGetHold(),
+                host.touch_down ? "down" : "up", host.touch_x, host.touch_y, (int)host.touch_cnt,
+                host.tilt_ok ? "OK" : "FAIL", host.tilt[0], host.tilt[1], host.tilt[2]);
+      cliPrintf("sound  : made %d ms, target %d ms, min left %d ms, empty %d, mix avg %d us max %d us\n",
+                (int)(host.snd_made * 1000ULL / i2sGetSampleRate()), (int)host.snd_target_ms,
+                host.snd_min_ms == UINT32_MAX ? -1 : (int)host.snd_min_ms, (int)host.snd_under,
+                play.frames ? (int)(host.snd_us_sum / play.frames) : 0, (int)host.snd_us_max);
+      cliPrintf("vibe   : %d now, %d changes\n", (int)host.vibe, (int)host.vibe_cnt);
+      cliPrintf("clock  : %s\n", host.clock_ok ? "RTC" : "not set (date() = nil)");
       if (play.err[0])
         cliPrintf("error  : %s\n", play.err);
     }
@@ -704,6 +884,7 @@ void cliCmd(cli_args_t *args)
   cliPrintf("m42 info | list\n");
   cliPrintf("m42 run id | stop | stat\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
+  cliPrintf("m42 snd [target_ms]      : game sound buffered (20~120, default %d)\n", SND_TARGET_MS_DEF);
   m42BenchHelp();
   cliPrintf("(buttons: key a+right [ms] | hold left|none)\n");
 }

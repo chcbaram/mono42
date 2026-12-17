@@ -10,20 +10,19 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 보드 | MONO42 V0.1. RP2350B · 플래시 16 MB · PSRAM 8 MB · RLCD 400×300 ([01](01-board.md)) |
 | SDK | pico-sdk 2.3.0 서브모듈 (`firmware/firm-sdk`), TinyUSB 0.18.0 ([10](10-dev-environment.md)) |
 | 확인됨 | **버튼 8개 · LCD** — 시험 펌웨어 `examples/` ([03](03-bringup-probe.md)). 버튼은 `mono42-fw` 드라이버로도 확인 ([22](22-button.md)) |
-| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. **부팅은 300 MHz** (2026-12-15 결정) ([25](25-clock.md)). **FreeRTOS SMP** — 커널 V11.3.3 + CMSIS-RTOS2, 코어 2개, usb · cli · log 스레드는 `MODULE_DEF` 로 자기 등록, 틱은 클럭과 상관없이 1 ms ([26](26-freertos.md)). **PSRAM 8 MB** — SDK 가 켜고 클럭 따라 타이밍, 범용 힙 `mem` (TLSF) · 두 단계 풀 `mpool` (SRAM → PSRAM), 캐시 놓치면 SRAM 의 10 ~ 14 배 ([30](30-psram.md)). **LCD** — 보드 전용 `st7305` (1비트 fb, 바이트 단위 변환 0.79 ms, SPI DMA, TE 27 Hz 동기), 부팅 로고 애니메이션, 부팅 뒤 정보 화면 (기기 정보 · 버튼 · 터치), 일반 핀 `gpio` ([31](31-lcd.md)). **터치 FT3269 · I2C** — LCD YDP420HT004-V3 의 터치, INT 를 보고 읽어 오류 0, I2C 버스 2개 ([34](34-touch.md)). **RTC · 배터리 · IMU · 진동** — `rtc` · `battery` · `imu` · `pwm` + `vibrator` 스레드, 정보 화면에 시각 · 잔량과 칩별 동작을 보는 CHIP 탭, 배터리로 돌 때 LED 끔 ([34](34-sensors.md)). **microSD · FatFs** — 4비트 50 MHz, 자동 마운트, 전원이 꺼져도 앞의 것이 남는 저장 `storageSave()` ([32](32-sd.md)). **설정 저장** — `nvsSet()` · `nvsGet()`, littlefs, 플래시 끝 60 KB ([36](36-settings.md)). **오디오** — 16 kHz I2S, 2 채널 믹서를 DMA 인터럽트가 섞음, 소리가 있을 때만 앰프 켬, CLI `i2s` ([33](33-audio.md)). **Lua 런타임** — studio 런타임을 리비전 고정으로 받아 코어 1 게임 스레드에서, 예제 게임 2 ~ 4 ms, CUBE 평균 17 ~ 29 ms (방 돌리기 최대 56 ms), CLI `m42` ([50](50-runtime.md)). **게임 플레이** — `m42 run` 으로 기기 화면 · 버튼 (CLI 로 버튼 넣기 · 화면 캡처로 Claude 도 한다), 26.7 fps ([51](51-display-input.md)). **런처** — 부팅하면 게임기 첫 화면: 카드 · 목록 보기 (SELECT), START 메뉴 (설정 · 정보), 기기가 찍은 표지, 게임 중 SELECT+START 일시정지 메뉴, 상단 바 날짜 · 시각 · 볼륨 · 배터리, CLI `key` · `hold` ([52](52-launcher.md)) |
+| 펌웨어 | `mono42-fw` — 공용 `common/` 은 xiao 판 그대로 ([20](20-skeleton.md)). **USB 컴포짓 CDC × 2** (`CAFE:4D42` 임시): CDC 0 CLI (`help` · `log` · `usb` · `uart` · `reset` · `led`), CDC 1 LOG 패킷 `02 FD` 확인. 1200 bps 터치로 버튼 없이 굽는다 ([21](21-usb-cdc-cli.md)). VS Code 태스크 `build-build` · `flash-download`. **버튼 드라이버** — 1 ms 스캔 · 10 ms 디바운스 · 롱프레스 · 리피트 · 스냅샷 API, CLI `button info/show/event` ([22](22-button.md)). **폴트 기록** — HardFault · panic · assert 를 RAM 에 남기고 리셋, CLI `fault info` ([23](23-fault.md)). **내장 플래시** — 맨 끝 64 KB 만 쓰기, 지우기 4 KB 50 ms (그동안 인터럽트 막힘), CLI `flash` ([24](24-flash.md)). **클럭** — `clock set` 으로 300 MHz 까지 (전압 · 플래시 분주 같이), 300 MHz 에서 CPU 2.0×, 2 분 오류 0. **부팅은 300 MHz** (2026-12-15 결정) ([25](25-clock.md)). **FreeRTOS SMP** — 커널 V11.3.3 + CMSIS-RTOS2, 코어 2개, usb · cli · log 스레드는 `MODULE_DEF` 로 자기 등록, 틱은 클럭과 상관없이 1 ms ([26](26-freertos.md)). **PSRAM 8 MB** — SDK 가 켜고 클럭 따라 타이밍, 범용 힙 `mem` (TLSF) · 두 단계 풀 `mpool` (SRAM → PSRAM), 캐시 놓치면 SRAM 의 10 ~ 14 배 ([30](30-psram.md)). **LCD** — 보드 전용 `st7305` (1비트 fb, 바이트 단위 변환 0.79 ms, SPI DMA, TE 27 Hz 동기), 부팅 로고 애니메이션, 부팅 뒤 정보 화면 (기기 정보 · 버튼 · 터치), 일반 핀 `gpio` ([31](31-lcd.md)). **터치 FT3269 · I2C** — LCD YDP420HT004-V3 의 터치, INT 를 보고 읽어 오류 0, I2C 버스 2개 ([34](34-touch.md)). **RTC · 배터리 · IMU · 진동** — `rtc` · `battery` · `imu` · `pwm` + `vibrator` 스레드, 정보 화면에 시각 · 잔량과 칩별 동작을 보는 CHIP 탭, 배터리로 돌 때 LED 끔 ([34](34-sensors.md)). **microSD · FatFs** — 4비트 50 MHz, 자동 마운트, 전원이 꺼져도 앞의 것이 남는 저장 `storageSave()` ([32](32-sd.md)). **설정 저장** — `nvsSet()` · `nvsGet()`, littlefs, 플래시 끝 60 KB ([36](36-settings.md)). **오디오** — 16 kHz I2S, 2 채널 믹서를 DMA 인터럽트가 섞음, 소리가 있을 때만 앰프 켬, CLI `i2s` ([33](33-audio.md)). **Lua 런타임** — studio 런타임을 리비전 고정으로 받아 코어 1 게임 스레드에서, 예제 게임 2 ~ 4 ms, CUBE 평균 17 ~ 29 ms (방 돌리기 최대 56 ms), CLI `m42` ([50](50-runtime.md)). **게임 플레이** — `m42 run` 으로 기기 화면 · 버튼 (CLI 로 버튼 넣기 · 화면 캡처로 Claude 도 한다), 26.7 fps ([51](51-display-input.md)). **런처** — 부팅하면 게임기 첫 화면: 카드 · 목록 보기 (SELECT), START 메뉴 (설정 · 정보), 기기가 찍은 표지, 게임 중 SELECT+START 일시정지 메뉴, 상단 바 날짜 · 시각 · 볼륨 · 배터리, CLI `key` · `hold` ([52](52-launcher.md)). **호스트 함수** — 게임 소리 (게임 전용 채널, 쌓인 양으로 80 ms 유지, 끊김 0), 진동, 기울기, 터치, RTC 시각, CLI `m42 stat` · `m42 snd` ([54](54-host.md)) |
 
 ### 다음 작업
 
-> 2026-12-18. 52 런처를 마쳤다 — 부팅하면 런처, 펌웨어에 박은 게임 7 개를 고르고 하고 멈추고 나온다. 첫 보드 (SER 4FA650B94175F3E0) 에 V261218R27. 런타임 mono42-studio `a1d841d` (글꼴 galmuri11b · neodgm 더함). 다음은 실제 게임을 하면서 최적화 (사용자 결정). 추천 순서 54 → 55 → 53 (53 은 studio 와 파일을 주고받는 60 번대와 묶으면 손이 덜 간다).
+> 2026-12-18. 54 호스트 함수를 마쳤다 — 게임 소리 · 진동 · 기울기 · 터치 · 시각이 모두 이어졌다. 첫 보드 (SER 4FA650B94175F3E0) 에 V261218R28. 런타임 mono42-studio `863a413` (blocks A/B 바꿈, CUBE HUD). 다음은 실제 게임을 하면서 최적화 (사용자 결정). 추천 순서 55 → 53 (53 은 studio 와 파일을 주고받는 60 번대와 묶으면 손이 덜 간다). studio 가 짧은 진동 (37 ms 이하) 을 런타임에서 고치면 `upstream.json` 만 올린다 ([54](54-host.md) 1절).
 
-1. **54 호스트 함수** — 게임 소리 (`m42_snd_mix` → I2S 믹서), 진동, 기울기 (IMU), 시각 (RTC `date()`), 터치. 드라이버는 33 · 34 에 있다. piano · timer 가 지금은 조용하다
-2. **55 성능** — SRAM 코드, `LUA_32BITS` (studio 와), CUBE 방 돌리기 46 ~ 56 ms → 37 ms 안
-3. **53 카트 실행기** — SD `/games/<id>/cart.json`, 카트 표지 `cover.pbm` (PBM P4 200 × 150, [00](00-context.md) 2026-12-18) 을 먼저 · 없으면 찍은 표지를 SD 에 저장, 긴 이름 줄임
-4. **플래시 자산 영역** (사용자 제안) — 글꼴 (1.6 MB) · 박은 게임을 펌웨어와 따로. 머리에 버전 · 해시, 다를 때만 다시 쓴다. 40 번대 메모리 맵과 같이 정한다 ([52](52-launcher.md) 5절)
-5. **확인 남은 것 (손으로)** — 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
-6. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
-7. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
-8. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+1. **55 성능** — SRAM 코드, `LUA_32BITS` (studio 와), CUBE 방 돌리기 46 ~ 56 ms → 37 ms 안
+2. **53 카트 실행기** — SD `/games/<id>/cart.json`, 카트 표지 `cover.pbm` (PBM P4 200 × 150, [00](00-context.md) 2026-12-18) 을 먼저 · 없으면 찍은 표지를 SD 에 저장, 긴 이름 줄임
+3. **플래시 자산 영역** (사용자 제안) — 글꼴 (1.6 MB) · 박은 게임을 펌웨어와 따로. 머리에 버전 · 해시, 다를 때만 다시 쓴다. 40 번대 메모리 맵과 같이 정한다 ([52](52-launcher.md) 5절)
+4. **확인 남은 것 (손으로)** — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
+5. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
+6. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+7. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 
 나중에 정할 것 (사용자가 생각 중): ap 모듈 이름 규칙 (00-context 열린 질문).
 
@@ -52,6 +51,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | [50-runtime.md](50-runtime.md) | Lua 런타임 이식 · 리비전 고정 참조 · 게임 스레드 · 메모리 배치 · 기기 프레임 시간 |
 | [51-display-input.md](51-display-input.md) | 게임 화면 · 버튼 · CLI 로 버튼 넣기 · Claude 가 플레이하는 법 |
 | [52-launcher.md](52-launcher.md) | 런처 · 카드/목록 보기 · START 메뉴 · 표지 · 일시정지 · gfx (.m42f 글꼴) · input |
+| [54-host.md](54-host.md) | 호스트 함수: 소리 · 진동 · 기울기 · 터치 · 시각 |
 
 ## 로드맵
 
@@ -78,7 +78,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 51 | 화면 · 버튼 연결 | `m42_fb()` → LCD (TE 박자), 버튼 → `m42_btn_set` (fb · 버튼 순서는 31 · 22 에서 이미 같게), `m42 run` · `m42 key` 로 Claude 도 플레이 ([51](51-display-input.md)) | ✅ **완료** 2026-12-18 |
 | 52 | 런처 | 카드 · 목록 보기, START 메뉴 (설정 · 정보), 기기가 찍은 표지, 일시정지 메뉴, `gfx` · `input` · `game.h`. 메뉴 키 되풀이 400 → 120 ms. `app_api.h` 는 네이티브 앱 (56) 때 ([52](52-launcher.md)) | ✅ **완료** 2026-12-18 |
 | 53 | 카트 실행기 | SD `/games/<id>/`, reader · writer, 저장 | |
-| 54 | 호스트 함수 나머지 | 소리 · 진동 · 기울기 · 시각 · 터치 | |
+| 54 | 호스트 함수 나머지 | 소리 (게임 전용 채널, 쌓인 양 기준 80 ms) · 진동 · 기울기 (보드 헤더 축 표) · 시각 · 터치 ([54](54-host.md)) | ✅ **완료** 2026-12-18 |
 | 55 | 성능 | `m42_vm_interrupt` (50 에서 함), SRAM 코드 (50: 클럭 2 배에 1.4 ~ 1.7 배뿐 — XIP 캐시), 코어 1 그리기, 클럭, `LUA_32BITS`. **목표: CUBE 방 돌리기 46 ~ 56 ms → 37 ms 안**. 재는 법은 11_game 문서 09 (프레임 시간 · 플레임 그래프 · 스레드 타임라인) | |
 | 56 | GB 에뮬레이터 | 11_game `emul/gb` (Walnut-CGB · minigb_apu) 이식, 대기 루프 건너뛰기 · 사운드 반복 상한. **ROM 은 SD → PSRAM 에 로드** (8 MB, 플래시 복사 · 수명 걱정 없음), 뱅크 0 (16 KB) 은 SRAM, 코어는 SRAM 실행 ([30](30-psram.md)) | |
 | 60 | 장치 프로토콜 | CDC 1 `02 FD`, `DEV_INFO` · LOG | |
