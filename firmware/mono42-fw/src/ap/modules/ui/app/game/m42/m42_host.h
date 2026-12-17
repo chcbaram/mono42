@@ -30,6 +30,7 @@ typedef struct
   const char       *id;
   const char       *title;
   const char       *version;
+  const char       *author;                   // cart.json "author" — 앞 네 칸이 game_info_t 와 같다
   const m42_file_t *files;                    // files[0] = main.lua, {NULL} 로 끝
 } m42_cart_t;
 

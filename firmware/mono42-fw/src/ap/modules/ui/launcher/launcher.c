@@ -259,6 +259,19 @@ static void drawHints(const char *const *items)
   }
 }
 
+// "제작  BARAM". x < 0 이면 가운데. 제작자가 없으면 그리지 않는다
+static void drawAuthor(const game_info_t *g, int x, int y)
+{
+  char buf[48];
+
+  if (g->author == NULL || g->author[0] == 0)
+    return;
+  snprintf(buf, sizeof(buf), "제작  %s", g->author);
+  if (x < 0)
+    x = (GFX_W - gfxTextWidth(GFX_FONT_TEXT, buf)) / 2;
+  gfxText(p_fb, x, y, GFX_FONT_TEXT, GFX_BLACK, buf);
+}
+
 static void drawCardView(void)
 {
   int         n = gameCount();
@@ -283,9 +296,10 @@ static void drawCardView(void)
   title = gameGetInfo(sel)->title;
   tw    = gfxTextWidth(GFX_FONT_TEXT, title);
   gfxText(p_fb, (GFX_W - tw) / 2, CARD_Y + CARD_H + 10, GFX_FONT_TEXT, GFX_BLACK, title);
+  drawAuthor(gameGetInfo(sel), -1, CARD_Y + CARD_H + 30);
 
   // 쪽 점. 많으면 숫자
-  int y = CARD_Y + CARD_H + 34;
+  int y = CARD_Y + CARD_H + 54;
   if (n <= 16)
   {
     int x0 = GFX_W / 2 - n * 6;
@@ -345,7 +359,8 @@ static void drawListView(void)
   drawCover(sel, x, y, CARD_W, CARD_H);
   gfxRect(p_fb, x - 2, y - 2, CARD_W + 4, CARD_H + 4, 2, GFX_BLACK);
   gfxText(p_fb, x, y + CARD_H + 10, GFX_FONT_TEXT, GFX_BLACK, g->title);
-  gfxPrintf(p_fb, x, y + CARD_H + 32, GFX_FONT_TEXT, GFX_BLACK, "%s  ·  v%s", g->id, g->version);
+  drawAuthor(g, x, y + CARD_H + 32);
+  gfxPrintf(p_fb, x, y + CARD_H + 54, GFX_FONT_TEXT, GFX_BLACK, "%s  ·  v%s", g->id, g->version);
 
   static const char *const hints[] = {"▲▼", "고르기", "A", "시작", "START", "메뉴", "SELECT", "카드", NULL};
   drawHints(hints);

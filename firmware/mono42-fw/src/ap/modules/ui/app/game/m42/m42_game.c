@@ -37,7 +37,7 @@ A(cube) A(cube_st) A(cube_art) A(cube_bat) A(cube_cov) A(blocks) A(bricks) A(bug
 A(galmuri11) A(galmuri9) A(galmuri11b) A(neodgm)
 #define F(name, sym) {name, a_##sym, a_##sym##_end}
 
-// 펌웨어에 박은 게임. 이름 · 버전은 각 cart.json 에서 옮겨 적었다 (53 에서 SD 의 cart.json 을 읽는다)
+// 펌웨어에 박은 게임. 이름 · 버전 · 제작자는 각 cart.json 에서 옮겨 적었다 (53 에서 SD 의 cart.json 을 읽는다)
 static const m42_file_t f_blocks[]   = {F("main.lua", blocks), {NULL}};
 static const m42_file_t f_bricks[]   = {F("main.lua", bricks), {NULL}};
 static const m42_file_t f_bugtap[]   = {F("main.lua", bugtap), {NULL}};
@@ -48,13 +48,13 @@ static const m42_file_t f_timer[]    = {F("main.lua", timer), {NULL}};
 static const m42_file_t f_piano[]    = {F("main.lua", piano), {NULL}};
 
 static const m42_cart_t carts[] = {
-  {"blocks",   "블록 쌓기", "0.1.0", f_blocks},
-  {"bricks",   "벽돌 깨기", "0.1.0", f_bricks},
-  {"bugtap",   "버그 잡기", "0.1.0", f_bugtap},
-  {"cube",     "CUBE",      "0.1.0", f_cube},
-  {"tiltball", "공 굴리기", "0.1.0", f_tiltball},
-  {"timer",    "타이머",    "0.1.0", f_timer},
-  {"piano",    "피아노",    "0.1.0", f_piano},
+  {"blocks",   "블록 쌓기", "0.1.0", "BARAM", f_blocks},
+  {"bricks",   "벽돌 깨기", "0.1.0", "BARAM", f_bricks},
+  {"bugtap",   "버그 잡기", "0.1.0", "BARAM", f_bugtap},
+  {"cube",     "CUBE",      "0.1.0", "BARAM", f_cube},
+  {"tiltball", "공 굴리기", "0.1.0", "BARAM", f_tiltball},
+  {"timer",    "타이머",    "0.1.0", "BARAM", f_timer},
+  {"piano",    "피아노",    "0.1.0", "BARAM", f_piano},
 };
 #define CART_CNT  (int)(sizeof(carts) / sizeof(carts[0]))
 
@@ -262,7 +262,7 @@ int gameCount(void)
 
 const game_info_t *gameGetInfo(int i)
 {
-  return (i >= 0 && i < CART_CNT) ? (const game_info_t *)&carts[i] : NULL;   // 앞 세 칸이 game_info_t 와 같다
+  return (i >= 0 && i < CART_CNT) ? (const game_info_t *)&carts[i] : NULL;   // 앞 네 칸이 game_info_t 와 같다
 }
 
 int gameFind(const char *id)

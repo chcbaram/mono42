@@ -27,6 +27,7 @@ typedef struct
   const char *id;
   const char *title;
   const char *version;
+  const char *author;                                        // cart.json "author" (없으면 "")
 } game_info_t;
 
 
