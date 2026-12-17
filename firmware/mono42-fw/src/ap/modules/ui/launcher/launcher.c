@@ -221,7 +221,7 @@ static void drawStatus(const char *title)
       gfxFill(p_fb, x + k * 4, 14, 3, 1, GFX_WHITE);
   }
 
-  // 시계, 그 왼쪽에 날짜 ("12월 18일 (금)"). 시각을 맞추지 않았으면 --:-- 만
+  // 시계는 오른쪽 (볼륨 왼쪽), 날짜 ("12월 18일 (금)") 는 가운데. 시각을 맞추지 않았으면 --:-- 만
   static const char *const week[7] = {"일", "월", "화", "수", "목", "금", "토"};
   rtc_info_t info;
   char       date[24];
@@ -238,8 +238,7 @@ static void drawStatus(const char *title)
   }
   x -= 10 + gfxTextWidth(GFX_FONT_TEXT, buf);
   gfxText(p_fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
-  x -= 8 + gfxTextWidth(GFX_FONT_TEXT, date);
-  gfxText(p_fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, date);
+  gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, date)) / 2, 2, GFX_FONT_TEXT, GFX_WHITE, date);
 }
 
 // 안내줄: 검정 상자 안의 키 이름 + 설명. items = {키, 설명, 키, 설명, …, NULL}
