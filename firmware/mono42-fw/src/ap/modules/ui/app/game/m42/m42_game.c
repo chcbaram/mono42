@@ -78,6 +78,7 @@ typedef struct
   bool     is_error;
   bool     is_paused;
   uint32_t start_ms;
+  uint32_t end_ms;                            // 끝난 때 (0 = 도는 중)
   uint32_t frames;
   uint64_t sum_us;
   uint32_t max_us;
@@ -479,6 +480,7 @@ static void runPlay(int i)
   playClose();
 
 out:
+  play.end_ms    = millis();
   play.is_paused = false;
   st7305WaitDone(100);
   launcherSetEnable(true);
@@ -661,7 +663,7 @@ void cliCmd(cli_args_t *args)
 
   if (args->argc == 1 && args->isStr(0, "stat"))
   {
-    uint32_t ms = millis() - play.start_ms;
+    uint32_t ms = (play.end_ms ? play.end_ms : millis()) - play.start_ms;
 
     cliPrintf("state  : %s\n", !is_busy ? "idle" : req == REQ_PLAY ? (play.is_paused ? "pause" : "run") : "bench");
     if (play.cart >= 0)

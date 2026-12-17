@@ -405,6 +405,21 @@ static void drawSettings(void)
   drawHints(hints);
 }
 
+// 게임을 불러오는 동안: 지금 화면 위에 가운데 상자
+static void drawLoading(const char *title)
+{
+  const char *msg = "불러오는 중...";
+  int         tw  = cmax(gfxTextWidth(GFX_FONT_TEXT, title), gfxTextWidth(GFX_FONT_TEXT, msg));
+  int         w   = tw + 48, h = 64;
+  int         x   = (GFX_W - w) / 2, y = (GFX_H - h) / 2;
+
+  gfxFill(p_fb, x + 4, y + 4, w, h, GFX_BLACK);
+  gfxFill(p_fb, x, y, w, h, GFX_WHITE);
+  gfxRect(p_fb, x, y, w, h, 2, GFX_BLACK);
+  gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, title)) / 2, y + 14, GFX_FONT_TEXT, GFX_BLACK, title);
+  gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, msg)) / 2, y + 36, GFX_FONT_TEXT, GFX_BLACK, msg);
+}
+
 static void draw(void)
 {
   static const char *const menu_items[MENU_CNT] = {"설정", "정보"};
@@ -504,9 +519,18 @@ static void handleKeys(uint32_t key)
       if (key & (1 << BTN_SELECT)) { viewSet(view == VIEW_CARD ? VIEW_LIST : VIEW_CARD); break; }
       if (key & (1 << BTN_A))
       {
-        if (gameRun(sel))
-          soundClick();
+        // 불러오기 (CUBE 0.8 초) 동안 멈춘 것처럼 보이지 않게 팝업을 먼저 보낸다.
+        // 게임 스레드는 launcherSetEnable(false) 에서 이 전송이 끝나길 기다리고, 첫 프레임이 이 화면을 덮는다
         is_dirty = false;
+        if (!gameIsRunning())
+        {
+          drawLoading(gameGetInfo(sel)->title);
+          st7305Write(p_fb);
+          if (gameRun(sel))
+            soundClick();
+          else
+            is_dirty = true;                             // 바빴다 (측정 중) — 다시 그려 팝업을 지운다
+        }
         break;
       }
       if (view == VIEW_CARD)
