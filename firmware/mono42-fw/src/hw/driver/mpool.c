@@ -51,13 +51,37 @@ bool mpoolInit(void)
   return true;
 }
 
+uint32_t mpoolSramBufSize(uint32_t sram_size)
+{
+  return tlsf_size() + sram_size;
+}
+
 bool mpoolCreate(mpool_t *p, uint32_t sram_size, uint32_t psram_size)
 {
+  void *buf = NULL;
+
+  if (sram_size > 0 && (buf = malloc(mpoolSramBufSize(sram_size))) == NULL)
+  {
+    memset(p, 0, sizeof(mpool_t));
+    return false;
+  }
+  if (!mpoolCreateWith(p, buf, sram_size, psram_size))
+  {
+    free(buf);
+    return false;
+  }
+  p->is_sram_ext = false;
+  return true;
+}
+
+bool mpoolCreateWith(mpool_t *p, void *sram_buf, uint32_t sram_size, uint32_t psram_size)
+{
   memset(p, 0, sizeof(mpool_t));
+  p->is_sram_ext = true;                      // 실패해 mpoolDestroy 할 때도 남의 버퍼는 돌려주지 않는다
 
   if (sram_size > 0)
   {
-    p->p_sram_buf = malloc(tlsf_size() + sram_size);
+    p->p_sram_buf = sram_buf;
     if (p->p_sram_buf == NULL) goto fail;
     p->sram      = tlsf_create(p->p_sram_buf);
     p->sram_addr = (uint32_t)p->p_sram_buf + tlsf_size();
@@ -84,7 +108,8 @@ fail:
 
 void mpoolDestroy(mpool_t *p)
 {
-  free(p->p_sram_buf);
+  if (!p->is_sram_ext)
+    free(p->p_sram_buf);
   free(p->p_psram_ctrl);
   memFree(p->p_psram_buf);
   memset(p, 0, sizeof(mpool_t));

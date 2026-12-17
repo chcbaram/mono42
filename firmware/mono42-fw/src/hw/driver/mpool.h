@@ -28,6 +28,7 @@ typedef struct
   void     *p_sram_buf;         // 관리 구조 + 풀 (malloc)
   void     *p_psram_ctrl;       // PSRAM 몫의 관리 구조는 SRAM 에 (malloc)
   void     *p_psram_buf;        // 풀 (memMalloc)
+  bool      is_sram_ext;        // SRAM 몫을 부른 쪽이 준 버퍼로 만들었다 (지울 때 돌려주지 않는다)
   uint32_t  sram_addr,  sram_size;
   uint32_t  psram_addr, psram_size;
 
@@ -42,6 +43,10 @@ typedef struct
 
 bool     mpoolInit(void);
 bool     mpoolCreate(mpool_t *p, uint32_t sram_size, uint32_t psram_size);
+// SRAM 몫을 부른 쪽의 버퍼 (관리 구조 포함, 길이 = mpoolSramBufSize(sram_size)) 로. 게임처럼 되풀이해 만들 때
+// SRAM 이 쪼개져 큰 덩어리를 못 받는 일을 막는다 (50)
+bool     mpoolCreateWith(mpool_t *p, void *sram_buf, uint32_t sram_size, uint32_t psram_size);
+uint32_t mpoolSramBufSize(uint32_t sram_size);
 void     mpoolDestroy(mpool_t *p);
 void    *mpoolMalloc(mpool_t *p, size_t size);
 void     mpoolFree(mpool_t *p, void *ptr);

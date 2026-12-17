@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261216R23"
+#define _DEF_FIRMWATRE_VERSION    "V261217R25"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 
@@ -25,6 +25,8 @@
 #define _HW_DEF_THREAD_VIBRATOR_STACK   (1*1024)
 #define _HW_DEF_THREAD_STORAGE_PRI      osPriorityBelowNormal   // 카드를 붙이고 떼기만 한다 (32)
 #define _HW_DEF_THREAD_STORAGE_STACK    (2*1024)
+#define _HW_DEF_THREAD_M42_PRI          osPriorityNormal        // 코어 1 에 묶인다 (50)
+#define _HW_DEF_THREAD_M42_STACK        (16*1024)               // Lua · 런타임
 
 
 // 설정값 없는 기능 (한 줄)

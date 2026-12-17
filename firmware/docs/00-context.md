@@ -23,7 +23,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | `~/hdd/git/qmk-link/firmware` | **RP2350 기준 구현.** `firm-sdk` (pico-sdk 서브모듈 · `.picotool` · `flash.py`), CMakeLists 골격, `src/` 계층 (main → bsp → hw → ap), 보드 헤더를 `src/bsp/board/` 에, USB 디스크립터 · 1200 bps 터치, `flash_safe_execute` 규칙, `upstream.json` + `fetch_upstream.py` |
 | `~/hdd/git/xiao-stm32c5/firmware` | **USB 컴포짓 CDC × 2** (22 · 61), 장치 패킷 `02 FD` (61), 부트로더 · 업데이트 · 확인/되돌리기 (40~47), 버튼 드라이버 (23), **문서 방식** (번호 대역 · README 의 다음 작업) |
 | `~/hdd/git/rp2350-pico2/firmware` | 원래의 RP2350 구조 (studio 04 문서가 가리킨 것). qmk-link 가 이것을 다듬은 판이라 qmk-link 를 따른다 |
-| `~/hdd/git/mono42-studio` | `docs/04-device.md` (기기 쪽 구조 안), `docs/00-handoff.md`, `docs/12-device-speed.md` (Pico 2 실측), `runtime/` (Lua 런타임), `tools/pico-bench/` (런타임을 pico-sdk 로 빌드하는 예), `crates/proto` |
+| `~/hdd/git/mono42-studio` | **50 부터 `firm-sdk/upstream.json` 으로 리비전 고정 참조**. `docs/04-device.md` (기기 쪽 구조 안), `docs/00-handoff.md`, `docs/12-device-speed.md` (Pico 2 실측), `runtime/` (Lua 런타임), `tools/pico-bench/` (런타임을 pico-sdk 로 빌드하는 예), `crates/proto` |
 | `~/hdd/git/nu40dk-kit/firmware/11_game` | **이전 게임기** (nRF52840 · Zephyr, 400×300 1비트 e-paper, MAX98357). 계층 · 이름 규칙이 같다. 런처 + `app_api.h` (52), GB 에뮬레이터 Walnut-CGB + minigb_apu (56), I2S · 믹서 (33), 파일 · FatFs 감싸기 (32), 최적화 재는 법 (55), Xbox BLE 패드 (35, nRF 쪽), `MODULE_DEF` 자동 등록 (구조 — 들이려면 확인). 가져오지 않는 것: e-paper 구동 · 캘리브레이션, 한글 폰트 (런타임 폰트를 쓴다), Zephyr 설정 · 파티션 |
 | `~/hdd/git/esp32-s3-rlcd` | 4.2" RLCD (ST730x) DTS 설정값 — 실제로 뜬 값 |
 | `~/hdd/develop/zephyr-home/zephyr-4.4.0/zephyr/zephyr/drivers/display/display_st730x.c` | ST730x 초기화 순서 · 1비트 데이터 형식 |
@@ -65,6 +65,9 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-16 | **PC 에서 SD 로 넣는 길은 둘** — studio 전송 (61) 과 USB 드라이브 모드 (64) | 평소 게임은 61 (도는 중에도 되고 CRC 로 확인). 큰 파일을 한꺼번에 넣을 때는 64. 64 는 PC 가 카드를 통째로 쥐므로 게임 · 저장을 멈춘다 |
 | 2026-12-16 | **설정은 `nvs` + littlefs 2.11, 내장 플래시 끝 60 KB** | SD 없이도 남아야 한다. littlefs 는 끊김 · 수명을 풀어 준다. 공용 `nvs.h` 는 nu54v-dk 판 (`nvsDel` 있음), `fs.h` 는 181 개 프로젝트 판 ([36](36-settings.md)) |
 | 2026-12-16 | **소리는 스레드가 아니라 DMA 인터럽트가 섞는다** (PIO2 · `DMA_IRQ_3`, 코어 0), 기본 16 kHz. 공용 `i2s.h` · `mixer.h` 는 11_game 판 | 화면 · 게임이 길어져도 밀리지 않는다. 4 ms 마다 최대 38 us 라 인터럽트에서 해도 된다. 16 kHz 는 studio 런타임의 출력 속도. 헤더는 가장 많은 프로젝트가 쓰는 판 ([33](33-audio.md)) |
+| 2026-12-17 | **게임은 `ap/modules/game/` 아래: `m42/` (Lua, 50) · `gb/` (GB 에뮬레이터, 56) · `app_api.h` (52)**. 런처는 `ui/launcher/` | 둘 다 런처가 골라 실행하는 게임이고 같은 앱 경계를 쓴다 (사용자 확정, 원래 안의 `emul/gb/` 대신) ([50](50-runtime.md)) |
+| 2026-12-17 | **런타임 스프라이트 공간 (128 KB) 은 PSRAM, Lua 힙 SRAM 몫 160 KB 는 부팅 때 받아 둔다** | 스프라이트 그리기 시간이 SRAM 과 같았고, 그만큼 힙 SRAM 몫을 늘리니 CUBE 가 25 ~ 35 % 빨라졌다. 게임마다 받으면 SRAM 이 쪼개져 크기가 줄었다 ([50](50-runtime.md)) |
+| 2026-12-17 | **`PICO_MALLOC_PANIC=0`** — `malloc` 이 모자라면 NULL | SDK 기본은 panic 이라 Lua 힙 · 큰 버퍼를 못 받으면 리셋됐다. 부르는 곳은 모두 NULL 을 확인한다 ([50](50-runtime.md)) |
 
 ## 4. 하지 않기로 한 것
 
@@ -78,7 +81,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | USB VID:PID (앱 · 부트로더 따로) — 지금은 `CAFE:4D42` 임시 | 배포 전 |
 | CDC 1 을 연 직후의 첫 패킷을 도구가 놓치는 문제 (pyserial 은 열면서 입력을 비운다, [21](21-usb-cdc-cli.md)) — 도구에서 막을지 펌웨어가 기다릴지 | 60번대 |
 | studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) | 60번대 |
-| studio `docs/04-device.md` 의 "runtime 폴더째 넣는다" 를 참조 방식으로 고치기, pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 | 50번대 |
+| pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 (studio 04 문서는 2026-12-17 studio 가 참조 방식으로 고침) | 55 |
 | 부트로더 메모리 맵 · RP2350 파티션 테이블을 쓸지 | 40번대 |
 | 디버그 프로브를 CN3 에 물릴 수 있는지 (SWD 굽기 · UART1 콘솔) | 필요할 때 |
 | ap 모듈 이름 규칙 — 지금은 xiao 그대로 (겹치면 `_m`, `xxxModuleInit`). 검토한 안: 겹치면 `_mgr` + 모든 모듈 `xxxMgrInit` · `xxxMgrUpdate` (2026-12-15 바꿨다가 되돌림), 또는 입구 파일을 늘 `<이름>_mgr.c` | 모듈이 늘기 전 (31 ~ 50) |

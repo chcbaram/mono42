@@ -30,7 +30,7 @@ MONO42 는 흑백 화면의 작은 휴대용 게임기입니다. PC 에서 Lua �
 hardware/           회로도
 firmware/
   docs/             단계별 기록 (한국어)
-  firm-sdk/         pico-sdk 서브모듈 · flash.py
+  firm-sdk/         pico-sdk · FreeRTOS 서브모듈, flash.py, upstream.json (studio Lua 런타임 고정)
   examples/         보드 확인용 시험 펌웨어 (버튼 · LCD)
   mono42-boot/      전용 부트로더 (아직 없음, 40번대 단계에서)
   mono42-fw/        펌웨어
@@ -42,6 +42,8 @@ firmware/
 git clone https://github.com/chcbaram/mono42.git && cd mono42
 git submodule update --init
 git -C firmware/firm-sdk/pico-sdk submodule update --init lib/tinyusb
+git -C firmware/firm-sdk/FreeRTOS-Kernel submodule update --init portable/ThirdParty/Community-Supported-Ports
+python3 firmware/firm-sdk/tools/fetch_upstream.py
 ```
 
 빌드와 굽기는 [firmware/docs/10-dev-environment.md](firmware/docs/10-dev-environment.md).

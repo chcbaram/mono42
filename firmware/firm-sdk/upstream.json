@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "펌웨어가 참조하는 원본의 리비전을 고정한다. 단일 진실 원천이다.",
+    "tools/fetch_upstream.py 가 이 파일을 보고 upstream/ 에 받아온다 (.gitignore).",
+    "",
+    "mono42-studio: Lua 런타임 (runtime/) 은 시뮬레이터와 같이 쓰는 소스라 고치는 곳은 늘 studio 저장소다.",
+    "같이 개발할 때는 cmake -DM42_RUNTIME_DIR=<studio>/runtime 로 로컬 작업 트리를 쓴다 (docs/50-runtime.md)."
+  ],
+  "mono42-studio": {
+    "url": "https://github.com/chcbaram/mono42-studio.git",
+    "rev": "e4893839d15ed52f98ed4620bdb1bcb5ce434b78",
+    "sparse": [
+      "runtime",
+      "games",
+      "tools/pico-bench"
+    ]
+  }
+}

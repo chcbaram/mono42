@@ -82,6 +82,7 @@ target_compile_definitions(${PRJ_NAME} PRIVATE
   LFS_THREADSAFE                # fs.c 의 잠금을 쓴다 (36)
   LFS_DEFINES=lfs_defines.h     # hw/driver/fs/lfs_defines.h
   TLSF_USED_SIZE_SUPPORT=1      # tlsf_used_size() — mem · mpool 의 쓴 양 · 최고치
+  PICO_MALLOC_PANIC=0           # malloc 이 모자라면 멈추지 말고 NULL (50). Lua 힙 SRAM 몫 · 런타임이 NULL 을 처리한다
 )
 
 # stdio 는 쓰지 않는다. CLI · 로그는 우리 USB CDC 두 채널로 간다.
@@ -98,5 +99,8 @@ pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/l
 
 # I2S 보내기 PIO (33) → i2s_tx.pio.h
 pico_generate_pio_header(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/hw/driver/i2s/i2s_tx.pio)
+
+# mono42-studio Lua 런타임 (50) — 런타임 소스 · 예제 게임 · 글꼴을 넣는다
+include(${CMAKE_CURRENT_LIST_DIR}/ap/modules/game/m42/m42.cmake)
 
 pico_add_extra_outputs(${PRJ_NAME})
