@@ -14,7 +14,8 @@
 #define M42_CORE          1                   // 게임은 코어 1. 화면 · SD · 소리 · USB 는 코어 0 (55)
 #define M42_LIMIT_MS      1000                // 한 프레임
 #define M42_LOAD_LIMIT_MS 10000               // 불러오기 (init 까지). CUBE 는 1 초를 넘는다
-#define M42_SRAM_KB_MAX   160                 // 부팅 때 이만큼 (안 되면 16 KB 씩 줄여) 받아 계속 쓴다
+#define M42_SRAM_KB_MAX   320                 // 부팅 때 malloc 여유에서 M42_SRAM_MARGIN_KB 를 남기고 이만큼까지 받아 계속 쓴다 (55)
+#define M42_SRAM_MARGIN_KB 8                  // 나중의 malloc (newlib · 드라이버) 몫. 계산보다 약 16 KB 더 남는다 (55 실측)
 #define M42_PSRAM_KB_DEF  2048                // 런타임 힙 한도 1 MB + TLSF 머리 · 여유 (CUBE 최대 약 608 KB)
 
 typedef struct
@@ -45,6 +46,12 @@ bool    m42PoolOpen(uint32_t sram_kb, uint32_t psram_kb);
 void    m42PoolClose(void);
 int     m42Load(const char *src, size_t len, const char *name);   // 알람 걸고 m42_vm_load
 int     m42Frame(uint32_t *p_us);                                 // 알람 걸고 m42_vm_frame
+
+// m42_prof.c (55)
+extern volatile bool m42_prof_in_frame;
+void    m42ProfPoll(void);                    // 게임 스레드가 프레임마다
+bool    m42ProfCli(cli_args_t *args);
+void    m42ProfHelp(void);
 
 // m42_bench.c
 void    m42BenchRun(void);                    // 게임 스레드가 부른다 (m42 bench 요청)

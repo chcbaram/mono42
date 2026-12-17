@@ -49,6 +49,8 @@ void m42_poly_fx(const int32_t *xy, int n, int c);   // 런타임 안쪽 (m42_in
 
 static uint8_t btnFake(int f, int stage);
 static uint8_t btnCube(int f, int stage);
+static uint8_t btnScroll(int f, int stage);
+static int     scrollFrom(int stage);
 
 
 static const work_t works[] = {
@@ -68,6 +70,9 @@ static const work_t works[] = {
   {"cube4",    a_cube,     a_cube_end,     440, btnCube, 4},
   {"cube5",    a_cube,     a_cube_end,     440, btnCube, 5},
   {"cube7",    a_cube,     a_cube_end,     440, btnCube, 7},
+  {"scroll5",  a_cube,     a_cube_end,     316, btnScroll, 5},     // 55: 배경이 스크롤되는 스테이지 (studio 입력)
+  {"scroll6",  a_cube,     a_cube_end,     318, btnScroll, 6},
+  {"scroll7",  a_cube,     a_cube_end,     320, btnScroll, 7},
 };
 #define WORK_CNT  (int)(sizeof(works) / sizeof(works[0]))
 
@@ -76,12 +81,13 @@ static uint32_t         req_sram_kb  = 0;
 static uint32_t         req_psram_kb = M42_PSRAM_KB_DEF;
 static char             gc_prefix[160] = "";      // 시험용: 소스 앞에 붙이는 한 줄 (m42 gc)
 
-static res_t            res[WORK_CNT];
-static uint32_t         trace_us[3][M42_TRACE_MAX];   // cube4 · cube5 · cube7 프레임마다
+// 측정 결과는 PSRAM (PSRAM_BSS) — SRAM 을 Lua 힙에 (55)
+static res_t            res[WORK_CNT] PSRAM_BSS;
+static uint32_t         trace_us[3][M42_TRACE_MAX] PSRAM_BSS;   // cube4 · cube5 · cube7 프레임마다
 static uint32_t         mix_us_idle, mix_us_8, c_us;
 static uint32_t         d_cls, d_clsg, d_rect, d_rectg, d_hl, d_dl, d_txt, d_txt11, d_spr;
 static uint32_t         d_pq36, d_pq150, d_po150, d_pw150, d_fx1, d_fx36, d_ln24;
-static int16_t          snd_buf[600];
+static int16_t          snd_buf[600] PSRAM_BSS;
 
 
 
@@ -116,12 +122,32 @@ uint8_t btnCube(int f, int stage)
   return (1 << M42_BTN_A) | (((f - play_f) % 30 == 29) ? (1 << M42_BTN_RIGHT) : 0);
 }
 
+// 배경이 스크롤되는 구간 (studio 2026-12-18): 고르기 입력은 btnCube 와 같고, A 뒤 80 프레임부터 UP 120 프레임 → RIGHT 100 프레임.
+// 시간은 스크롤 구간만 센다 (scrollFrom)
+static int scrollFrom(int stage)
+{
+  return (3 + (stage - 1)) * 2 + 80;
+}
+
+uint8_t btnScroll(int f, int stage)
+{
+  int key_cnt = 3 + (stage - 1) + 1;
+  int from    = scrollFrom(stage);
+
+  if (f < key_cnt * 2)
+    return btnCube(f, stage);
+  if (f < from)        return 0;
+  if (f < from + 120)  return 1 << M42_BTN_UP;
+  return 1 << M42_BTN_RIGHT;
+}
+
 static void runOne(int i)
 {
   const work_t *w     = &works[i];
   res_t        *r     = &res[i];
   uint32_t     *trace = w->stage == 4 ? trace_us[0] : w->stage == 5 ? trace_us[1] : w->stage == 7 ? trace_us[2] : NULL;
   uint64_t      sum_us = 0;
+  uint32_t      n_sum  = 0;
   uint32_t      t0;
   int           e;
 
@@ -180,12 +206,15 @@ static void runOne(int i)
       break;
     }
     r->done = f + 1;
+    if (w->btn == btnScroll && f < scrollFrom(w->stage))
+      continue;                                  // 스크롤 구간만 센다
     sum_us += us;
+    n_sum++;
     if (us > r->max_us) { r->max_us = us; r->max_frame = f; }
   }
-  if (r->done > 0)
+  if (n_sum > 0)
   {
-    r->avg_us  = (uint32_t)(sum_us / r->done);
+    r->avg_us  = (uint32_t)(sum_us / n_sum);
     r->peak_kb = (uint32_t)(m42_vm_heap_peak() / 1024);
     r->ok      = 1;
   }

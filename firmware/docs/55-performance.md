@@ -1,0 +1,89 @@
+# 55 — 성능 (진행 중)
+
+> 2026-12-18, V261218R31. 첫 보드 (SER 4FA650B94175F3E0). 런타임 mono42-studio `3cc37c8`. studio 와 같이 한다 (studio 는 게임 · 런타임 쪽).
+
+## 1. 무엇을 왜
+
+CUBE 의 배경이 스크롤되는 스테이지 (3 ~ 7) 가 느리고 (사용자), 방 돌리기 프레임이 37 ms (27 fps 한 프레임) 를 넘는다.
+먼저 시간이 어디에 쓰이는지 재고, 펌웨어 쪽에서 할 수 있는 것부터 한다.
+
+## 2. 재는 도구
+
+| | |
+|---|---|
+| `m42 bench <sram_kb> <psram_kb> scroll5 \| scroll6 \| scroll7` | studio 가 준 스크롤 입력 (스테이지 고르기 → A 뒤 80 프레임부터 UP 120 → RIGHT 100). **스크롤 구간만** 센다 |
+| `m42 prof start [hz] / stop / dump` | 코어 1 PC 표본 프로파일러 (타이머 1 알람, 기본 10 kHz, PSRAM 에 20 만 개). PC 비트 0 에 "m42_vm_frame 안" 을 적는다 |
+| `tools/prof.py dump.txt` | 기기가 내보낸 PC 에 elf 의 함수 이름을 붙여 묶음 · 함수별로 더한다 |
+| `m42 pin on\|off` | 다른 스레드를 코어 0 에 묶을지 (비교용, 기본 on) |
+| `m42 info` | SRAM 몫 · malloc 여유 · FreeRTOS 힙 |
+
+받는 법 (baram-ctl):
+
+```
+m42 prof start → m42 bench 200 2048 scroll6 → m42 prof stop
+baram-ctl send "m42 prof dump" --until 'prof end' ; baram-ctl read --since <mark> > dump.txt
+python3 tools/prof.py dump.txt
+```
+
+## 3. 찾은 것 · 한 것
+
+### 프로파일 (scroll6, 스크롤 구간)
+
+| 묶음 | 몫 |
+|---|---|
+| Lua VM (`luaV_execute` 30 %, `l_draw` 7.3 %, call · return 5 %, 표 5 %) | 66 % |
+| m42 그리기 (`m42_poly_fx` 3.8, `fb_bits` 1.6, fog 1.4, line 1.3, spr 1.2) | 12 % |
+| GC (`propagatemark` 3.3) | 6 % |
+| 메모리 풀 (TLSF · `l_alloc`) | 4 % |
+
+`l_draw` 는 iso 그리기 (`m42_iso.c`) — studio 가 칸 훑기 캐시를 만들었다 (본체 `draw_cell` 이 큰 몫).
+
+### 다른 스레드가 코어 1 을 먹고 있었다
+
+처음 프로파일에 게임 프레임 안인데 `i2c_read_blocking` · `_vsnprintf` · 인터럽트 마스크가 약 9 % 있었다. 메인 스레드 (런처 상단 바의 배터리 · RTC 읽기) · usb · vibrator · cli 가 어느 코어에서나 돌 수 있어 코어 1 로 와서 게임을 밀어냈다.
+→ 게임 · 측정을 시작할 때 게임 스레드 말고는 모두 코어 0 에 묶는다 (`pinOthers`, IDLE 은 그대로).
+
+### Lua 힙 SRAM 몫 160 → 200 KB
+
+게임의 살아 있는 힙은 약 280 KB (studio) 라 SRAM 몫을 넘은 것이 PSRAM 에 놓여 느리다 (50 에서 몫에 따라 25 ~ 35 %).
+- 측정 버퍼 (`res` · `trace_us` · `snd_buf`, 약 10 KB) 를 PSRAM 으로
+- FreeRTOS 힙 64 → 44 KB (64 KB 일 때 26 KB 남았다. 지금 남는 것 6 KB)
+- 부팅 때 malloc 여유에서 8 KB 를 남기고 Lua 몫으로 (`M42_SRAM_MARGIN_KB`, 8 KB 단위). 남는 malloc 은 28 KB
+
+### 결과 (평균 / 최대 ms)
+
+| | 처음 | 코어 묶기 | + SRAM 200 KB |
+|---|---|---|---|
+| scroll6 | 32.3 / 47.7 | 28.1 / 43.5 | **25.2 / 37.7** |
+| scroll5 | | | 26.9 / 40.4 |
+| scroll7 | | | 24.6 / 39.5 |
+| cube5 (방 돌리기) | 28.6 / 56.1 (50) | | 25.8 / 49.1 |
+
+측정마다 ±1 ms 쯤 흔들린다 (같은 펌웨어로 4 번: 28.7 ~ 30.5).
+
+## 4. studio 쪽 (같이 하는 것)
+
+- 떨림: 원인은 카메라가 한 프레임에 1 · 2 · 3 px 로 고르지 않게 움직여 2 px 주기 디더가 홀수 px 마다 뒤집히는 것. `11cec2f` 에서 카메라를 2 px 단위로 (아직 펌웨어에 안 넣음)
+- CUBE 힙 300 → 240 KB (가림 표본표), 목표 "플레이 중 살아 있는 힙 200 KB 안" (펌웨어 SRAM 몫에 맞춤, 사용자 결정 대기)
+- 런타임 버퍼 속성 훅 (`M42_LOG_ATTR` · `M42_SCREEN_SAVE_ATTR` · `M42_SPR_TABLE_ATTR` · `M42_FOG_ATTR`), `raw` 16 KB 없앰 — 들어오면 차가운 것을 PSRAM 으로 옮겨 SRAM 몫을 더 늘린다
+- `l_draw` 칸 훑기 캐시. 디버그 정보 빼기 옵션 · `LUA_32BITS` 는 사용자 결정 대기
+
+## 5. 부팅음 (같이 함)
+
+로고가 BARAM 을 한 글자씩 찍을 때마다 한 음 (C6 D6 E6 G6 A6), 끝에 G6 → C7 — 4 + 2 (MONO42). 멜로디는 사용자 확인.
+런타임 신디사이저로 연주한다 (멜로디 epiano + bell, 밑에 strings, 끝 piano 화음 + bell). 런타임은 게임 스레드에서만 부를 수 있어
+`gameSynthRequest()` (`game.h`) 로 부팅 직후 만들고 (163 ms, 첫 음이 1.26 초라 넉넉), 로고가 좌우 시차 메아리 (170 · 230 ms) 를 더해
+시각에 맞춰 넣는다. CLI `logo sound [on|off]`, `logo play` 로 다시 듣는다.
+
+## 6. 다음
+
+- [ ] studio `11cec2f` (2 px 카메라) 와 훅 · 캐시가 든 판을 넣고 다시 재기, 떨림 확인 (사용자 눈으로)
+- [ ] 훅으로 log lines · sprs · (재 보고) saved 를 PSRAM 에 → SRAM 몫 더
+- [ ] 뜨거운 코드 SRAM 실행 (lvm · ldo · ltable · lgc · m42 그리기). SRAM 몫과 맞바뀌므로 둘 다 재서 정한다
+- [ ] 목표: 스크롤 · 방 돌리기 최대 37 ms 안
+
+## 7. 확인 필요
+
+- [ ] 부팅음 신디 판을 귀로 (사용자)
+- [ ] FreeRTOS 힙 6 KB 남음 — 스레드가 더 생기면 모자랄 수 있다 (`m42 info` 의 rtos heap)
+- [ ] malloc 여유 28 KB 로 다른 기능 (SD · USB) 이 오래 돌아도 괜찮은지

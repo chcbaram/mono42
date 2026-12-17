@@ -39,6 +39,29 @@ void               gameStop(void);                           // 끝날 때까지
 const uint8_t     *gameGetCover(int i);                      // NULL = 아직 · 실패
 void               gameCoverRequest(int i);                  // -1 = 모두
 
+// 런타임 신디사이저로 음을 미리 만든다 (55, 부팅음 등). 런타임은 게임 스레드에서만 부를 수 있어 요청하고 기다린다.
+// 게임 · 측정 중이면 false. 다 되면 p->is_done = true (out 은 모노, n 표본, 런타임 표본율)
+typedef struct
+{
+  uint16_t at_ms;
+  uint16_t len_ms;
+  uint8_t  part;                                             // 0 ~ 7
+  uint8_t  key;                                              // MIDI 음 번호
+  uint8_t  vel;                                              // 1 ~ 127
+} game_note_t;
+
+typedef struct
+{
+  const char        *inst[8];                                // 파트마다 악기 이름 (m42_snd_inst_find), NULL = 그대로
+  const game_note_t *notes;                                  // at_ms 순
+  int                note_cnt;
+  int16_t           *out;
+  uint32_t           n;
+  volatile bool      is_done;
+} game_synth_t;
+
+bool               gameSynthRequest(game_synth_t *p);
+
 
 #ifdef __cplusplus
 }

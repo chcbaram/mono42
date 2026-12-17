@@ -215,9 +215,13 @@ int m42Load(const char *src, size_t len, const char *name)
 
 int m42Frame(uint32_t *p_us)
 {
+  m42ProfPoll();
+
   uint32_t   t0 = micros();
   alarm_id_t al = alarm_pool_add_alarm_in_ms(m42_alarm, M42_LIMIT_MS, onLimit, NULL, true);
+  m42_prof_in_frame = true;
   int        e  = m42_vm_frame();
+  m42_prof_in_frame = false;
 
   if (p_us != NULL)
     *p_us = micros() - t0;
@@ -264,6 +268,55 @@ const game_info_t *gameGetInfo(int i)
 int gameFind(const char *id)
 {
   return m42CartFind(id);
+}
+
+static game_synth_t *volatile synth_req = NULL;
+
+bool gameSynthRequest(game_synth_t *p)
+{
+  if (is_busy || synth_req != NULL)
+    return false;
+  p->is_done = false;
+  synth_req  = p;
+  osSemaphoreRelease(h_req);
+  return true;
+}
+
+// 게임 스레드에서. 64 표본마다 그 사이에 시작 · 끝나는 음을 넣고 섞는다
+static void synthRender(game_synth_t *p)
+{
+  uint32_t rate = M42_SND_RATE;
+  int      on_i = 0;
+  bool     off_done[64] = {false};
+
+  m42_snd_reset();
+  for (int k = 0; k < 8; k++)
+  {
+    int inst = p->inst[k] ? m42_snd_inst_find(p->inst[k]) : -1;
+    if (inst >= 0)
+      m42_snd_program(k, inst);
+  }
+  for (uint32_t pos = 0; pos < p->n; pos += 64)
+  {
+    uint32_t ms = (uint32_t)((uint64_t)pos * 1000 / rate);
+
+    while (on_i < p->note_cnt && p->notes[on_i].at_ms <= ms)
+    {
+      m42_snd_note_on(p->notes[on_i].part, p->notes[on_i].key, p->notes[on_i].vel);
+      on_i++;
+    }
+    for (int k = 0; k < on_i && k < 64; k++)
+    {
+      const game_note_t *nt = &p->notes[k];
+      if (!off_done[k] && nt->at_ms + nt->len_ms <= ms)
+      {
+        m42_snd_note_off(nt->part, nt->key);
+        off_done[k] = true;
+      }
+    }
+    m42_snd_mix(&p->out[pos], (int)(p->n - pos < 64 ? p->n - pos : 64));
+  }
+  m42_snd_reset();
 }
 
 bool gameRun(int i)
@@ -776,6 +829,26 @@ static void coverMakeOne(void)
     logPrintf("[E_] m42 cover %s\n", c->id);
 }
 
+// 게임 스레드 말고는 모두 코어 0 에 묶는다 (55). 묶지 않으면 메인 스레드 (런처 상단 바의 배터리 · RTC I2C 읽기) ·
+// usb · vibrator · cli 가 코어 1 로 와서 게임을 밀어낸다 — 스크롤 스테이지 프레임 시간의 약 9 % (m42 prof).
+// 요청마다 다시 한다 (나중에 생긴 스레드도). 쉼 (IDLE) 태스크는 건드리지 않는다
+static bool pin_others = true;
+
+static void pinOthers(void)
+{
+  TaskStatus_t st[24];
+  UBaseType_t  n    = uxTaskGetSystemState(st, 24, NULL);
+  TaskHandle_t self = xTaskGetCurrentTaskHandle();
+
+  for (UBaseType_t k = 0; k < n; k++)
+  {
+    TaskHandle_t h = st[k].xHandle;
+    if (h == self || h == xTaskGetIdleTaskHandleForCore(0) || h == xTaskGetIdleTaskHandleForCore(1))
+      continue;
+    vTaskCoreAffinitySet(h, pin_others ? (1 << 0) : tskNO_AFFINITY);
+  }
+}
+
 void m42Thread(void const *arg)
 {
   (void)arg;
@@ -789,7 +862,12 @@ void m42Thread(void const *arg)
     logPrintf("[E_] m42 alarm pool\n");
 
   // SRAM 이 쪼개지기 전에 Lua 힙 SRAM 몫을 받아 둔다
-  for (m42_sram_kb = M42_SRAM_KB_MAX; m42_sram_kb > 0; m42_sram_kb -= 16)
+  extern char     __HeapLimit;
+  struct mallinfo mi      = mallinfo();
+  int32_t         free_kb = (int32_t)(((uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks) / 1024);
+
+  m42_sram_kb = (uint32_t)constrain(free_kb - M42_SRAM_MARGIN_KB, 0, M42_SRAM_KB_MAX) & ~7u;
+  for (; m42_sram_kb > 0; m42_sram_kb -= 8)
   {
     if ((p_sram_buf = malloc(mpoolSramBufSize(m42_sram_kb * 1024))) != NULL)
       break;
@@ -807,6 +885,18 @@ void m42Thread(void const *arg)
     // 표지를 만들 것이 있으면 기다리지 않고 들여다본다
     osSemaphoreAcquire(h_req, coverWanted() ? 0 : osWaitForever);
 
+    if (synth_req != NULL && req == REQ_NONE)
+    {
+      uint32_t t0 = millis();
+      synthRender(synth_req);
+      logPrintf("[OK] m42 synth %d ms (%d samples)\n", (int)(millis() - t0), (int)synth_req->n);
+      synth_req->is_done = true;
+      synth_req          = NULL;
+      continue;
+    }
+
+    if (req != REQ_NONE)
+      pinOthers();
     if (req == REQ_PLAY)
     {
       runPlay(req_cart);
@@ -832,6 +922,8 @@ void m42Thread(void const *arg)
 #if CLI_USE(HW_MPOOL)
 void cliCmd(cli_args_t *args)
 {
+  if (m42ProfCli(args))
+    return;
   if (m42BenchCli(args))
     return;
 
@@ -888,6 +980,15 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  // 55 시험: 다른 스레드를 코어 0 에 묶을지 (다음 실행부터)
+  if (args->argc >= 1 && args->isStr(0, "pin"))
+  {
+    if (args->argc == 2)
+      pin_others = args->isStr(1, "on");
+    cliPrintf("pin others to core 0: %s\n", pin_others ? "on" : "off");
+    return;
+  }
+
   // 게임 소리를 얼마나 쌓아 둘지 (ms). 적으면 반응이 빠르고 늦은 프레임에 끊긴다
   if (args->argc >= 1 && args->isStr(0, "snd"))
   {
@@ -941,6 +1042,8 @@ void cliCmd(cli_args_t *args)
     struct mallinfo mi = mallinfo();
     cliPrintf("sram heap : %d KB (Lua heap SRAM part, kept from boot)\n", (int)m42_sram_kb);
     cliPrintf("sram free : %d KB (malloc)\n", (int)(((uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks) / 1024));
+    cliPrintf("rtos heap : %d KB free, min %d KB (of %d KB)\n", (int)(xPortGetFreeHeapSize() / 1024),
+              (int)(xPortGetMinimumEverFreeHeapSize() / 1024), (int)(configTOTAL_HEAP_SIZE / 1024));
     cliPrintf("fonts     : galmuri9 galmuri11 galmuri11b neodgm\n");
     return;
   }
@@ -948,8 +1051,10 @@ void cliCmd(cli_args_t *args)
   cliPrintf("m42 info | list\n");
   cliPrintf("m42 run id | stop | stat\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
+  cliPrintf("m42 pin [on|off]         : other threads on core 0 (default on)\n");
   cliPrintf("m42 snd [target_ms]      : game sound buffered (20~120, default %d)\n", SND_TARGET_MS_DEF);
   m42BenchHelp();
+  m42ProfHelp();
   cliPrintf("(buttons: key a+right [ms] | hold left|none)\n");
 }
 #endif

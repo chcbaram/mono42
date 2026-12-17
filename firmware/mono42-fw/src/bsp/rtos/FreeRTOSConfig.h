@@ -62,7 +62,7 @@
 //
 #define configSUPPORT_STATIC_ALLOCATION         0
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
-#define configTOTAL_HEAP_SIZE                   (64*1024)          // heap_4. Lua 힙은 따로 (PSRAM, 30 · 50)
+#define configTOTAL_HEAP_SIZE                   (44*1024)          // heap_4. 스레드 스택 · 큐. 64 KB 일 때 26 KB 남아 줄였다 — 남은 SRAM 은 Lua 힙 몫으로 (55)
 #define configAPPLICATION_ALLOCATED_HEAP        0
 
 //-- 훅 · 검사 (xiao 와 같다)
