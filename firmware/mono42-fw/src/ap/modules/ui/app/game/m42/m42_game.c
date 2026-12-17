@@ -33,7 +33,7 @@
 #define COVER_FRAMES      30                  // 표지를 찍는 프레임 (약 1.1 초 — 제목 화면이 자리 잡는다)
 
 #define A(n) extern const char a_##n[], a_##n##_end[];
-A(cube) A(cube_st) A(cube_art) A(cube_bat) A(blocks) A(bricks) A(bugtap) A(tiltball) A(timer) A(piano)
+A(cube) A(cube_st) A(cube_art) A(cube_bat) A(cube_cov) A(blocks) A(bricks) A(bugtap) A(tiltball) A(timer) A(piano)
 A(galmuri11) A(galmuri9) A(galmuri11b) A(neodgm)
 #define F(name, sym) {name, a_##sym, a_##sym##_end}
 
@@ -43,7 +43,7 @@ static const m42_file_t f_bricks[]   = {F("main.lua", bricks), {NULL}};
 static const m42_file_t f_bugtap[]   = {F("main.lua", bugtap), {NULL}};
 static const m42_file_t f_tiltball[] = {F("main.lua", tiltball), {NULL}};
 static const m42_file_t f_cube[]     = {F("main.lua", cube), F("stages.lua", cube_st), F("art.lua", cube_art),
-                                        F("art_battery.lua", cube_bat), {NULL}};
+                                        F("art_battery.lua", cube_bat), F("cover.pbm", cube_cov), {NULL}};
 static const m42_file_t f_timer[]    = {F("main.lua", timer), {NULL}};
 static const m42_file_t f_piano[]    = {F("main.lua", piano), {NULL}};
 
@@ -119,6 +119,7 @@ static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
 static volatile uint8_t cover_state[CART_CNT];
 static uint8_t         *p_cover[CART_CNT];      // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H
 static uint32_t         cover_ms[CART_CNT];     // 만드는 데 걸린 시간
+static bool             cover_pbm[CART_CNT];    // 카트의 cover.pbm 을 썼다 (아니면 찍은 것)
 
 
 
@@ -661,6 +662,56 @@ static bool coverWanted(void)
   return false;
 }
 
+// PBM 머리의 숫자 하나. 빈칸 · 줄바꿈 · '#' 주석은 건너뛴다 (PBM 규칙)
+static int pbmNumber(const char **pp, const char *end)
+{
+  const char *p = *pp;
+  int         v = -1;
+
+  while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '#'))
+  {
+    if (*p == '#')
+      while (p < end && *p != '\n') p++;
+    else
+      p++;
+  }
+  while (p < end && *p >= '0' && *p <= '9' && v < 100000)
+    v = (v < 0 ? 0 : v * 10) + (*p++ - '0');
+  *pp = p;
+  return v;
+}
+
+// 카트 표지 cover.pbm (PBM P4, 200 × 150, 1 = 검정, MSB 왼쪽 — 기기 형식 그대로) 를 dst 에.
+// 크기가 다르거나 모자라면 false — 찍어서 만든다 (00-context 2026-12-18). 53 에서 SD 카트도 이것을 쓴다
+static bool coverFromPbm(uint8_t *dst, const char *src, const char *end)
+{
+  const char *p = src;
+  size_t      size = GAME_COVER_STRIDE * GAME_COVER_H;
+
+  if (end - p < 2 || p[0] != 'P' || p[1] != '4')
+    return false;
+  p += 2;
+  if (pbmNumber(&p, end) != GAME_COVER_W || pbmNumber(&p, end) != GAME_COVER_H)
+    return false;
+  if (p >= end)
+    return false;
+  p++;                                               // 머리 끝의 빈칸 하나
+  if ((size_t)(end - p) < size)
+    return false;
+  memcpy(dst, p, size);                              // 200 / 8 = 25 B 라 줄 끝 채움이 없다
+  return true;
+}
+
+static const m42_file_t *cartFile(const m42_cart_t *c, const char *name)
+{
+  for (const m42_file_t *f = c->files; f->name != NULL; f++)
+  {
+    if (strcmp(f->name, name) == 0)
+      return f;
+  }
+  return NULL;
+}
+
 // 하나 만든다. 요청 (게임 실행 · 측정) 이 오면 그만두고 WANT 로 남긴다
 static void coverMakeOne(void)
 {
@@ -679,6 +730,19 @@ static void coverMakeOne(void)
     cover_state[i] = COVER_FAIL;
     return;
   }
+
+  const m42_file_t *pbm = cartFile(c, "cover.pbm");
+  cover_pbm[i] = pbm != NULL && coverFromPbm(p_cover[i], pbm->src, pbm->end);
+  if (cover_pbm[i])
+  {
+    cover_ms[i] = millis() - t0;
+    __dmb();
+    cover_state[i] = COVER_OK;
+    return;
+  }
+  if (pbm != NULL)
+    logPrintf("[W_] m42 cover %s: cover.pbm is not P4 %dx%d, taking one\n", c->id, GAME_COVER_W, GAME_COVER_H);
+
   if (!m42PoolOpen(m42_sram_kb, M42_PSRAM_KB_DEF))
   {
     cover_state[i] = COVER_FAIL;
@@ -804,7 +868,7 @@ void cliCmd(cli_args_t *args)
     for (int i = 0; i < CART_CNT; i++)
     {
       static const char *const st[] = {"-", "wait", "OK", "FAIL"};
-      cliPrintf("%-9s %-8s %-4s %4d ms  %s\n", carts[i].id, carts[i].version, st[cover_state[i]],
+      cliPrintf("%-9s %-8s %-4s %4d ms  %s\n", carts[i].id, carts[i].version, (cover_state[i] == COVER_OK && cover_pbm[i]) ? "pbm" : st[cover_state[i]],
                 (int)cover_ms[i], carts[i].title);
     }
     return;
