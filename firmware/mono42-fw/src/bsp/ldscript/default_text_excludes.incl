@@ -1,1 +1,10 @@
-*(EXCLUDE_FILE(*libgcc.a: *libc.a: *lib*_a-mem*.o *libm.a: *tlsf.c.o) .text*)
+/*
+ * 플래시가 아니라 SRAM 에서 실행할 코드 (.data 로 복사된다) — mono42 55
+ *
+ * SDK 원본 (libgcc · libc · libm · mem*) 에 더해: TLSF (30), 그리고 Lua 게임에서 뜨거운 코드 약 80 KB.
+ * XIP 캐시 (16 KB) 를 플래시 코드와 PSRAM 힙이 같이 써서, 코드를 SRAM 으로 옮기면 Lua 힙 SRAM 몫이 그만큼
+ * 줄어도 훨씬 빠르다 (CUBE 스크롤 20.6 → 12.5 ms). 더 넣으면 (그리기 · 표준 라이브러리 +24 KB) 0.5 ms 뿐이라 여기까지.
+ */
+*(EXCLUDE_FILE(*libgcc.a: *libc.a: *lib*_a-mem*.o *libm.a: *tlsf.c.o
+               *lvm.c.o *ldo.c.o *ltable.c.o *lgc.c.o *ltm.c.o *lobject.c.o *lstring.c.o *lfunc.c.o *lstate.c.o
+               *lapi.c.o *m42_lua.c.o *m42_iso.c.o) .text*)
