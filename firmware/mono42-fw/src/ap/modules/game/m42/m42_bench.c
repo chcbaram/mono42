@@ -2,6 +2,7 @@
 #include "m42.h"
 #include "mpool.h"
 #include "mem.h"
+#include "ui/app/info/info.h"
 #include "pico/time.h"
 #include "hardware/clocks.h"
 #include <malloc.h>
@@ -18,6 +19,10 @@
  * (studio 가 준 입력 — 시뮬레이터에서 같은 입력으로 프레임마다 맞춰 본다).
  *
  *   CLI `m42 bench` → 게임 스레드 (코어 1) 가 측정 → CLI 가 결과를 찍는다
+ *   CLI `m42 run 게임` → 게임 스레드가 실제 버튼으로 돌리고 LCD 에 낸다 (51). 바로 돌아온다
+ *       버튼 = 실제 버튼 | CLI `m42 key` · `m42 hold` 로 넣은 것 — PC 에서 (Claude 도) 직접 플레이한다.
+ *       화면은 tools/lcd_shot.py 로 본다. 끝: SELECT+START 1 초, 또는 `m42 stop`
+ *       LCD TE (26.7 Hz) 에 맞춰 한 프레임씩. 정보 화면은 그동안 끈다 (화면은 한 곳만 그린다)
  *
  * 런타임은 전역 상태 하나라 m42_* 는 모두 이 스레드에서만 부른다. 예외는 m42_vm_interrupt 하나:
  * 한 프레임이 M42_LIMIT_MS 를 넘으면 코어 1 의 알람이 부른다 (알람은 프레임 직전에 켜고 직후에 끈다).
@@ -96,7 +101,26 @@ static const work_t works[] = {
 };
 #define WORK_CNT  (int)(sizeof(works) / sizeof(works[0]))
 
+typedef struct
+{
+  int      work;
+  bool     is_error;
+  uint32_t start_ms;
+  uint32_t frames;
+  uint64_t sum_us;
+  uint32_t max_us;
+  uint32_t late;                              // 앞 화면에서 40 ms 넘게 걸린 프레임 (TE 하나를 놓쳤다)
+  char     err[160];
+} play_t;
+
+#define PLAY_QUIT_MS      1000                // SELECT+START 를 이만큼 누르면 끝
+
 static osSemaphoreId_t  h_req      = NULL;
+static volatile bool    is_play_req = false;
+static play_t           play       = {.work = -1};
+static volatile uint32_t inj_hold  = 0;             // m42 hold — 풀 때까지
+static volatile uint32_t inj_key   = 0;             // m42 key — inj_until 까지
+static volatile uint32_t inj_until = 0;
 static volatile bool    is_busy    = false;
 static volatile bool    is_abort   = false;
 static int              req_work   = -1;           // -1 = 모두
@@ -282,6 +306,107 @@ out:
   mpoolDestroy(&pool);
 }
 
+static void playShowError(void)
+{
+  m42_text_opt_t opt = {.c = 1, .scale = 1, .outline = -1, .wrap = 384};
+
+  m42_clip(0, 0, M42_SCREEN_W, M42_SCREEN_H);
+  m42_cls(0);
+  m42_text_ex(8, 8, "Lua error", &opt);
+  m42_text_ex(8, 32, play.err, &opt);
+  m42_text_ex(8, 276, "SELECT+START: quit", &opt);
+}
+
+static void runPlay(int i)
+{
+  const work_t *w = &works[i];
+  uint32_t      quit_ms = 0;
+  uint32_t      pre_us;
+  alarm_id_t    al;
+  int           e;
+
+  memset(&play, 0, sizeof(play));
+  play.work = i;
+  if (!mpoolCreateWith(&pool, p_sram_buf, req_sram_kb * 1024, req_psram_kb * 1024))
+  {
+    snprintf(play.err, sizeof(play.err), "pool %d KB + %d KB", (int)req_sram_kb, (int)req_psram_kb);
+    play.is_error = true;
+    return;
+  }
+  infoSetEnable(false);
+
+  al = alarm_pool_add_alarm_in_ms(p_alarm, M42_LOAD_LIMIT_MS, onLimit, NULL, true);
+  e  = m42_vm_load(w->src, (size_t)(w->end - w->src), w->name);
+  alarm_pool_cancel_alarm(p_alarm, al);
+  if (e)
+  {
+    snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
+    play.is_error = true;
+    playShowError();
+  }
+
+  play.start_ms = millis();
+  pre_us        = micros();
+  while (!is_abort)
+  {
+    uint32_t real = buttonGetData();
+    uint32_t quit = (1 << BTN_SELECT) | (1 << BTN_START);
+
+    if ((real & quit) == quit)
+    {
+      if (quit_ms == 0)
+        quit_ms = millis();
+      else if (millis() - quit_ms >= PLAY_QUIT_MS)
+        break;
+    }
+    else
+    {
+      quit_ms = 0;
+    }
+
+    if (!play.is_error)
+    {
+      uint32_t mask = real | inj_hold | ((int32_t)(inj_until - millis()) > 0 ? inj_key : 0);
+      uint32_t t0, us;
+
+      m42_btn_set((uint8_t)mask);
+      t0 = micros();
+      al = alarm_pool_add_alarm_in_ms(p_alarm, M42_LIMIT_MS, onLimit, NULL, true);
+      e  = m42_vm_frame();
+      us = micros() - t0;
+      alarm_pool_cancel_alarm(p_alarm, al);
+
+      char line[M42_LOG_LINE_MAX];
+      while (m42_log_pop(line, sizeof(line)) >= 0) {}
+
+      if (e)
+      {
+        snprintf(play.err, sizeof(play.err), "frame %d: %s", (int)play.frames, m42_vm_error());
+        play.is_error = true;
+        playShowError();
+      }
+      else
+      {
+        play.frames++;
+        play.sum_us += us;
+        if (us > play.max_us) play.max_us = us;
+      }
+    }
+
+    st7305Write(m42_fb());                            // TE 를 기다려 보낸다 — 이것이 프레임 박자
+
+    uint32_t now = micros();
+    if (!play.is_error && now - pre_us > 40000)
+      play.late++;
+    pre_us = now;
+  }
+
+  m42_vm_close();
+  mpoolDestroy(&pool);
+  st7305WaitDone(100);
+  infoSetEnable(true);
+}
+
 static void benchMix(void)
 {
   uint32_t a;
@@ -381,6 +506,14 @@ void m42Thread(void const *arg)
   {
     osSemaphoreAcquire(h_req, osWaitForever);
 
+    if (is_play_req)
+    {
+      runPlay(req_work);
+      stack_free = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+      is_busy    = false;
+      continue;
+    }
+
     for (int i = 0; i < WORK_CNT && !is_abort; i++)
     {
       if (req_work < 0 || req_work == i)
@@ -438,6 +571,11 @@ void cliCmd(cli_args_t *args)
   {
     int work = -1;
 
+    if (is_busy)
+    {
+      cliPrintf("busy (m42 stop)\n");
+      return;
+    }
     req_sram_kb  = args->argc >= 2 ? args->getData(1) : sram_kb;
     if (req_sram_kb > sram_kb)
     {
@@ -451,9 +589,10 @@ void cliCmd(cli_args_t *args)
       return;
     }
 
-    req_work = work;
-    is_abort = false;
-    is_busy  = true;
+    req_work    = work;
+    is_play_req = false;
+    is_abort    = false;
+    is_busy     = true;
     osSemaphoreRelease(h_req);
     cliPrintf("m42 bench: clk %d MHz, pool sram %d KB + psram %d KB, spr pool %s, core %d\n",
               (int)(clock_get_hz(clk_sys) / 1000000), (int)req_sram_kb, (int)req_psram_kb,
@@ -506,6 +645,103 @@ void cliCmd(cli_args_t *args)
     ret = true;
   }
 
+  // 게임을 실제 버튼 · LCD 로 (51). 바로 돌아온다
+  if (args->argc >= 2 && args->isStr(0, "run"))
+  {
+    int work = findWork(args->getStr(1));
+
+    if (work < 0)
+    {
+      cliPrintf("no work: %s\n", args->getStr(1));
+      return;
+    }
+    if (is_busy)
+    {
+      cliPrintf("busy (m42 stop)\n");
+      return;
+    }
+    req_sram_kb  = sram_kb;
+    req_psram_kb = M42_PSRAM_KB_DEF;
+    req_work     = work;
+    is_play_req  = true;
+    is_abort     = false;
+    inj_hold     = 0;
+    inj_key      = 0;
+    is_busy      = true;
+    osSemaphoreRelease(h_req);
+    cliPrintf("run %s (quit: SELECT+START %d ms, or m42 stop)\n", works[work].name, PLAY_QUIT_MS);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "stop"))
+  {
+    uint32_t t0 = millis();
+
+    is_abort = true;
+    while (is_busy && millis() - t0 < 3000)
+      delay(10);
+    cliPrintf("stop %s\n", is_busy ? "timeout" : "OK");
+    return;
+  }
+
+  // 버튼 넣기: 이름을 + 로 잇는다 (a+right). key = ms 동안, hold = 풀 때까지 (none)
+  if (args->argc >= 2 && (args->isStr(0, "key") || args->isStr(0, "hold")))
+  {
+    uint32_t mask = 0;
+    char     buf[48];
+    char    *tok, *save;
+
+    snprintf(buf, sizeof(buf), "%s", args->getStr(1));
+    for (tok = strtok_r(buf, "+", &save); tok != NULL; tok = strtok_r(NULL, "+", &save))
+    {
+      int k;
+      for (k = 0; k < M42_BTN_COUNT; k++)
+      {
+        if (strcmp(tok, m42_btn_names[k]) == 0)
+          break;
+      }
+      if (k == M42_BTN_COUNT && strcmp(tok, "none") != 0)
+      {
+        cliPrintf("no button: %s (up down left right a b start select none)\n", tok);
+        return;
+      }
+      if (k < M42_BTN_COUNT)
+        mask |= 1 << k;
+    }
+    if (args->isStr(0, "hold"))
+    {
+      inj_hold = mask;
+    }
+    else
+    {
+      inj_key   = mask;
+      inj_until = millis() + (args->argc >= 3 ? args->getData(2) : 100);
+    }
+    cliPrintf("%s 0x%02X\n", args->getStr(0), (int)mask);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "stat"))
+  {
+    uint32_t ms = millis() - play.start_ms;
+
+    cliPrintf("state  : %s\n", is_busy ? (is_play_req ? "run" : "bench") : "idle");
+    if (play.work >= 0)
+    {
+      cliPrintf("game   : %s\n", works[play.work].name);
+      uint32_t fps10 = ms ? (uint32_t)((uint64_t)play.frames * 10000 / ms) : 0;
+      cliPrintf("frames : %d, %d.%d fps\n", (int)play.frames, (int)(fps10 / 10), (int)(fps10 % 10));
+      cliPrintf("frame  : avg %d us, max %d us, late %d\n",
+                play.frames ? (int)(play.sum_us / play.frames) : 0, (int)play.max_us, (int)play.late);
+      cliPrintf("heap   : %d KB (sram %d, psram %d)\n", (int)(m42_vm_heap_used() / 1024),
+                (int)(mpoolGetSramUsed(&pool) / 1024), (int)(mpoolGetPsramUsed(&pool) / 1024));
+      cliPrintf("input  : hold 0x%02X\n", (int)inj_hold);
+      if (play.err[0])
+        cliPrintf("error  : %s\n", play.err);
+    }
+    return;
+  }
+
   // 시험: 게임이 부르는 collectgarbage("incremental", …) 를 이 값으로 (off 면 원래대로)
   if (args->argc >= 2 && args->isStr(0, "gc"))
   {
@@ -546,6 +782,8 @@ void cliCmd(cli_args_t *args)
     cliPrintf("m42 bench [sram_kb] [psram_kb] [work]\n");
     cliPrintf("m42 frames cube4|cube5|cube7\n");
     cliPrintf("m42 gc incremental|generational a b | off\n");
+    cliPrintf("m42 run game | stop | stat\n");
+    cliPrintf("m42 key a+right [ms] | hold left|none\n");
   }
 }
 #endif

@@ -1,5 +1,6 @@
 #include "module.h"
 #include "ui/logo/logo.h"
+#include "ui/app/info/info.h"
 #include "service/vibrator/vibrator.h"
 #include "service/storage/storage.h"
 #include "lcd/lcd_fonts.h"
@@ -68,6 +69,7 @@ typedef struct
 static bool infoModuleInit(void);
 static void infoModuleUpdate(void const *arg);
 static void infoDraw(void);
+static void infoUpdate(void);
 #if CLI_USE(HW_ST7305)
 static void cliCmd(cli_args_t *args);
 #endif
@@ -158,7 +160,8 @@ MODULE_DEF(info)
   .update   = infoModuleUpdate,
 };
 
-static bool     is_enable  = true;
+static volatile bool is_enable  = true;
+static volatile bool is_drawing = false;     // infoModuleUpdate 안 (화면을 쓰는 중일 수 있다)
 static bool     is_started = false;
 static uint8_t *p_fb       = NULL;
 static uint32_t pre_btn    = 0xFFFFFFFF;
@@ -252,6 +255,35 @@ void infoModuleUpdate(void const *arg)
 
   if (!is_enable || logoIsPlaying() || !st7305IsInit())
     return;
+  is_drawing = true;
+  __dmb();
+  if (!is_enable)                                  // infoSetEnable(false) 와 엇갈렸다
+  {
+    is_drawing = false;
+    return;
+  }
+  infoUpdate();
+  is_drawing = false;
+}
+
+void infoSetEnable(bool enable)
+{
+  is_enable = enable;
+  __dmb();
+  pre_btn = 0xFFFFFFFF;
+  while (!enable && is_drawing)                    // 그리던 것 (최대 약 0.1 초, 삑) 이 끝날 때까지
+    delay(1);
+  if (!enable)
+    st7305WaitDone(100);
+}
+
+bool infoGetEnable(void)
+{
+  return is_enable;
+}
+
+static void infoUpdate(void)
+{
 
   if (p_fb == NULL)
   {
@@ -825,8 +857,7 @@ void cliCmd(cli_args_t *args)
 
   if (args->argc == 1 && (args->isStr(0, "on") || args->isStr(0, "off")))
   {
-    is_enable = args->isStr(0, "on");
-    pre_btn   = 0xFFFFFFFF;
+    infoSetEnable(args->isStr(0, "on"));
     cliPrintf("info %s\n", is_enable ? "on" : "off");
     ret = true;
   }

@@ -33,6 +33,7 @@
 #ifdef _USE_HW_ST7305
 #include "cli.h"
 #include "log.h"
+#include "mem.h"
 #include "hardware/spi.h"
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
@@ -569,8 +570,9 @@ static void cliShot(void)
 {
   static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const uint32_t    enc_max = PNL_BYTES + PNL_BYTES / 2 + 2;
-  uint8_t *p_raw = malloc(PNL_BYTES);
-  uint8_t *p_enc = malloc(enc_max);
+  // PSRAM 에서 받는다 (37 KB). SRAM 은 게임 스레드가 Lua 힙으로 쥐고 있어 모자란다 (50)
+  uint8_t *p_raw = memMalloc(PNL_BYTES);
+  uint8_t *p_enc = memMalloc(enc_max);
   bool     ok    = false;
 
   if (p_raw != NULL && p_enc != NULL)
@@ -626,8 +628,8 @@ static void cliShot(void)
   {
     cliPrintf("SHOT FAIL\n");
   }
-  free(p_raw);
-  free(p_enc);
+  memFree(p_raw);
+  memFree(p_enc);
 }
 
 static void cliCmd(cli_args_t *args)
