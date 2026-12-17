@@ -101,6 +101,6 @@ pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/l
 pico_generate_pio_header(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/hw/driver/i2s/i2s_tx.pio)
 
 # mono42-studio Lua 런타임 (50) — 런타임 소스 · 예제 게임 · 글꼴을 넣는다
-include(${CMAKE_CURRENT_LIST_DIR}/ap/modules/game/m42/m42.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/ap/modules/ui/app/game/m42/m42.cmake)
 
 pico_add_extra_outputs(${PRJ_NAME})

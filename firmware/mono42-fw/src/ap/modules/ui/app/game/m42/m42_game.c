@@ -1,6 +1,6 @@
 #include "module.h"
 #include "m42_host.h"
-#include "game/game.h"
+#include "ui/app/game/game.h"
 #include "mem.h"
 #include "service/input/input.h"
 #include "ui/gfx/gfx.h"

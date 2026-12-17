@@ -20,21 +20,23 @@ firm-sdk/upstream/mono42-studio/    받은 것 (.gitignore, 3.6 MB)
 - 같이 개발할 때: `cmake -S . -B build -DM42_RUNTIME_DIR=~/hdd/git/mono42-studio/runtime` — studio 작업 트리를 바로 쓴다. `m42 info` 의 리비전에 `-dirty` 가 붙는다.
 - 리비전을 올릴 때: `upstream.json` 의 `rev` 를 바꾸고 `fetch_upstream.py`.
 
-### 폴더 (2026-12-17 사용자 확정)
+### 폴더 (2026-12-17 사용자 확정, 2026-12-18 `ui/app/` 아래로 옮김)
 
 ```
-ap/modules/game/
-├── app_api.h        (52) 런처 ↔ 앱 경계, m42 · gb 가 같이 쓴다
+ap/modules/ui/app/game/
+├── game.h           (52) 런처가 보는 게임 목록 · 실행 · 표지
 ├── m42/             Lua 게임
 │   ├── m42.cmake        런타임 소스 · 측정 파일을 빌드에 넣는다 (src/CMakeLists.txt 가 include)
 │   ├── m42_config.h     기기용 설정 — 런타임의 m42.h 가 __has_include 로 부른다
-│   ├── m42_bench.c      게임 스레드 · CLI `m42`
+│   ├── m42_game.c       (52) 게임 스레드 · 실행 · 일시정지 · 표지 · CLI `m42`
+│   ├── m42_bench.c      측정 (`m42 bench · frames · gc`)
+│   ├── m42_host.h       (52) 위 둘이 같이 쓰는 것
 │   ├── m42_assets.S.in  측정 lua · 예제 게임 · 글꼴을 .incbin (경로는 configure_file 이)
 │   └── m42_app.c        (53) SD 의 카트 실행
-└── gb/              (56) GB 에뮬레이터
+└── gb/              (56) GB 에뮬레이터 — 여기 둘지 ui/app/gb/ 로 둘지는 56 에서. app_api.h 도 그때
 ```
 
-런처는 `ui/launcher/` (52).
+런처는 `ui/launcher/`, 그리기는 `ui/gfx/` (52). 처음 (2026-12-17) 에는 `ap/modules/game/` 에 두었다가, "화면을 차지하면 `ui/app`" 규칙 (2026-12-16) 에 맞춰 옮겼다 (00-context).
 
 ### 기기 설정 (`m42_config.h`)
 

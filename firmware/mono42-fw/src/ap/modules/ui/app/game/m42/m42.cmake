@@ -7,7 +7,7 @@
 #
 # src/CMakeLists.txt 가 add_executable 다음에 include 한다. 이 폴더의 .c 는 원래 GLOB 으로 들어간다.
 
-set(M42_UPSTREAM_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../../../firm-sdk/upstream/mono42-studio)
+set(M42_UPSTREAM_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../../../../../firm-sdk/upstream/mono42-studio)
 get_filename_component(M42_UPSTREAM_DIR ${M42_UPSTREAM_DIR} ABSOLUTE)
 set(M42_RUNTIME_DIR ${M42_UPSTREAM_DIR}/runtime CACHE PATH "mono42-studio runtime/ 폴더")
 get_filename_component(M42_RUNTIME_DIR ${M42_RUNTIME_DIR} ABSOLUTE)

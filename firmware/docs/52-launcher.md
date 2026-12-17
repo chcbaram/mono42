@@ -41,10 +41,10 @@ main 스레드 (코어 0)                         게임 스레드 "m42" (코어
 |---|---|
 | `ap/modules/ui/gfx/gfx.{h,c}` | 보드 전용 1비트 그리기. 버퍼를 인자로 받는 순수 함수 (어느 스레드에서나). `.m42f` 글꼴을 그대로 읽는다 (UTF-8 · 한글), `gfxShrink2` (표지) |
 | `ap/modules/ui/launcher/launcher.{h,c}` | 런처. 화면 버퍼 PSRAM. 바뀐 것이 있을 때만 그린다 (게임 선택 · 표지가 생김 · 상단 바 글자) |
-| `ap/modules/game/game.h` | 런처가 보는 게임 목록 · 실행 · 표지 API |
-| `ap/modules/game/m42/m42_game.c` | 게임 스레드 · 카트 표 · 실행 · 일시정지 · 표지 · CLI `m42` (50 · 51 의 `m42_bench.c` 에서 나눴다) |
-| `ap/modules/game/m42/m42_bench.c` | 측정만 (`m42 bench · frames · gc`) |
-| `ap/modules/game/m42/m42_host.h` | 위 둘이 같이 쓰는 것 (풀 · 알람 · 카트 · 불러오기/프레임 도우미) |
+| `ap/modules/ui/app/game/game.h` | 런처가 보는 게임 목록 · 실행 · 표지 API |
+| `ap/modules/ui/app/game/m42/m42_game.c` | 게임 스레드 · 카트 표 · 실행 · 일시정지 · 표지 · CLI `m42` (50 · 51 의 `m42_bench.c` 에서 나눴다) |
+| `ap/modules/ui/app/game/m42/m42_bench.c` | 측정만 (`m42 bench · frames · gc`) |
+| `ap/modules/ui/app/game/m42/m42_host.h` | 위 둘이 같이 쓰는 것 (풀 · 알람 · 카트 · 불러오기/프레임 도우미) |
 | `ap/modules/service/input/input.{h,c}` | `inputGet()` = 실제 버튼 \| CLI 로 넣은 버튼. 51 의 `m42 key` · `m42 hold` 를 여기 `key` · `hold` 로 옮겼다 — 런처에서도 쓰려고 |
 
 - **화면은 한 곳만 쓴다.** LCD 드라이버에 잠금이 없다. 게임 스레드는 시작할 때 `launcherSetEnable(false)` · `infoSetEnable(false)` (그리던 것이 끝날 때까지 기다린다), 끝나면 `launcherSetEnable(true)`. 런처는 정보 화면에 있는 동안 그리지 않는다.

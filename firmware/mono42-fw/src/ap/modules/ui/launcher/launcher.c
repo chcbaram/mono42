@@ -1,7 +1,7 @@
 #include "launcher.h"
 #include "module.h"
 #include "mem.h"
-#include "game/game.h"
+#include "ui/app/game/game.h"
 #include "service/input/input.h"
 #include "ui/gfx/gfx.h"
 #include "ui/app/info/info.h"
