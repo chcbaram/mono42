@@ -1,14 +1,8 @@
-#include "module.h"
-#include "m42.h"
-#include "mpool.h"
+#include "m42_host.h"
 #include "mem.h"
-#include "ui/app/info/info.h"
-#include "pico/time.h"
-#include "hardware/clocks.h"
-#include <malloc.h>
 #include <stdio.h>
-#include <unistd.h>
 #include <string.h>
+#include "hardware/clocks.h"
 
 
 /*
@@ -18,24 +12,11 @@
  * studio docs/12-device-speed.md 의 값과 바로 비교한다. CUBE 는 스테이지 4 · 5 · 7 을 메뉴 입력으로 골라 잰다
  * (studio 가 준 입력 — 시뮬레이터에서 같은 입력으로 프레임마다 맞춰 본다).
  *
- *   CLI `m42 bench` → 게임 스레드 (코어 1) 가 측정 → CLI 가 결과를 찍는다
- *   CLI `m42 run 게임` → 게임 스레드가 실제 버튼으로 돌리고 LCD 에 낸다 (51). 바로 돌아온다
- *       버튼 = 실제 버튼 | CLI `m42 key` · `m42 hold` 로 넣은 것 — PC 에서 (Claude 도) 직접 플레이한다.
- *       화면은 tools/lcd_shot.py 로 본다. 끝: SELECT+START 1 초, 또는 `m42 stop`
- *       LCD TE (26.7 Hz) 에 맞춰 한 프레임씩. 정보 화면은 그동안 끈다 (화면은 한 곳만 그린다)
- *
- * 런타임은 전역 상태 하나라 m42_* 는 모두 이 스레드에서만 부른다. 예외는 m42_vm_interrupt 하나:
- * 한 프레임이 M42_LIMIT_MS 를 넘으면 코어 1 의 알람이 부른다 (알람은 프레임 직전에 켜고 직후에 끈다).
- *
- * Lua 힙은 일마다 새 mpool (SRAM 몫 → PSRAM 몫) 을 만들고 끝나면 통째로 돌려준다.
+ *   CLI `m42 bench` → 게임 스레드 (m42_game.c, 코어 1) 가 m42BenchRun() 으로 잰다 → CLI 가 결과를 찍는다
+ * 게임 실행 · 일시정지 · 표지는 m42_game.c (52 에서 나눔).
  */
 
 
-#define M42_CORE          1                   // 게임은 코어 1. 화면 · SD · 소리 · USB 는 코어 0 (55)
-#define M42_LIMIT_MS      1000                // 한 프레임
-#define M42_LOAD_LIMIT_MS 10000               // 불러오기 (init 까지). CUBE 는 1 초를 넘는다
-#define M42_SRAM_KB_MAX   160                 // 부팅 때 이만큼 (안 되면 16 KB 씩 줄여) 받아 계속 쓴다
-#define M42_PSRAM_KB_DEF  2048                // 런타임 힙 한도 1 MB + TLSF 머리 · 여유 (CUBE 최대 약 608 KB)
 #define M42_TRACE_MAX     600                 // 프레임마다 시간을 남기는 일 (CUBE) 의 최대 프레임
 
 #define A(n) extern const char a_##n[], a_##n##_end[];
@@ -66,20 +47,9 @@ typedef struct
 
 void m42_poly_fx(const int32_t *xy, int n, int c);   // 런타임 안쪽 (m42_internal.h) — 정수 poly
 
-static bool m42BenchModuleInit(void);
-static void m42Thread(void const *arg);
-#if CLI_USE(HW_MPOOL)
-static void cliCmd(cli_args_t *args);
-#endif
 static uint8_t btnFake(int f, int stage);
 static uint8_t btnCube(int f, int stage);
 
-MODULE_DEF(m42_bench)
-{
-  .name     = "m42_bench",
-  .priority = MODULE_PRI_NORMAL,
-  .init     = m42BenchModuleInit,
-};
 
 static const work_t works[] = {
   {"lua",      a_lua,      a_lua_end,      120, btnFake, 0},
@@ -101,37 +71,10 @@ static const work_t works[] = {
 };
 #define WORK_CNT  (int)(sizeof(works) / sizeof(works[0]))
 
-typedef struct
-{
-  int      work;
-  bool     is_error;
-  uint32_t start_ms;
-  uint32_t frames;
-  uint64_t sum_us;
-  uint32_t max_us;
-  uint32_t late;                              // 앞 화면에서 40 ms 넘게 걸린 프레임 (TE 하나를 놓쳤다)
-  char     err[160];
-} play_t;
-
-#define PLAY_QUIT_MS      1000                // SELECT+START 를 이만큼 누르면 끝
-
-static osSemaphoreId_t  h_req      = NULL;
-static volatile bool    is_play_req = false;
-static play_t           play       = {.work = -1};
-static volatile uint32_t inj_hold  = 0;             // m42 hold — 풀 때까지
-static volatile uint32_t inj_key   = 0;             // m42 key — inj_until 까지
-static volatile uint32_t inj_until = 0;
-static volatile bool    is_busy    = false;
-static volatile bool    is_abort   = false;
-static int              req_work   = -1;           // -1 = 모두
+static int              req_work     = -1;     // -1 = 모두
 static uint32_t         req_sram_kb  = 0;
-static void            *p_sram_buf   = NULL;           // Lua 힙 SRAM 몫 (관리 구조 포함)
-static uint32_t         sram_kb      = 0;
 static uint32_t         req_psram_kb = M42_PSRAM_KB_DEF;
-static mpool_t          pool;
-static alarm_pool_t    *p_alarm    = NULL;
-static uint32_t         stack_free = 0;
-static char             gc_prefix[160] = "";            // 시험용: 소스 앞에 붙이는 한 줄 (m42 gc)
+static char             gc_prefix[160] = "";      // 시험용: 소스 앞에 붙이는 한 줄 (m42 gc)
 
 static res_t            res[WORK_CNT];
 static uint32_t         trace_us[3][M42_TRACE_MAX];   // cube4 · cube5 · cube7 프레임마다
@@ -142,47 +85,6 @@ static int16_t          snd_buf[600];
 
 
 
-
-bool m42BenchModuleInit(void)
-{
-  h_req = osSemaphoreNew(1, 0, NULL);
-  if (h_req == NULL)
-    return false;
-
-#if CLI_USE(HW_MPOOL)
-  cliAdd("m42", cliCmd);
-#endif
-  return threadCreate("m42", m42Thread, NULL, _HW_DEF_THREAD_M42_PRI, _HW_DEF_THREAD_M42_STACK);
-}
-
-// ── 런타임이 부르는 것 (m42_config.h) ──
-
-void *m42PoolRealloc(void *ptr, size_t size)
-{
-  return mpoolRealloc(&pool, ptr, size);
-}
-
-void m42PoolFree(void *ptr)
-{
-  mpoolFree(&pool, ptr);
-}
-
-// require 가 읽는 파일 (CUBE)
-static const char *reader(void *ctx, const char *path, size_t *len)
-{
-  (void)ctx;
-  if (strcmp(path, "stages.lua") == 0)      { *len = (size_t)(a_cube_st_end - a_cube_st);   return a_cube_st; }
-  if (strcmp(path, "art.lua") == 0)         { *len = (size_t)(a_cube_art_end - a_cube_art); return a_cube_art; }
-  if (strcmp(path, "art_battery.lua") == 0) { *len = (size_t)(a_cube_bat_end - a_cube_bat); return a_cube_bat; }
-  return NULL;
-}
-
-static int64_t onLimit(alarm_id_t id, void *ud)
-{
-  (void)id; (void)ud;
-  m42_vm_interrupt();
-  return 0;
-}
 
 // pico-bench 와 같은 흉내 입력: 8 프레임마다 바뀐다
 uint8_t btnFake(int f, int stage)
@@ -221,11 +123,11 @@ static void runOne(int i)
   uint32_t     *trace = w->stage == 4 ? trace_us[0] : w->stage == 5 ? trace_us[1] : w->stage == 7 ? trace_us[2] : NULL;
   uint64_t      sum_us = 0;
   uint32_t      t0;
-  alarm_id_t    al;
   int           e;
 
   memset(r, 0, sizeof(*r));
-  if (!mpoolCreateWith(&pool, p_sram_buf, req_sram_kb * 1024, req_psram_kb * 1024))
+  m42UseCart(m42CartFind("cube"));             // require 는 CUBE 파일만 쓴다
+  if (!m42PoolOpen(req_sram_kb, req_psram_kb))
   {
     snprintf(r->err, sizeof(r->err), "pool %d KB + %d KB", (int)req_sram_kb, (int)req_psram_kb);
     return;
@@ -250,9 +152,7 @@ static void runOne(int i)
   }
 
   t0 = micros();
-  al = alarm_pool_add_alarm_in_ms(p_alarm, M42_LOAD_LIMIT_MS, onLimit, NULL, true);
-  e  = m42_vm_load(src, len, w->name);
-  alarm_pool_cancel_alarm(p_alarm, al);
+  e  = m42Load(src, len, w->name);
   memFree(p_src);                              // 불러온 뒤에는 쓰지 않는다
   if (e)
   {
@@ -261,7 +161,7 @@ static void runOne(int i)
   }
   r->load_us = micros() - t0;
 
-  for (int f = 0; f < w->frames && !is_abort; f++)
+  for (int f = 0; f < w->frames && !m42_is_abort; f++)
   {
     uint32_t us;
 
@@ -271,11 +171,7 @@ static void runOne(int i)
       m42_touch_set((f / 20) % 2, (f * 7) % 400, (f * 13) % 300);
       m42_tilt_set(((f / 30) % 3 - 1) * 300, ((f / 45) % 3 - 1) * 300, 950);
     }
-    t0 = micros();
-    al = alarm_pool_add_alarm_in_ms(p_alarm, M42_LIMIT_MS, onLimit, NULL, true);
-    e  = m42_vm_frame();
-    us = micros() - t0;
-    alarm_pool_cancel_alarm(p_alarm, al);
+    e = m42Frame(&us);
     if (trace != NULL && f < M42_TRACE_MAX)
       trace[f] = us;
     if (e)
@@ -286,9 +182,6 @@ static void runOne(int i)
     r->done = f + 1;
     sum_us += us;
     if (us > r->max_us) { r->max_us = us; r->max_frame = f; }
-
-    char line[M42_LOG_LINE_MAX];
-    while (m42_log_pop(line, sizeof(line)) >= 0) {}
   }
   if (r->done > 0)
   {
@@ -299,112 +192,11 @@ static void runOne(int i)
 
 out:
   m42_vm_close();
-  r->sram_peak  = pool.sram_peak;
-  r->psram_peak = pool.psram_peak;
-  r->spill      = pool.spill_cnt;
-  r->move       = pool.move_cnt;
-  mpoolDestroy(&pool);
-}
-
-static void playShowError(void)
-{
-  m42_text_opt_t opt = {.c = 1, .scale = 1, .outline = -1, .wrap = 384};
-
-  m42_clip(0, 0, M42_SCREEN_W, M42_SCREEN_H);
-  m42_cls(0);
-  m42_text_ex(8, 8, "Lua error", &opt);
-  m42_text_ex(8, 32, play.err, &opt);
-  m42_text_ex(8, 276, "SELECT+START: quit", &opt);
-}
-
-static void runPlay(int i)
-{
-  const work_t *w = &works[i];
-  uint32_t      quit_ms = 0;
-  uint32_t      pre_us;
-  alarm_id_t    al;
-  int           e;
-
-  memset(&play, 0, sizeof(play));
-  play.work = i;
-  if (!mpoolCreateWith(&pool, p_sram_buf, req_sram_kb * 1024, req_psram_kb * 1024))
-  {
-    snprintf(play.err, sizeof(play.err), "pool %d KB + %d KB", (int)req_sram_kb, (int)req_psram_kb);
-    play.is_error = true;
-    return;
-  }
-  infoSetEnable(false);
-
-  al = alarm_pool_add_alarm_in_ms(p_alarm, M42_LOAD_LIMIT_MS, onLimit, NULL, true);
-  e  = m42_vm_load(w->src, (size_t)(w->end - w->src), w->name);
-  alarm_pool_cancel_alarm(p_alarm, al);
-  if (e)
-  {
-    snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
-    play.is_error = true;
-    playShowError();
-  }
-
-  play.start_ms = millis();
-  pre_us        = micros();
-  while (!is_abort)
-  {
-    uint32_t real = buttonGetData();
-    uint32_t quit = (1 << BTN_SELECT) | (1 << BTN_START);
-
-    if ((real & quit) == quit)
-    {
-      if (quit_ms == 0)
-        quit_ms = millis();
-      else if (millis() - quit_ms >= PLAY_QUIT_MS)
-        break;
-    }
-    else
-    {
-      quit_ms = 0;
-    }
-
-    if (!play.is_error)
-    {
-      uint32_t mask = real | inj_hold | ((int32_t)(inj_until - millis()) > 0 ? inj_key : 0);
-      uint32_t t0, us;
-
-      m42_btn_set((uint8_t)mask);
-      t0 = micros();
-      al = alarm_pool_add_alarm_in_ms(p_alarm, M42_LIMIT_MS, onLimit, NULL, true);
-      e  = m42_vm_frame();
-      us = micros() - t0;
-      alarm_pool_cancel_alarm(p_alarm, al);
-
-      char line[M42_LOG_LINE_MAX];
-      while (m42_log_pop(line, sizeof(line)) >= 0) {}
-
-      if (e)
-      {
-        snprintf(play.err, sizeof(play.err), "frame %d: %s", (int)play.frames, m42_vm_error());
-        play.is_error = true;
-        playShowError();
-      }
-      else
-      {
-        play.frames++;
-        play.sum_us += us;
-        if (us > play.max_us) play.max_us = us;
-      }
-    }
-
-    st7305Write(m42_fb());                            // TE 를 기다려 보낸다 — 이것이 프레임 박자
-
-    uint32_t now = micros();
-    if (!play.is_error && now - pre_us > 40000)
-      play.late++;
-    pre_us = now;
-  }
-
-  m42_vm_close();
-  mpoolDestroy(&pool);
-  st7305WaitDone(100);
-  infoSetEnable(true);
+  r->sram_peak  = m42_pool.sram_peak;
+  r->psram_peak = m42_pool.psram_peak;
+  r->spill      = m42_pool.spill_cnt;
+  r->move       = m42_pool.move_cnt;
+  m42PoolClose();
 }
 
 static void benchMix(void)
@@ -478,55 +270,19 @@ static void benchDraw(void)
   TIME10(d_ln24, m42_line(200, 100, 224, 112, 1));
 }
 
-void m42Thread(void const *arg)
+// 게임 스레드가 부른다 (m42 bench 요청)
+void m42BenchRun(void)
 {
-  (void)arg;
-
-  // 코어 1 에 묶고, 중단 알람도 코어 1 에서 받게 이 코어에서 만든다
-  vTaskCoreAffinitySet(NULL, 1 << M42_CORE);
-  while (get_core_num() != M42_CORE)
-    taskYIELD();
-  p_alarm = alarm_pool_create_with_unused_hardware_alarm(4);
-  if (p_alarm == NULL)
-    logPrintf("[E_] m42 alarm pool\n");
-
-  // SRAM 이 쪼개지기 전에 Lua 힙 SRAM 몫을 받아 둔다
-  for (sram_kb = M42_SRAM_KB_MAX; sram_kb > 0; sram_kb -= 16)
+  for (int i = 0; i < WORK_CNT && !m42_is_abort; i++)
   {
-    if ((p_sram_buf = malloc(mpoolSramBufSize(sram_kb * 1024))) != NULL)
-      break;
+    if (req_work < 0 || req_work == i)
+      runOne(i);
   }
-  logPrintf("[%s] m42 sram heap %d KB\n", p_sram_buf ? "OK" : "E_", (int)sram_kb);
-
-  m42_vm_set_reader(reader, NULL);
-  m42_font_add("galmuri9", (const uint8_t *)a_galmuri9, (size_t)(a_galmuri9_end - a_galmuri9));
-  m42_font_add("galmuri11", (const uint8_t *)a_galmuri11, (size_t)(a_galmuri11_end - a_galmuri11));
-
-  while (1)
+  if (req_work < 0 && !m42_is_abort)
   {
-    osSemaphoreAcquire(h_req, osWaitForever);
-
-    if (is_play_req)
-    {
-      runPlay(req_work);
-      stack_free = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
-      is_busy    = false;
-      continue;
-    }
-
-    for (int i = 0; i < WORK_CNT && !is_abort; i++)
-    {
-      if (req_work < 0 || req_work == i)
-        runOne(i);
-    }
-    if (req_work < 0 && !is_abort)
-    {
-      benchMix();
-      benchC();
-      benchDraw();
-    }
-    stack_free = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
-    is_busy    = false;
+    benchMix();
+    benchC();
+    benchDraw();
   }
 }
 
@@ -562,38 +318,36 @@ static void printWork(int i)
     cliPrintf("%-9s   (%d frames, then %s)\n", "", r->done, r->err);
 }
 
-void cliCmd(cli_args_t *args)
+bool m42BenchCli(cli_args_t *args)
 {
-  bool ret = false;
-
-
   if (args->argc >= 1 && args->isStr(0, "bench"))
   {
     int work = -1;
 
-    if (is_busy)
+    if (m42HostIsBusy())
     {
       cliPrintf("busy (m42 stop)\n");
-      return;
+      return true;
     }
-    req_sram_kb  = args->argc >= 2 ? args->getData(1) : sram_kb;
-    if (req_sram_kb > sram_kb)
+    req_sram_kb  = args->argc >= 2 ? args->getData(1) : m42_sram_kb;
+    if (req_sram_kb > m42_sram_kb)
     {
-      cliPrintf("sram_kb max %d\n", (int)sram_kb);
-      return;
+      cliPrintf("sram_kb max %d\n", (int)m42_sram_kb);
+      return true;
     }
     req_psram_kb = args->argc >= 3 ? args->getData(2) : M42_PSRAM_KB_DEF;
     if (args->argc >= 4 && (work = findWork(args->getStr(3))) < 0)
     {
       cliPrintf("no work: %s\n", args->getStr(3));
-      return;
+      return true;
     }
 
-    req_work    = work;
-    is_play_req = false;
-    is_abort    = false;
-    is_busy     = true;
-    osSemaphoreRelease(h_req);
+    req_work = work;
+    if (!m42HostRequestBench())
+    {
+      cliPrintf("busy (m42 stop)\n");
+      return true;
+    }
     cliPrintf("m42 bench: clk %d MHz, pool sram %d KB + psram %d KB, spr pool %s, core %d\n",
               (int)(clock_get_hz(clk_sys) / 1000000), (int)req_sram_kb, (int)req_psram_kb,
 #ifdef M42_SPR_PSRAM
@@ -602,9 +356,9 @@ void cliCmd(cli_args_t *args)
               "SRAM",
 #endif
               M42_CORE);
-    while (is_busy)
+    while (m42HostIsBusy())
     {
-      if (cliAvailable() > 0) { cliRead(); is_abort = true; }
+      if (cliAvailable() > 0) { cliRead(); m42_is_abort = true; }
       delay(10);
     }
 
@@ -614,7 +368,7 @@ void cliCmd(cli_args_t *args)
       if (work < 0 || work == i)
         printWork(i);
     }
-    if (work < 0 && !is_abort)
+    if (work < 0 && !m42_is_abort)
     {
       cliPrintf("snd_mix 533 samples: idle %d us, 8 notes %d us\n", (int)mix_us_idle, (int)mix_us_8);
       cliPrintf("C same as 'int' (4096 iters): %d us\n", (int)c_us);
@@ -623,8 +377,9 @@ void cliCmd(cli_args_t *args)
       cliPrintf("poly (us x10): quad36 %d, quad150 %d, oct150 %d, wide150 %d, fx1 %d, fx36 %d, line24 %d\n",
                 (int)d_pq36, (int)d_pq150, (int)d_po150, (int)d_pw150, (int)d_fx1, (int)d_fx36, (int)d_ln24);
     }
-    cliPrintf("stack free %d B%s\n", (int)stack_free, is_abort ? ", aborted" : "");
-    ret = true;
+    if (m42_is_abort)
+      cliPrintf("aborted\n");
+    return true;
   }
 
   // CUBE 스테이지의 프레임마다 시간 (us) — studio 가 시뮬레이터 어림과 맞춰 본다
@@ -637,109 +392,12 @@ void cliCmd(cli_args_t *args)
     if (trace == NULL)
     {
       cliPrintf("frames cube4|cube5|cube7\n");
-      return;
+      return true;
     }
     cliPrintf("frame,us,btn\n");
     for (int f = 0; f < res[w].done && f < M42_TRACE_MAX; f++)
       cliPrintf("%d,%d,0x%02X\n", f, (int)trace[f], works[w].btn(f, k));
-    ret = true;
-  }
-
-  // 게임을 실제 버튼 · LCD 로 (51). 바로 돌아온다
-  if (args->argc >= 2 && args->isStr(0, "run"))
-  {
-    int work = findWork(args->getStr(1));
-
-    if (work < 0)
-    {
-      cliPrintf("no work: %s\n", args->getStr(1));
-      return;
-    }
-    if (is_busy)
-    {
-      cliPrintf("busy (m42 stop)\n");
-      return;
-    }
-    req_sram_kb  = sram_kb;
-    req_psram_kb = M42_PSRAM_KB_DEF;
-    req_work     = work;
-    is_play_req  = true;
-    is_abort     = false;
-    inj_hold     = 0;
-    inj_key      = 0;
-    is_busy      = true;
-    osSemaphoreRelease(h_req);
-    cliPrintf("run %s (quit: SELECT+START %d ms, or m42 stop)\n", works[work].name, PLAY_QUIT_MS);
-    return;
-  }
-
-  if (args->argc == 1 && args->isStr(0, "stop"))
-  {
-    uint32_t t0 = millis();
-
-    is_abort = true;
-    while (is_busy && millis() - t0 < 3000)
-      delay(10);
-    cliPrintf("stop %s\n", is_busy ? "timeout" : "OK");
-    return;
-  }
-
-  // 버튼 넣기: 이름을 + 로 잇는다 (a+right). key = ms 동안, hold = 풀 때까지 (none)
-  if (args->argc >= 2 && (args->isStr(0, "key") || args->isStr(0, "hold")))
-  {
-    uint32_t mask = 0;
-    char     buf[48];
-    char    *tok, *save;
-
-    snprintf(buf, sizeof(buf), "%s", args->getStr(1));
-    for (tok = strtok_r(buf, "+", &save); tok != NULL; tok = strtok_r(NULL, "+", &save))
-    {
-      int k;
-      for (k = 0; k < M42_BTN_COUNT; k++)
-      {
-        if (strcmp(tok, m42_btn_names[k]) == 0)
-          break;
-      }
-      if (k == M42_BTN_COUNT && strcmp(tok, "none") != 0)
-      {
-        cliPrintf("no button: %s (up down left right a b start select none)\n", tok);
-        return;
-      }
-      if (k < M42_BTN_COUNT)
-        mask |= 1 << k;
-    }
-    if (args->isStr(0, "hold"))
-    {
-      inj_hold = mask;
-    }
-    else
-    {
-      inj_key   = mask;
-      inj_until = millis() + (args->argc >= 3 ? args->getData(2) : 100);
-    }
-    cliPrintf("%s 0x%02X\n", args->getStr(0), (int)mask);
-    return;
-  }
-
-  if (args->argc == 1 && args->isStr(0, "stat"))
-  {
-    uint32_t ms = millis() - play.start_ms;
-
-    cliPrintf("state  : %s\n", is_busy ? (is_play_req ? "run" : "bench") : "idle");
-    if (play.work >= 0)
-    {
-      cliPrintf("game   : %s\n", works[play.work].name);
-      uint32_t fps10 = ms ? (uint32_t)((uint64_t)play.frames * 10000 / ms) : 0;
-      cliPrintf("frames : %d, %d.%d fps\n", (int)play.frames, (int)(fps10 / 10), (int)(fps10 % 10));
-      cliPrintf("frame  : avg %d us, max %d us, late %d\n",
-                play.frames ? (int)(play.sum_us / play.frames) : 0, (int)play.max_us, (int)play.late);
-      cliPrintf("heap   : %d KB (sram %d, psram %d)\n", (int)(m42_vm_heap_used() / 1024),
-                (int)(mpoolGetSramUsed(&pool) / 1024), (int)(mpoolGetPsramUsed(&pool) / 1024));
-      cliPrintf("input  : hold 0x%02X\n", (int)inj_hold);
-      if (play.err[0])
-        cliPrintf("error  : %s\n", play.err);
-    }
-    return;
+    return true;
   }
 
   // 시험: 게임이 부르는 collectgarbage("incremental", …) 를 이 값으로 (off 면 원래대로)
@@ -753,37 +411,16 @@ void cliCmd(cli_args_t *args)
                "return cg(\"%s\", %d, %d) end return cg(o, ...) end ",
                args->getStr(1), (int)args->getData(2), (int)args->getData(3));
     cliPrintf("gc prefix : %s\n", gc_prefix[0] ? gc_prefix : "(off)");
-    return;
+    return true;
   }
 
-  if (args->argc == 1 && args->isStr(0, "info"))
-  {
-    cliPrintf("runtime   : %s\n", M42_RUNTIME_REV);
-    cliPrintf("api       : %d, fps %d, snd %d Hz\n", M42_API_VERSION, M42_FPS_DEFAULT, M42_SND_RATE);
-#ifdef M42_SPR_PSRAM
-    cliPrintf("spr pool  : %d KB PSRAM\n", M42_SPR_POOL_BYTES / 1024);
-#else
-    cliPrintf("spr pool  : %d KB SRAM\n", M42_SPR_POOL_BYTES / 1024);
-#endif
-    extern char __HeapLimit;
-    struct mallinfo mi = mallinfo();
-    cliPrintf("sram heap : %d KB (Lua heap SRAM part, kept from boot)\n", (int)sram_kb);
-    cliPrintf("sram free : %d KB (malloc)\n", (int)(((uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks) / 1024));
-    cliPrintf("works     :");
-    for (int i = 0; i < WORK_CNT; i++)
-      cliPrintf(" %s", works[i].name);
-    cliPrintf("\n");
-    ret = true;
-  }
+  return false;
+}
 
-  if (ret == false)
-  {
-    cliPrintf("m42 info\n");
-    cliPrintf("m42 bench [sram_kb] [psram_kb] [work]\n");
-    cliPrintf("m42 frames cube4|cube5|cube7\n");
-    cliPrintf("m42 gc incremental|generational a b | off\n");
-    cliPrintf("m42 run game | stop | stat\n");
-    cliPrintf("m42 key a+right [ms] | hold left|none\n");
-  }
+void m42BenchHelp(void)
+{
+  cliPrintf("m42 bench [sram_kb] [psram_kb] [work]\n");
+  cliPrintf("m42 frames cube4|cube5|cube7\n");
+  cliPrintf("m42 gc incremental|generational a b | off\n");
 }
 #endif

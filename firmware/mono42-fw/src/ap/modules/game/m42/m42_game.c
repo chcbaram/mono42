@@ -1,0 +1,708 @@
+#include "module.h"
+#include "m42_host.h"
+#include "game/game.h"
+#include "mem.h"
+#include "service/input/input.h"
+#include "ui/gfx/gfx.h"
+#include "ui/app/info/info.h"
+#include "ui/launcher/launcher.h"
+#include "hardware/clocks.h"
+#include <malloc.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <string.h>
+
+
+/*
+ * m42_game — 게임 스레드 (코어 1): Lua 게임 실행 · 일시정지 메뉴 · 표지 · 측정 (50 · 51 · 52)
+ *
+ *   gameRun(i)        런처 · CLI `m42 run id` → 실제 버튼 (input) 으로 돌리고 LCD 에 낸다
+ *                     LCD TE (26.7 Hz) 에 맞춰 한 프레임씩. 게임 중 화면은 이 스레드만 쓴다
+ *   SELECT+START      일시정지 메뉴 (계속하기 · 다시 시작 · 나가기). 게임 프레임 위에 덮어 그린다
+ *   표지              놀 때 게임을 화면 없이 COVER_FRAMES 돌려 찍고 반으로 줄인다 (game.h)
+ *   m42 bench         m42_bench.c 가 이 스레드에서 잰다
+ *
+ * 런타임은 전역 상태 하나라 m42_* 는 모두 이 스레드에서만 부른다. 예외는 m42_vm_interrupt 하나:
+ * 한 프레임이 M42_LIMIT_MS 를 넘으면 코어 1 의 알람이 부른다 (알람은 프레임 직전에 켜고 직후에 끈다).
+ * Lua 힙은 일마다 새 mpool (SRAM 몫 → PSRAM 몫) 을 만들고 끝나면 통째로 돌려준다.
+ */
+
+
+#define PAUSE_ITEM_CNT    3
+#define COVER_FRAMES      30                  // 표지를 찍는 프레임 (약 1.1 초 — 제목 화면이 자리 잡는다)
+
+#define A(n) extern const char a_##n[], a_##n##_end[];
+A(cube) A(cube_st) A(cube_art) A(cube_bat) A(blocks) A(bricks) A(bugtap) A(tiltball) A(timer) A(piano)
+A(galmuri11) A(galmuri9) A(galmuri11b) A(neodgm)
+#define F(name, sym) {name, a_##sym, a_##sym##_end}
+
+// 펌웨어에 박은 게임. 이름 · 버전은 각 cart.json 에서 옮겨 적었다 (53 에서 SD 의 cart.json 을 읽는다)
+static const m42_file_t f_blocks[]   = {F("main.lua", blocks), {NULL}};
+static const m42_file_t f_bricks[]   = {F("main.lua", bricks), {NULL}};
+static const m42_file_t f_bugtap[]   = {F("main.lua", bugtap), {NULL}};
+static const m42_file_t f_tiltball[] = {F("main.lua", tiltball), {NULL}};
+static const m42_file_t f_cube[]     = {F("main.lua", cube), F("stages.lua", cube_st), F("art.lua", cube_art),
+                                        F("art_battery.lua", cube_bat), {NULL}};
+static const m42_file_t f_timer[]    = {F("main.lua", timer), {NULL}};
+static const m42_file_t f_piano[]    = {F("main.lua", piano), {NULL}};
+
+static const m42_cart_t carts[] = {
+  {"blocks",   "블록 쌓기", "0.1.0", f_blocks},
+  {"bricks",   "벽돌 깨기", "0.1.0", f_bricks},
+  {"bugtap",   "버그 잡기", "0.1.0", f_bugtap},
+  {"cube",     "CUBE",      "0.1.0", f_cube},
+  {"tiltball", "공 굴리기", "0.1.0", f_tiltball},
+  {"timer",    "타이머",    "0.1.0", f_timer},
+  {"piano",    "피아노",    "0.1.0", f_piano},
+};
+#define CART_CNT  (int)(sizeof(carts) / sizeof(carts[0]))
+
+typedef enum
+{
+  REQ_NONE = 0,
+  REQ_PLAY,
+  REQ_BENCH,
+} req_t;
+
+typedef enum
+{
+  COVER_NONE = 0,
+  COVER_WANT,
+  COVER_OK,
+  COVER_FAIL,
+} cover_state_t;
+
+typedef struct
+{
+  int      cart;
+  bool     is_error;
+  bool     is_paused;
+  uint32_t start_ms;
+  uint32_t frames;
+  uint64_t sum_us;
+  uint32_t max_us;
+  uint32_t late;                              // 앞 화면에서 40 ms 넘게 걸린 프레임 (TE 하나를 놓쳤다)
+  char     err[160];
+} play_t;
+
+
+static bool m42GameModuleInit(void);
+static void m42Thread(void const *arg);
+#if CLI_USE(HW_MPOOL)
+static void cliCmd(cli_args_t *args);
+#endif
+
+MODULE_DEF(m42_game)
+{
+  .name     = "m42_game",
+  .priority = MODULE_PRI_NORMAL,
+  .init     = m42GameModuleInit,
+};
+
+mpool_t                 m42_pool;
+alarm_pool_t           *m42_alarm   = NULL;
+uint32_t                m42_sram_kb = 0;
+volatile bool           m42_is_abort = false;
+
+static osSemaphoreId_t  h_req       = NULL;
+static volatile req_t   req         = REQ_NONE;
+static volatile bool    is_busy     = false;    // 요청부터 끝날 때까지
+static int              req_cart    = -1;
+static void            *p_sram_buf  = NULL;     // Lua 힙 SRAM 몫 (관리 구조 포함)
+static const m42_cart_t *cur_cart   = NULL;
+static play_t           play        = {.cart = -1};
+static uint32_t         stack_free  = 0;
+static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
+
+static volatile uint8_t cover_state[CART_CNT];
+static uint8_t         *p_cover[CART_CNT];      // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H
+static uint32_t         cover_ms[CART_CNT];     // 만드는 데 걸린 시간
+
+
+
+
+bool m42GameModuleInit(void)
+{
+  h_req = osSemaphoreNew(1, 0, NULL);
+  if (h_req == NULL)
+    return false;
+
+#if CLI_USE(HW_MPOOL)
+  cliAdd("m42", cliCmd);
+#endif
+  return threadCreate("m42", m42Thread, NULL, _HW_DEF_THREAD_M42_PRI, _HW_DEF_THREAD_M42_STACK);
+}
+
+// ── 런타임이 부르는 것 (m42_config.h) ──
+
+void *m42PoolRealloc(void *ptr, size_t size)
+{
+  return mpoolRealloc(&m42_pool, ptr, size);
+}
+
+void m42PoolFree(void *ptr)
+{
+  mpoolFree(&m42_pool, ptr);
+}
+
+// require 가 읽는 파일: 지금 카트의 files 에서
+static const char *reader(void *ctx, const char *path, size_t *len)
+{
+  (void)ctx;
+  if (cur_cart == NULL)
+    return NULL;
+  for (const m42_file_t *f = cur_cart->files; f->name != NULL; f++)
+  {
+    if (strcmp(path, f->name) == 0)
+    {
+      *len = (size_t)(f->end - f->src);
+      return f->src;
+    }
+  }
+  return NULL;
+}
+
+static int64_t onLimit(alarm_id_t id, void *ud)
+{
+  (void)id; (void)ud;
+  m42_vm_interrupt();
+  return 0;
+}
+
+// ── m42_host.h ──
+
+int m42CartFind(const char *id)
+{
+  for (int i = 0; i < CART_CNT; i++)
+  {
+    if (strcmp(carts[i].id, id) == 0)
+      return i;
+  }
+  return -1;
+}
+
+const m42_cart_t *m42CartGet(int i)
+{
+  return (i >= 0 && i < CART_CNT) ? &carts[i] : NULL;
+}
+
+void m42UseCart(int i)
+{
+  cur_cart = m42CartGet(i);
+}
+
+bool m42PoolOpen(uint32_t sram_kb, uint32_t psram_kb)
+{
+  return mpoolCreateWith(&m42_pool, p_sram_buf, sram_kb * 1024, psram_kb * 1024);
+}
+
+void m42PoolClose(void)
+{
+  mpoolDestroy(&m42_pool);
+}
+
+int m42Load(const char *src, size_t len, const char *name)
+{
+  alarm_id_t al = alarm_pool_add_alarm_in_ms(m42_alarm, M42_LOAD_LIMIT_MS, onLimit, NULL, true);
+  int        e  = m42_vm_load(src, len, name);
+
+  alarm_pool_cancel_alarm(m42_alarm, al);
+  return e;
+}
+
+int m42Frame(uint32_t *p_us)
+{
+  uint32_t   t0 = micros();
+  alarm_id_t al = alarm_pool_add_alarm_in_ms(m42_alarm, M42_LIMIT_MS, onLimit, NULL, true);
+  int        e  = m42_vm_frame();
+
+  if (p_us != NULL)
+    *p_us = micros() - t0;
+  alarm_pool_cancel_alarm(m42_alarm, al);
+
+  char line[M42_LOG_LINE_MAX];
+  while (m42_log_pop(line, sizeof(line)) >= 0) {}
+  return e;
+}
+
+bool m42HostIsBusy(void)
+{
+  return is_busy;
+}
+
+static bool request(req_t r)
+{
+  if (is_busy)
+    return false;
+  is_busy      = true;
+  m42_is_abort = false;
+  req          = r;
+  osSemaphoreRelease(h_req);
+  return true;
+}
+
+bool m42HostRequestBench(void)
+{
+  return request(REQ_BENCH);
+}
+
+// ── game.h ──
+
+int gameCount(void)
+{
+  return CART_CNT;
+}
+
+const game_info_t *gameGetInfo(int i)
+{
+  return (i >= 0 && i < CART_CNT) ? (const game_info_t *)&carts[i] : NULL;   // 앞 세 칸이 game_info_t 와 같다
+}
+
+int gameFind(const char *id)
+{
+  return m42CartFind(id);
+}
+
+bool gameRun(int i)
+{
+  if (i < 0 || i >= CART_CNT || is_busy)
+    return false;
+  req_cart = i;
+  return request(REQ_PLAY);
+}
+
+bool gameIsRunning(void)
+{
+  return is_busy && req == REQ_PLAY;
+}
+
+void gameStop(void)
+{
+  uint32_t t0 = millis();
+
+  m42_is_abort = true;
+  while (is_busy && millis() - t0 < 3000)
+    delay(10);
+}
+
+const uint8_t *gameGetCover(int i)
+{
+  if (i < 0 || i >= CART_CNT || cover_state[i] != COVER_OK)
+    return NULL;
+  return p_cover[i];
+}
+
+void gameCoverRequest(int i)
+{
+  for (int k = 0; k < CART_CNT; k++)
+  {
+    if ((i < 0 || i == k) && cover_state[k] != COVER_OK)
+      cover_state[k] = COVER_WANT;
+  }
+  osSemaphoreRelease(h_req);                    // 놀고 있으면 깨운다 (req 는 NONE)
+}
+
+_Static_assert(offsetof(m42_cart_t, version) == offsetof(game_info_t, version), "m42_cart_t head must match game_info_t");
+
+// ── 실행 ──
+
+static void playShowError(void)
+{
+  m42_text_opt_t opt = {.c = 1, .scale = 1, .outline = -1, .wrap = 384};
+
+  m42_clip(0, 0, M42_SCREEN_W, M42_SCREEN_H);
+  m42_cls(0);
+  m42_text_ex(8, 8, "Lua error", &opt);
+  m42_text_ex(8, 32, play.err, &opt);
+  m42_text_ex(8, 276, "SELECT+START: menu", &opt);
+}
+
+static bool playOpen(int i)
+{
+  const m42_cart_t *c = &carts[i];
+
+  play.is_error = false;
+  if (!m42PoolOpen(m42_sram_kb, M42_PSRAM_KB_DEF))
+  {
+    snprintf(play.err, sizeof(play.err), "pool %d KB + %d KB", (int)m42_sram_kb, M42_PSRAM_KB_DEF);
+    play.is_error = true;
+    return false;
+  }
+  m42UseCart(i);
+  if (m42Load(c->files[0].src, (size_t)(c->files[0].end - c->files[0].src), c->id))
+  {
+    snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
+    play.is_error = true;
+    playShowError();
+  }
+  return true;
+}
+
+static void playClose(void)
+{
+  m42_vm_close();
+  m42PoolClose();
+}
+
+// 일시정지 화면: 게임 화면을 흐리게 깔고 가운데에 메뉴
+static void pauseDraw(int sel)
+{
+  static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "다시 시작", "나가기"};
+  const int w = 168, ih = 24, h = 40 + PAUSE_ITEM_CNT * ih + 8;
+  const int x = (GFX_W - w) / 2, y = (GFX_H - h) / 2;
+  uint8_t  *fb = p_pause_fb;
+
+  memcpy(fb, m42_fb(), GFX_FB_SIZE);
+  gfxDither(fb, 0, 0, GFX_W, GFX_H);
+  gfxFill(fb, x + 4, y + 4, w, h, GFX_BLACK);                     // 그림자
+  gfxFill(fb, x, y, w, h, GFX_WHITE);
+  gfxRect(fb, x, y, w, h, 2, GFX_BLACK);
+  gfxText(fb, x + 12, y + 8, GFX_FONT_TEXT, GFX_BLACK, "일시 정지");
+  gfxFill(fb, x + 8, y + 30, w - 16, 1, GFX_BLACK);
+  for (int k = 0; k < PAUSE_ITEM_CNT; k++)
+  {
+    int yy = y + 36 + k * ih;
+    if (k == sel)
+    {
+      gfxRoundFill(fb, x + 6, yy, w - 12, ih - 2, GFX_BLACK);
+      gfxText(fb, x + 16, yy + 4, GFX_FONT_TEXT, GFX_WHITE, items[k]);
+    }
+    else
+    {
+      gfxText(fb, x + 16, yy + 4, GFX_FONT_TEXT, GFX_BLACK, items[k]);
+    }
+  }
+}
+
+static void runPlay(int i)
+{
+  const uint32_t combo = (1 << BTN_SELECT) | (1 << BTN_START);
+  uint32_t       pre_mask = 0xFFFFFFFF;           // 처음에는 모두 눌린 것으로: 런처에서 누른 A 가 게임에 새지 않게
+  uint32_t       ignore   = 0;                    // 뗄 때까지 게임에 넘기지 않는 버튼 (일시정지에서 돌아온 직후)
+  uint32_t       pre_us;
+  int            sel = 0;
+
+  memset(&play, 0, sizeof(play));
+  play.cart = i;
+  if (p_pause_fb == NULL)
+    p_pause_fb = memMalloc(GFX_FB_SIZE);
+
+  launcherSetEnable(false);                        // 화면은 한 곳만 쓴다
+  infoSetEnable(false);
+  if (!playOpen(i))
+    goto out;
+
+  play.start_ms = millis();
+  pre_us        = micros();
+  while (!m42_is_abort)
+  {
+    uint32_t mask    = inputGet();
+    uint32_t pressed = mask & ~pre_mask;
+
+    pre_mask = mask;
+
+    // SELECT+START: 둘 다 눌린 순간 일시정지 (메뉴에서는 닫기)
+    if ((mask & combo) == combo && (pressed & combo) && p_pause_fb != NULL)
+    {
+      play.is_paused = !play.is_paused;
+      sel            = 0;
+      ignore         = mask;
+      pressed        = 0;
+    }
+
+    if (play.is_paused)
+    {
+      int act = -1;
+
+      if (pressed & (1 << BTN_UP))   sel = (sel + PAUSE_ITEM_CNT - 1) % PAUSE_ITEM_CNT;
+      if (pressed & (1 << BTN_DOWN)) sel = (sel + 1) % PAUSE_ITEM_CNT;
+      if (pressed & (1 << BTN_A))    act = sel;
+      if (pressed & (1 << BTN_B))    act = 0;
+
+      if (act == 0)
+      {
+        play.is_paused = false;
+        ignore         = mask;
+      }
+      else if (act == 1)
+      {
+        playClose();
+        play.is_paused = false;
+        play.frames = 0; play.sum_us = 0; play.max_us = 0; play.late = 0; play.err[0] = 0;
+        ignore         = mask;
+        if (!playOpen(i))
+          goto out;
+        play.start_ms = millis();
+      }
+      else if (act == 2)
+      {
+        break;
+      }
+      else
+      {
+        pauseDraw(sel);
+        st7305Write(p_pause_fb);
+        pre_us = micros();
+        continue;
+      }
+    }
+
+    if (!play.is_error)
+    {
+      uint32_t us;
+      int      e;
+
+      ignore &= mask;                                // 뗀 버튼은 다시 넘긴다
+      m42_btn_set((uint8_t)(mask & ~ignore));
+      e = m42Frame(&us);
+      if (e)
+      {
+        snprintf(play.err, sizeof(play.err), "frame %d: %s", (int)play.frames, m42_vm_error());
+        play.is_error = true;
+        playShowError();
+      }
+      else
+      {
+        play.frames++;
+        play.sum_us += us;
+        if (us > play.max_us) play.max_us = us;
+      }
+    }
+
+    st7305Write(m42_fb());                            // TE 를 기다려 보낸다 — 이것이 프레임 박자
+
+    uint32_t now = micros();
+    if (!play.is_error && now - pre_us > 40000)
+      play.late++;
+    pre_us = now;
+  }
+  playClose();
+
+out:
+  play.is_paused = false;
+  st7305WaitDone(100);
+  launcherSetEnable(true);
+}
+
+// ── 표지 ──
+
+static bool coverWanted(void)
+{
+  for (int k = 0; k < CART_CNT; k++)
+  {
+    if (cover_state[k] == COVER_WANT)
+      return true;
+  }
+  return false;
+}
+
+// 하나 만든다. 요청 (게임 실행 · 측정) 이 오면 그만두고 WANT 로 남긴다
+static void coverMakeOne(void)
+{
+  int               i;
+  const m42_cart_t *c;
+  uint32_t          t0 = millis();
+  bool              ok = false;
+
+  for (i = 0; i < CART_CNT && cover_state[i] != COVER_WANT; i++) {}
+  if (i == CART_CNT)
+    return;
+  c = &carts[i];
+
+  if (p_cover[i] == NULL && (p_cover[i] = memMalloc(GAME_COVER_STRIDE * GAME_COVER_H)) == NULL)
+  {
+    cover_state[i] = COVER_FAIL;
+    return;
+  }
+  if (!m42PoolOpen(m42_sram_kb, M42_PSRAM_KB_DEF))
+  {
+    cover_state[i] = COVER_FAIL;
+    return;
+  }
+  m42UseCart(i);
+  if (m42Load(c->files[0].src, (size_t)(c->files[0].end - c->files[0].src), c->id) == 0)
+  {
+    int f;
+
+    m42_btn_set(0);
+    for (f = 0; f < COVER_FRAMES && req == REQ_NONE; f++)
+    {
+      if (m42Frame(NULL))
+        break;
+    }
+    if (req != REQ_NONE)
+    {
+      playClose();
+      return;                                        // 나중에 다시
+    }
+    ok = (f == COVER_FRAMES);
+    if (ok)
+      gfxShrink2(p_cover[i], GAME_COVER_STRIDE, m42_fb());
+  }
+  playClose();
+  cover_ms[i] = millis() - t0;
+  __dmb();
+  cover_state[i] = ok ? COVER_OK : COVER_FAIL;
+  if (!ok)
+    logPrintf("[E_] m42 cover %s\n", c->id);
+}
+
+void m42Thread(void const *arg)
+{
+  (void)arg;
+
+  // 코어 1 에 묶고, 중단 알람도 코어 1 에서 받게 이 코어에서 만든다
+  vTaskCoreAffinitySet(NULL, 1 << M42_CORE);
+  while (get_core_num() != M42_CORE)
+    taskYIELD();
+  m42_alarm = alarm_pool_create_with_unused_hardware_alarm(4);
+  if (m42_alarm == NULL)
+    logPrintf("[E_] m42 alarm pool\n");
+
+  // SRAM 이 쪼개지기 전에 Lua 힙 SRAM 몫을 받아 둔다
+  for (m42_sram_kb = M42_SRAM_KB_MAX; m42_sram_kb > 0; m42_sram_kb -= 16)
+  {
+    if ((p_sram_buf = malloc(mpoolSramBufSize(m42_sram_kb * 1024))) != NULL)
+      break;
+  }
+  logPrintf("[%s] m42 sram heap %d KB\n", p_sram_buf ? "OK" : "E_", (int)m42_sram_kb);
+
+  m42_vm_set_reader(reader, NULL);
+  m42_font_add("galmuri9", (const uint8_t *)a_galmuri9, (size_t)(a_galmuri9_end - a_galmuri9));
+  m42_font_add("galmuri11", (const uint8_t *)a_galmuri11, (size_t)(a_galmuri11_end - a_galmuri11));
+  m42_font_add("galmuri11b", (const uint8_t *)a_galmuri11b, (size_t)(a_galmuri11b_end - a_galmuri11b));
+  m42_font_add("neodgm", (const uint8_t *)a_neodgm, (size_t)(a_neodgm_end - a_neodgm));
+
+  while (1)
+  {
+    // 표지를 만들 것이 있으면 기다리지 않고 들여다본다
+    osSemaphoreAcquire(h_req, coverWanted() ? 0 : osWaitForever);
+
+    if (req == REQ_PLAY)
+    {
+      runPlay(req_cart);
+    }
+    else if (req == REQ_BENCH)
+    {
+      m42BenchRun();
+    }
+    else
+    {
+      coverMakeOne();
+      continue;
+    }
+    stack_free = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+    req        = REQ_NONE;
+    is_busy    = false;
+  }
+}
+
+
+
+
+#if CLI_USE(HW_MPOOL)
+void cliCmd(cli_args_t *args)
+{
+  if (m42BenchCli(args))
+    return;
+
+  // 게임을 실제 버튼 · LCD 로 (51). 바로 돌아온다
+  if (args->argc >= 2 && args->isStr(0, "run"))
+  {
+    int i = gameFind(args->getStr(1));
+
+    if (i < 0)
+    {
+      cliPrintf("no game: %s (m42 list)\n", args->getStr(1));
+      return;
+    }
+    inputHold(0);
+    if (!gameRun(i))
+    {
+      cliPrintf("busy (m42 stop)\n");
+      return;
+    }
+    cliPrintf("run %s (menu: SELECT+START, or m42 stop)\n", carts[i].id);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "stop"))
+  {
+    gameStop();
+    cliPrintf("stop %s\n", is_busy ? "timeout" : "OK");
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "list"))
+  {
+    cliPrintf("%-9s %-8s %-6s %s\n", "id", "version", "cover", "title");
+    for (int i = 0; i < CART_CNT; i++)
+    {
+      static const char *const st[] = {"-", "wait", "OK", "FAIL"};
+      cliPrintf("%-9s %-8s %-4s %4d ms  %s\n", carts[i].id, carts[i].version, st[cover_state[i]],
+                (int)cover_ms[i], carts[i].title);
+    }
+    return;
+  }
+
+  if (args->argc >= 1 && args->isStr(0, "cover"))
+  {
+    int i = args->argc >= 2 ? gameFind(args->getStr(1)) : -1;
+
+    for (int k = 0; k < CART_CNT; k++)
+    {
+      if (i < 0 || i == k)
+        cover_state[k] = COVER_NONE;
+    }
+    gameCoverRequest(i);
+    cliPrintf("cover %s: requested\n", i < 0 ? "all" : carts[i].id);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "stat"))
+  {
+    uint32_t ms = millis() - play.start_ms;
+
+    cliPrintf("state  : %s\n", !is_busy ? "idle" : req == REQ_PLAY ? (play.is_paused ? "pause" : "run") : "bench");
+    if (play.cart >= 0)
+    {
+      cliPrintf("game   : %s\n", carts[play.cart].id);
+      uint32_t fps10 = ms ? (uint32_t)((uint64_t)play.frames * 10000 / ms) : 0;
+      cliPrintf("frames : %d, %d.%d fps\n", (int)play.frames, (int)(fps10 / 10), (int)(fps10 % 10));
+      cliPrintf("frame  : avg %d us, max %d us, late %d\n",
+                play.frames ? (int)(play.sum_us / play.frames) : 0, (int)play.max_us, (int)play.late);
+      cliPrintf("heap   : %d KB (sram %d, psram %d)\n", (int)(m42_vm_heap_used() / 1024),
+                (int)(mpoolGetSramUsed(&m42_pool) / 1024), (int)(mpoolGetPsramUsed(&m42_pool) / 1024));
+      cliPrintf("input  : hold 0x%02X\n", (int)inputGetHold());
+      if (play.err[0])
+        cliPrintf("error  : %s\n", play.err);
+    }
+    cliPrintf("stack  : %d B free\n", (int)stack_free);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "info"))
+  {
+    cliPrintf("runtime   : %s\n", M42_RUNTIME_REV);
+    cliPrintf("api       : %d, fps %d, snd %d Hz\n", M42_API_VERSION, M42_FPS_DEFAULT, M42_SND_RATE);
+    cliPrintf("clock     : %d MHz, game core %d\n", (int)(clock_get_hz(clk_sys) / 1000000), M42_CORE);
+#ifdef M42_SPR_PSRAM
+    cliPrintf("spr pool  : %d KB PSRAM\n", M42_SPR_POOL_BYTES / 1024);
+#else
+    cliPrintf("spr pool  : %d KB SRAM\n", M42_SPR_POOL_BYTES / 1024);
+#endif
+    extern char __HeapLimit;
+    struct mallinfo mi = mallinfo();
+    cliPrintf("sram heap : %d KB (Lua heap SRAM part, kept from boot)\n", (int)m42_sram_kb);
+    cliPrintf("sram free : %d KB (malloc)\n", (int)(((uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks) / 1024));
+    cliPrintf("fonts     : galmuri9 galmuri11 galmuri11b neodgm\n");
+    return;
+  }
+
+  cliPrintf("m42 info | list\n");
+  cliPrintf("m42 run id | stop | stat\n");
+  cliPrintf("m42 cover [id]           : make covers again\n");
+  m42BenchHelp();
+  cliPrintf("(buttons: key a+right [ms] | hold left|none)\n");
+}
+#endif

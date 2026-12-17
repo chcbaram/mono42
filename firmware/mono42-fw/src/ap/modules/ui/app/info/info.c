@@ -160,7 +160,7 @@ MODULE_DEF(info)
   .update   = infoModuleUpdate,
 };
 
-static volatile bool is_enable  = true;
+static volatile bool is_enable  = false;      // 런처의 START 메뉴 → 정보 (52). CLI `info on` 도 된다
 static volatile bool is_drawing = false;     // infoModuleUpdate 안 (화면을 쓰는 중일 수 있다)
 static bool     is_started = false;
 static uint8_t *p_fb       = NULL;
@@ -287,7 +287,7 @@ static void infoUpdate(void)
 
   if (p_fb == NULL)
   {
-    p_fb = malloc(ST7305_FB_SIZE);
+    p_fb = memMalloc(ST7305_FB_SIZE);             // PSRAM (SRAM 은 Lua 힙에 쓴다, 52)
     if (p_fb == NULL)
       return;
     is_started = true;
@@ -323,7 +323,6 @@ static void infoUpdate(void)
     if (pressed & (1 << BTN_A))     motorRun();
     if (pressed & (1 << BTN_UP))    volumeAdjust(+5);
     if (pressed & (1 << BTN_DOWN))  volumeAdjust(-5);
-    if (pressed & (1 << BTN_B))     soundBeep();
   }
   volumeSave();
 
