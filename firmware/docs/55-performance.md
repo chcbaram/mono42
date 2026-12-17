@@ -71,9 +71,10 @@ python3 tools/prof.py dump.txt
 ## 5. 부팅음 (같이 함)
 
 로고가 BARAM 을 한 글자씩 찍을 때마다 한 음 (C6 D6 E6 G6 A6), 끝에 G6 → C7 — 4 + 2 (MONO42). 멜로디는 사용자 확인.
-런타임 신디사이저로 연주한다 (멜로디 epiano + bell, 밑에 strings, 끝 piano 화음 + bell). 런타임은 게임 스레드에서만 부를 수 있어
+**기본은 chip 판** — 홀수 배음만의 사각파 (1비트 느낌), 끝음만 종처럼. 신디 판과 들어 보고 사용자가 처음 판을 골랐다.
+synth 판 (`logo sound synth`) 은 런타임 신디사이저로 연주한다 (멜로디 epiano + bell, 밑에 strings, 끝 piano 화음 + bell). 런타임은 게임 스레드에서만 부를 수 있어
 `gameSynthRequest()` (`game.h`) 로 부팅 직후 만들고 (163 ms, 첫 음이 1.26 초라 넉넉), 로고가 좌우 시차 메아리 (170 · 230 ms) 를 더해
-시각에 맞춰 넣는다. CLI `logo sound [on|off]`, `logo play` 로 다시 듣는다.
+시각에 맞춰 넣는다. CLI `logo sound [on|off|chip|synth]`, `logo play` 로 다시 듣는다 (고른 판은 아직 저장하지 않는다).
 
 ## 6. 다음
 
@@ -84,6 +85,6 @@ python3 tools/prof.py dump.txt
 
 ## 7. 확인 필요
 
-- [ ] 부팅음 신디 판을 귀로 (사용자)
+- [x] 부팅음 — 사용자가 chip 판을 골랐다
 - [ ] FreeRTOS 힙 6 KB 남음 — 스레드가 더 생기면 모자랄 수 있다 (`m42 info` 의 rtos heap)
 - [ ] malloc 여유 28 KB 로 다른 기능 (SD · USB) 이 오래 돌아도 괜찮은지

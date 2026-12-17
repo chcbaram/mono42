@@ -47,7 +47,7 @@ static uint32_t shown_cnt  = 0;
 //
 // 로고가 BARAM 다섯 글자를 0.3 초 간격으로 찍을 때마다 한 음 (C6 D6 E6 G6 A6, 오음계로 올라감),
 // 다 쓰고 나면 두 음 G6 → C7 로 맺는다 — 4 + 2 (MONO42). 멜로디는 사용자 확인 (2026-12-18).
-// 소리는 런타임 신디사이저 (게임과 같은 악기): 멜로디 = epiano + bell 겹침, 밑에 strings, 끝은 piano 화음 + bell.
+// 소리는 두 판: chip (기본, 사용자가 고름 — 각진 사각파) 과 synth (런타임 신디사이저: epiano + bell, strings, piano 화음).
 // 런타임은 게임 스레드에서만 부를 수 있어 gameSynthRequest 로 미리 만들고 (첫 음이 1.26 초라 넉넉), 좌우에 시차를
 // 둔 메아리를 더해 update 가 채널에 들어가는 만큼씩 넣는다. 로고 시작부터의 시각에 맞춰 넣는다.
 #define BOOT_SND_MS   4200
@@ -74,11 +74,70 @@ static game_synth_t boot_synth = {
   .note_cnt = sizeof(boot_notes) / sizeof(boot_notes[0]),
 };
 
+// 처음 판 (chip): 같은 멜로디를 홀수 배음만의 사각파 (1비트 느낌) 로, 끝음만 종처럼. 사용자가 이쪽을 골랐다 (기본)
+typedef struct
+{
+  uint16_t at_ms;
+  float    hz;
+  uint16_t len_ms;
+  uint16_t tau_ms;
+  bool     bell;
+} chip_note_t;
+
+static const chip_note_t chip_notes[] = {
+  {1260, 1046.50f,  60,  40, false},         // B   C6
+  {1560, 1174.66f,  60,  40, false},         // A   D6
+  {1860, 1318.51f,  60,  40, false},         // R   E6
+  {2160, 1567.98f,  60,  40, false},         // A   G6
+  {2460, 1760.00f,  60,  40, false},         // M   A6
+  {2820, 1567.98f, 110,  70, false},         // 4   G6
+  {2950, 2093.00f, 750, 300, true},          // 2   C7
+};
+
+enum {SND_CHIP, SND_SYNTH};
+
 static int16_t *p_snd     = NULL;             // 모노 (런타임 표본율)
+static uint8_t  snd_style = SND_CHIP;
+static uint8_t  snd_made  = 0xFF;             // p_snd 에 든 판
 static uint32_t snd_len   = 0;
 static uint32_t snd_pos   = 0;
 static int8_t   snd_ch    = -1;
 static bool     snd_on    = true;
+
+static void chipMake(uint32_t rate)
+{
+  memset(p_snd, 0, snd_len * sizeof(int16_t));
+  for (uint32_t k = 0; k < sizeof(chip_notes) / sizeof(chip_notes[0]); k++)
+  {
+    const chip_note_t *b   = &chip_notes[k];
+    uint32_t           at  = rate * b->at_ms / 1000;
+    uint32_t           len = rate * b->len_ms / 1000;
+    float              w   = 2.0f * 3.14159265f * b->hz / rate;
+    float              att = rate * 0.003f;
+    float              dec = rate * b->tau_ms / 1000.0f;
+
+    for (uint32_t i = 0; i < len && at + i < snd_len; i++)
+    {
+      float env  = (i < att ? i / att : 1.0f) * expf(-(float)i / dec);
+      float tail = (len - i < att) ? (len - i) / att : 1.0f;
+      float x    = w * i;
+      float v;
+
+      if (b->bell)
+        v = sinf(x) + 0.25f * sinf(2 * x) * expf(-(float)i / (dec * 0.4f));
+      else
+      {
+        v = sinf(x);                                       // 사각파의 홀수 배음, 7 kHz 아래만 (16 kHz 표본)
+        for (int h = 3; h * b->hz < 7000.0f; h += 2)
+          v += sinf(h * x) / h;
+        v *= 0.8f;
+      }
+      int32_t s = p_snd[at + i] + (int32_t)(6000.0f * v * env * tail);
+      p_snd[at + i] = s > 32767 ? 32767 : s < -32768 ? -32768 : (int16_t)s;
+    }
+  }
+  boot_synth.is_done = true;                               // 바로 쓸 수 있다
+}
 
 static void bootSndStart(void)
 {
@@ -92,11 +151,25 @@ static void bootSndStart(void)
     snd_len = rate * BOOT_SND_MS / 1000;
     if ((p_snd = memMalloc(snd_len * sizeof(int16_t))) == NULL)
       return;
+  }
+  if (snd_made != snd_style)
+  {
+    snd_made = snd_style;
+    if (snd_style == SND_CHIP)
+    {
+      chipMake(rate);
+      snd_pos = 0;
+      snd_ch  = i2sGetEmptyChannel();
+      return;
+    }
     boot_synth.out     = p_snd;
     boot_synth.n       = snd_len;
     boot_synth.is_done = false;
     if (!gameSynthRequest(&boot_synth))          // 게임 중이면 소리 없이
+    {
+      snd_made = 0xFF;
       return;
+    }
   }
   snd_pos = 0;
   snd_ch  = i2sGetEmptyChannel();
@@ -134,8 +207,12 @@ static void bootSndFeed(void)
     {
       uint32_t i = snd_pos + k;
       int32_t  d = p_snd[i];
-      int32_t  l = d + (i >= dl ? p_snd[i - dl] * 22 / 100 : 0);
-      int32_t  r = d + (i >= dr ? p_snd[i - dr] * 22 / 100 : 0);
+      int32_t  l = d, r = d;
+      if (snd_made == SND_SYNTH)
+      {
+        l += i >= dl ? p_snd[i - dl] * 22 / 100 : 0;
+        r += i >= dr ? p_snd[i - dr] * 22 / 100 : 0;
+      }
       st[k * 2 + 0] = clip16(l);
       st[k * 2 + 1] = clip16(r);
     }
@@ -286,10 +363,12 @@ void cliCmd(cli_args_t *args)
 
   if (args->argc >= 1 && args->isStr(0, "sound"))
   {
-    if (args->argc == 2)
+    if (args->argc == 2 && args->isStr(1, "chip"))  { snd_style = SND_CHIP;  snd_on = true; }
+    else if (args->argc == 2 && args->isStr(1, "synth")) { snd_style = SND_SYNTH; snd_on = true; }
+    else if (args->argc == 2)
       snd_on = args->isStr(1, "on");
-    cliPrintf("boot sound %s, %d ms, ch %d, pos %d/%d\n", snd_on ? "on" : "off", BOOT_SND_MS, (int)snd_ch,
-              (int)snd_pos, (int)snd_len);
+    cliPrintf("boot sound %s, %s, %d ms, ch %d, pos %d/%d (logo play to hear)\n", snd_on ? "on" : "off",
+              snd_style == SND_CHIP ? "chip" : "synth", BOOT_SND_MS, (int)snd_ch, (int)snd_pos, (int)snd_len);
     ret = true;
   }
 
@@ -297,7 +376,7 @@ void cliCmd(cli_args_t *args)
   {
     cliPrintf("logo info\n");
     cliPrintf("logo play\n");
-    cliPrintf("logo sound [on|off]\n");
+    cliPrintf("logo sound [on|off|chip|synth]\n");
   }
 }
 #endif
