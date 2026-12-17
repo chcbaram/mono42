@@ -1,6 +1,6 @@
 # 55 — 성능 (진행 중)
 
-> 2026-12-18, V261218R31. 첫 보드 (SER 4FA650B94175F3E0). 런타임 mono42-studio `3cc37c8`. studio 와 같이 한다 (studio 는 게임 · 런타임 쪽).
+> 2026-12-18, V261218R32. 첫 보드 (SER 4FA650B94175F3E0). 런타임 mono42-studio `8469bbf`. studio 와 같이 한다 (studio 는 게임 · 런타임 쪽).
 
 ## 1. 무엇을 왜
 
@@ -61,6 +61,20 @@ python3 tools/prof.py dump.txt
 
 측정마다 ±1 ms 쯤 흔들린다 (같은 펌웨어로 4 번: 28.7 ~ 30.5).
 
+### studio 판 · 런타임 버퍼 자리 (평균 / 최대 ms, 힙 최고 KB = SRAM + PSRAM)
+
+| | SRAM 몫 | scroll5 | scroll6 | scroll7 | cube5 | 힙 최고 |
+|---|---|---|---|---|---|---|
+| A `280cd9d` (2 px 카메라 · iso 캐시 · fog raw 없앰) | 216 | 25.5 / 35.1 | 24.9 / 37.4 | 21.3 / 32.7 | 23.4 / 44.0 | 215 + 347 |
+| B A + log · spr 표 PSRAM (`M42_COLD_PSRAM`) | 240 | 24.7 / 33.7 | 22.2 / 30.2 | 20.7 / 29.7 | 22.5 / 40.8 | 239 + 323 |
+| C B + screen_save PSRAM (`M42_SAVE_PSRAM`) | 256 | 24.9 / 34.8 | 22.7 / 32.1 | 21.5 / 31.9 | 22.7 / 41.7 | 255 + 307 |
+| **D B + `8469bbf` (지역 이름 버림 · 입자 배열)** | 240 | **23.2 / 31.5** | **20.6 / 29.0** | **19.5 / 27.2** | **21.3 / 38.1** | 237 + 271 |
+
+- C 는 SRAM 몫이 16 KB 늘어도 screen_save · load 의 memcpy 가 PSRAM 이라 조금 손해 → **B 를 기본** (log · spr 표만 PSRAM, screen_save · fog 는 SRAM)
+- D: 스크롤 세 스테이지 모두 최대 37 ms 안. 방 돌리기 (cube5) 최대만 38.1 ms 로 조금 넘는다
+- 런처에서 CUBE 첫 스테이지: 힙 173 KB 가 모두 SRAM, 평균 16.7 ms
+- `M42_STRIP_LOCALS 1` (m42_config.h) — 오류에 파일:줄은 남고 "(local 'x')" 만 빠진다
+
 ## 4. studio 쪽 (같이 하는 것)
 
 - 떨림: 원인은 카메라가 한 프레임에 1 · 2 · 3 px 로 고르지 않게 움직여 2 px 주기 디더가 홀수 px 마다 뒤집히는 것. `11cec2f` 에서 카메라를 2 px 단위로 (아직 펌웨어에 안 넣음)
@@ -78,8 +92,10 @@ synth 판 (`logo sound synth`) 은 런타임 신디사이저로 연주한다 (�
 
 ## 6. 다음
 
-- [ ] studio `11cec2f` (2 px 카메라) 와 훅 · 캐시가 든 판을 넣고 다시 재기, 떨림 확인 (사용자 눈으로)
-- [ ] 훅으로 log lines · sprs · (재 보고) saved 를 PSRAM 에 → SRAM 몫 더
+- [x] studio 2 px 카메라 · 훅 · 캐시 · 지역 이름 버림 (`8469bbf`) 넣고 다시 재기
+- [x] 훅으로 log lines · sprs 를 PSRAM 에 (saved 는 재 보니 SRAM 이 낫다)
+- [ ] 떨림이 사라졌는지 (사용자 눈으로)
+- [ ] GC pause 를 낮춰 GC 직전 힙을 SRAM 몫 안에 (studio 와)
 - [ ] 뜨거운 코드 SRAM 실행 (lvm · ldo · ltable · lgc · m42 그리기). SRAM 몫과 맞바뀌므로 둘 다 재서 정한다
 - [ ] 목표: 스크롤 · 방 돌리기 최대 37 ms 안
 

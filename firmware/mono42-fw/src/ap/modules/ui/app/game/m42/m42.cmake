@@ -62,6 +62,16 @@ if(M42_SPR_PSRAM)
   target_compile_definitions(${PRJ_NAME} PRIVATE M42_SPR_PSRAM=1)
 endif()
 
+# 런타임 정적 버퍼를 PSRAM 에 (m42_config.h). COLD = log · 스프라이트 표, SAVE = screen_save 한 장 (55 에서 재서 정한다)
+option(M42_COLD_PSRAM "m42 log lines · spr table in PSRAM" ON)
+option(M42_SAVE_PSRAM "m42 screen_save buffer in PSRAM" OFF)
+if(M42_COLD_PSRAM)
+  target_compile_definitions(${PRJ_NAME} PRIVATE M42_COLD_PSRAM=1)
+endif()
+if(M42_SAVE_PSRAM)
+  target_compile_definitions(${PRJ_NAME} PRIVATE M42_SAVE_PSRAM=1)
+endif()
+
 # m42 info 가 보일 런타임 리비전 (로컬 작업 트리면 -dirty 가 붙는다)
 execute_process(COMMAND git -C ${M42_RUNTIME_DIR} describe --always --dirty --abbrev=7
                 OUTPUT_VARIABLE M42_RUNTIME_REV OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

@@ -14,6 +14,7 @@
 
 
 #define M42_COUNT_INSTR   0
+#define M42_STRIP_LOCALS  1                   // 불러온 Lua 의 지역 변수 · 업밸류 이름을 버린다 (studio 8469bbf, 55). 오류의 파일:줄은 남는다
 
 void *m42PoolRealloc(void *ptr, size_t size);
 void  m42PoolFree(void *ptr);
@@ -22,6 +23,16 @@ void  m42PoolFree(void *ptr);
 
 #ifdef M42_SPR_PSRAM
 #define M42_SPR_POOL_ATTR __attribute__((section(".psram_bss"), aligned(32)))
+#endif
+
+// 런타임 정적 버퍼 (studio 280cd9d 훅, 55). 차가운 것을 PSRAM 에 두면 그만큼 Lua 힙 SRAM 몫이 는다.
+// fog 표는 점마다 읽어 SRAM 에 둔다 (M42_FOG_ATTR 비움)
+#ifdef M42_COLD_PSRAM
+#define M42_LOG_ATTR         __attribute__((section(".psram_bss")))   // log() 때만
+#define M42_SPR_TABLE_ATTR   __attribute__((section(".psram_bss")))   // spr 번호 · 이름 표
+#endif
+#ifdef M42_SAVE_PSRAM
+#define M42_SCREEN_SAVE_ATTR __attribute__((section(".psram_bss")))   // screen_save · load (프레임마다 memcpy)
 #endif
 
 #endif
