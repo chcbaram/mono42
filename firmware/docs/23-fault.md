@@ -30,6 +30,7 @@
 
 - 문맥 (`Ctx`): RTOS 가 없어 스레드 이름 대신 `main` 또는 `exc <번호>` (16 이상은 IRQ 번호 + 16). HardFault 에서는 자기 자신 (3) 이 아니라 쌓인 PSR 의 IPSR 로 "어디서 났는지" 를 적는다.
 - 기록 자리: `__uninitialized_ram(fault_log)` → `.uninitialized_data` (crt0 가 지우지 않는다), 지금 `0x20000110` · 112 B.
+  - **2026-12-19 (53) 옮김**: 부트로더 (42) 의 `.data` 가 `0x20000110` 에서 시작해 리셋마다 기록을 덮었다. 지금은 SRAM 맨 끝 `0x2007FF00` (`MONO42_FAULT_LOG_ADDR`) — 앱 · 부트로더 링커가 같이 256 B 를 뺀다. `fault test udf` → 부트로더 → 앱에서 `fault info` 로 남는 것을 확인 ([53](53-cart-runner.md)).
 - PC · LR 풀기: `arm-none-eabi-addr2line -f -e build/src/mono42-fw.elf <PC> <LR>`.
 
 ## 2. CLI

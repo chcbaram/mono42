@@ -49,4 +49,8 @@ pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/l
   FILES section_extra_post_text.incl pico_flash_region.ld
 )
 
+# SRAM 맨 끝 256 B (0x2007FF00 ~) 는 리셋을 넘어 남기는 자리 — 폴트 기록 (bsp/board/mono42.h MONO42_NOINIT_ADDR).
+# 앱 · 부트로더가 같이 비워 둔다. 부트로더의 .data 가 앱의 .uninitialized_data (0x20000110) 를 덮었다 (53)
+pico_set_linker_script_var(${PRJ_NAME} RAM_LENGTH 0x7FF00)
+
 pico_add_extra_outputs(${PRJ_NAME})

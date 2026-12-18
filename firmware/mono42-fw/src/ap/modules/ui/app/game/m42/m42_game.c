@@ -671,6 +671,11 @@ static void runPlay(int i)
       play.is_paused = !play.is_paused;
       sel            = 0;
       hostQuiet();
+      if (play.is_paused && !play.is_error)
+      {
+        m42_vm_save_flush();                          // 런타임이 쥔 저장을 writer 로
+        m42EntSaveFlush(true);                        // 내장 게임은 이때 lfs 에 (멈춰도 메뉴라 티 나지 않는다)
+      }
       ignore         = mask;
       pressed        = 0;
     }
@@ -734,6 +739,7 @@ static void runPlay(int i)
         if (us > play.max_us) play.max_us = us;
         hostVibe();
         hostSound();
+        m42EntSaveFlush(false);                         // 내장 게임: 한참 조용할 때만 lfs 에
       }
     }
 
@@ -1070,6 +1076,10 @@ void cliCmd(cli_args_t *args)
                 play.frames ? (int)(host.snd_us_sum / play.frames) : 0, (int)host.snd_us_max);
       cliPrintf("vibe   : %d now, %d changes\n", (int)host.vibe, (int)host.vibe_cnt);
       cliPrintf("clock  : %s\n", host.clock_ok ? "RTC" : "not set (date() = nil)");
+      uint32_t sc, su; bool sd_;
+      m42EntSaveInfo(&sc, &su, &sd_);
+      cliPrintf("save   : %s, lfs writes %d, last %d us%s\n", gameGetInfo(play.cart) && gameGetInfo(play.cart)->where == GAME_BUILTIN ? "lfs" : "sd",
+                (int)sc, (int)su, sd_ ? ", pending" : "");
       if (play.err[0])
         cliPrintf("error  : %s\n", play.err);
     }

@@ -22,8 +22,8 @@
  *
  *   faultReset: 인터럽트 끄기 → 기록 → 리셋 원인 FAULT (watchdog scratch) → LED 10 Hz 2 초 → watchdog 리셋
  *
- * 기록은 .uninitialized_data (crt0 가 0 으로 지우지 않는다) 에 둔다. 리셋을 넘어 남는지는
- * 리셋 종류마다 보드에서 쟀다 (docs/23-fault.md).
+ * 기록은 SRAM 맨 끝 MONO42_FAULT_LOG_ADDR (앱 · 부트로더 링커가 같이 비워 둔다, 53) 에 둔다.
+ * 처음 (23) 에는 .uninitialized_data 였는데, 부트로더 (42) 를 지나면 부트로더의 .data 가 덮었다.
  * PC · LR 은 `arm-none-eabi-addr2line -f -e build/src/mono42-fw.elf <PC> <LR>` 로 푼다.
  *
  * task 칸: RTOS 가 없으므로 문맥을 적는다 — "main" 또는 "exc <번호>" (16 이상은 IRQ 번호 + 16).
@@ -45,7 +45,9 @@ static void faultPrint(void (*p_print)(const char *fmt, ...));
 void faultHardFaultC(uint32_t *p_stack);
 void faultPanic(const char *fmt, ...);
 
-static volatile fault_log_t __uninitialized_ram(fault_log);
+// SRAM 끝의 비워 둔 자리 (bsp/board/mono42.h). .uninitialized_data 는 리셋 뒤 부트로더의 .data 가 덮는다 (53)
+#define fault_log (*(volatile fault_log_t *)MONO42_FAULT_LOG_ADDR)
+_Static_assert(sizeof(fault_log_t) <= MONO42_NOINIT_SIZE, "fault_log_t must fit in the noinit area");
 
 static bool is_fault_boot = false;
 

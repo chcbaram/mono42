@@ -25,6 +25,7 @@
  *   목록       내장 게임 뒤에 SD 카드 게임 (53). 목록 보기는 「내장」「SD 카드」 머리줄로 나누고, 카드 보기는 SD 표를 붙인다.
  *              보기 거르기 = 전체 / 내장 / SD (nvs). SD 를 꽂고 빼면 게임 스레드에 다시 읽게 하고,
  *              목록이 바뀌면 (gameListGen) 고른 게임을 id 로 다시 찾는다. 긴 이름은 ".." 로 줄인다.
+ *              목록 보기의 머리줄에도 커서가 선다 — A 로 그 구역을 접고 편다 (nvs). 카드 보기는 접기와 상관없이 모두.
  *   설정       볼륨 · 보기
  *   정보       info 화면 (31 ~ 36 의 보드 정보). B 로 돌아온다
  *
@@ -40,6 +41,7 @@
 #define REPEAT_MS       120
 #define VIEW_NVS_NAME   "ui_view"
 #define FILTER_NVS_NAME "ui_filter"
+#define FOLD_NVS_NAME   "ui_fold"
 #define VIS_MAX         64                    // 보이는 게임 (game m42 의 M42_CART_MAX 와 같게)
 #define ROW_HEAD_FW     -1                    // 목록 보기 머리줄
 #define ROW_HEAD_SD     -2
@@ -84,6 +86,8 @@ enum { SET_VOLUME = 0, SET_VIEW, SET_CNT };
 
 
 static bool launcherModuleInit(void);
+static game_where_t headWhere(int k);
+static bool foldIs(game_where_t w);
 static void launcherModuleUpdate(void const *arg);
 #if CLI_USE(HW_ST7305)
 static void cliCmd(cli_args_t *args);
@@ -112,6 +116,8 @@ static uint32_t list_gen    = 0xFFFFFFFF;     // 마지막으로 본 gameListGen
 static char     sel_id[64];                   // 고른 게임 id — 목록이 바뀌어도 그 게임에 머문다
 static bool     pre_sd      = false;          // SD 가 붙어 있었다
 static int      sel         = 0;              // 고른 게임 (vis 자리)
+static int8_t   head_sel    = 0;              // 목록 보기 커서가 머리줄에 있으면 ROW_HEAD_*, 게임이면 0
+static uint8_t  fold_bits   = 0;              // 접은 구역 (1 << game_where_t)
 static int      list_top    = 0;              // 목록 보기 맨 윗줄 (rows 자리)
 static int      menu_sel    = 0;
 static int      set_sel     = 0;
@@ -136,6 +142,8 @@ bool launcherModuleInit(void)
     view = (view_t)v;
   if (nvsGet(FILTER_NVS_NAME, &v, sizeof(v)) && v < FILTER_CNT)
     filter = (filter_t)v;
+  if (nvsGet(FOLD_NVS_NAME, &v, sizeof(v)))
+    fold_bits = v & 3;
 #if CLI_USE(HW_ST7305)
   cliAdd("launcher", cliCmd);
 #endif
@@ -441,15 +449,27 @@ static void drawListView(void)
     int k = rows[list_top + r];
     int y = LIST_Y + r * LIST_ROW_H;
 
-    if (k < 0)                                        // 머리줄: 이름 + 가는 줄
+    if (k < 0)                                        // 머리줄: ▼/▶ 이름 (접혔으면 게임 수) + 가는 줄
     {
-      int x = gfxText(p_fb, 6, y + 2, GFX_FONT_TEXT, GFX_BLACK, k == ROW_HEAD_FW ? "내장" : "SD 카드");
-      gfxFill(p_fb, x + 6, y + LIST_ROW_H / 2, LIST_W - 14 - x - 6, 1, GFX_BLACK);
+      game_where_t w   = headWhere(k);
+      bool         hs  = k == head_sel;
+      gfx_color_t  c   = hs ? GFX_WHITE : GFX_BLACK;
+      char         hb[32];
+
+      if (foldIs(w))
+        snprintf(hb, sizeof(hb), "▶ %s (%d)", w == GAME_BUILTIN ? "내장" : "SD 카드", gameCountWhere(w));
+      else
+        snprintf(hb, sizeof(hb), "▼ %s", w == GAME_BUILTIN ? "내장" : "SD 카드");
+      if (hs)
+        gfxFill(p_fb, 4, y, LIST_W - 14, LIST_ROW_H - 2, GFX_BLACK);
+      int x = gfxText(p_fb, 6, y + 2, GFX_FONT_TEXT, c, hb);
+      if (x + 12 < LIST_W - 14)
+        gfxFill(p_fb, x + 6, y + LIST_ROW_H / 2, LIST_W - 14 - x - 6 - 4, 1, c);
       continue;
     }
     g = visInfo(k);
     fitText(g->title, LIST_W - 46, buf, sizeof(buf));
-    if (k == sel)
+    if (k == sel && head_sel == 0)
     {
       gfxFill(p_fb, 4, y, LIST_W - 14, LIST_ROW_H - 2, GFX_BLACK);
       gfxText(p_fb, 12, y + 2, GFX_FONT_TEXT, GFX_WHITE, buf);
@@ -471,9 +491,21 @@ static void drawListView(void)
   }
   gfxFill(p_fb, LIST_W, BAR_H + 2, 1, HINT_Y - BAR_H - 4, GFX_BLACK);
 
-  // 오른쪽: 표지 · 이름 · 정보
+  // 오른쪽: 머리줄이면 구역 안내, 게임이면 표지 · 이름 · 정보
   int x = LIST_W + (GFX_W - LIST_W - CARD_W) / 2;
   int y = 30;
+  if (head_sel != 0)
+  {
+    game_where_t w = headWhere(head_sel);
+    char         hb[48];
+
+    snprintf(hb, sizeof(hb), "%s 게임 %d 개", w == GAME_BUILTIN ? "내장" : "SD 카드", gameCountWhere(w));
+    gfxText(p_fb, x, 120, GFX_FONT_TEXT, GFX_BLACK, hb);
+    gfxText(p_fb, x, 146, GFX_FONT_TEXT, GFX_BLACK, foldIs(w) ? "A 로 펼칩니다" : "A 로 접습니다");
+    static const char *const hh[] = {"▲▼", "고르기", "A", "접기/펴기", "START", "메뉴", "SELECT", "카드", NULL};
+    drawHints(hh);
+    return;
+  }
   g = visInfo(sel);
   drawCover(vis[sel], x, y, CARD_W, CARD_H);
   gfxRoundFrame(p_fb, x - 2, y - 2, CARD_W + 4, CARD_H + 4, 2, 8, GFX_BLACK, GFX_WHITE);
@@ -653,13 +685,43 @@ static void soundStart(void)
     i2sWrite(ch, p_buf, frames * 2);
 }
 
-// 고른 게임의 줄이 보이게 (첫 게임이면 위의 머리줄까지)
+static game_where_t headWhere(int k)
+{
+  return k == ROW_HEAD_FW ? GAME_BUILTIN : GAME_SD;
+}
+
+static bool foldIs(game_where_t w)
+{
+  return (fold_bits >> w) & 1;
+}
+
+// 목록 보기 커서가 선 줄 (머리줄 또는 고른 게임)
+static int curRow(void)
+{
+  for (int r = 0; r < row_cnt; r++)
+  {
+    if (head_sel != 0 ? rows[r] == head_sel : rows[r] == sel)
+      return r;
+  }
+  return 0;
+}
+
+// 커서를 맞춘다: 머리줄이 없으면 게임에, 고른 게임이 접혀 안 보이면 그 구역 머리줄에
+static void cursorFix(void)
+{
+  bool is_head = row_cnt > 0 && rows[0] < 0;
+
+  if (!is_head)
+    head_sel = 0;
+  else if (head_sel == 0 && vis_cnt > 0 && foldIs(visInfo(sel)->where))
+    head_sel = visInfo(sel)->where == GAME_BUILTIN ? ROW_HEAD_FW : ROW_HEAD_SD;
+}
+
+// 고른 줄이 보이게 (구역 첫 게임이면 위의 머리줄까지)
 static void listScroll(void)
 {
-  int r = 0;
+  int r = curRow();
 
-  while (r < row_cnt && rows[r] != sel)
-    r++;
   if (r > 0 && rows[r - 1] < 0 && r - 1 < list_top)
     list_top = r - 1;
   if (r < list_top)
@@ -680,7 +742,31 @@ static void selSet(int p)
 static void selMove(int d)
 {
   if (vis_cnt > 0)
+  {
+    head_sel = 0;
     selSet((sel + d + vis_cnt) % vis_cnt);              // 맨 위 ↔ 맨 아래 이어짐
+    cursorFix();
+  }
+}
+
+// 목록 보기: 머리줄까지 줄 단위로 (맨 위 ↔ 맨 아래 이어짐)
+static void listMove(int d)
+{
+  int r;
+
+  if (row_cnt == 0)
+    return;
+  r = (curRow() + d + row_cnt) % row_cnt;
+  if (rows[r] < 0)
+  {
+    head_sel = rows[r];
+    listScroll();
+  }
+  else
+  {
+    head_sel = 0;
+    selSet(rows[r]);
+  }
 }
 
 // 보이는 게임 · 목록 줄을 다시 (목록 · 거르기가 바뀌었을 때). 고른 게임은 id 로 다시 찾는다
@@ -704,7 +790,8 @@ static void visBuild(void)
     pre_w = g->where;
     if (strcmp(g->id, sel_id) == 0)
       found = vis_cnt;
-    rows[row_cnt++] = (int8_t)vis_cnt;
+    if (!is_head || !foldIs(g->where))                 // 접은 구역은 목록 보기 줄에서만 뺀다
+      rows[row_cnt++] = (int8_t)vis_cnt;
     vis[vis_cnt++]  = i;
   }
   if (found >= 0)
@@ -712,9 +799,20 @@ static void visBuild(void)
   sel = constrain(sel, 0, cmax(vis_cnt - 1, 0));
   if (found >= 0 || sel_id[0] == 0)
     selSet(sel);
-  else
-    listScroll();
+  cursorFix();
+  listScroll();
   list_gen = gameListGen();
+}
+
+static void foldToggle(game_where_t w)
+{
+  uint8_t b;
+
+  fold_bits ^= 1 << w;
+  b = fold_bits;
+  if (!nvsSet(FOLD_NVS_NAME, &b, sizeof(b)))
+    logPrintf("[E_] launcher fold save\n");
+  visBuild();
 }
 
 static void filterSet(filter_t f)
@@ -766,6 +864,11 @@ static void handleKeys(uint32_t key)
       if (key & (1 << BTN_SELECT)) { viewSet(view == VIEW_CARD ? VIEW_LIST : VIEW_CARD); break; }
       if (vis_cnt == 0)
         break;
+      if (view == VIEW_LIST && head_sel != 0 && (key & (1 << BTN_A)))
+      {
+        foldToggle(headWhere(head_sel));
+        break;
+      }
       if (key & (1 << BTN_A))
       {
         // 불러오기 (CUBE 0.8 초) 동안 멈춘 것처럼 보이지 않게 팝업을 먼저 보낸다.
@@ -789,8 +892,8 @@ static void handleKeys(uint32_t key)
       }
       else
       {
-        if (key & (1 << BTN_UP))   selMove(-1);
-        if (key & (1 << BTN_DOWN)) selMove(+1);
+        if (key & (1 << BTN_UP))   listMove(-1);
+        if (key & (1 << BTN_DOWN)) listMove(+1);
       }
       break;
 

@@ -3,7 +3,7 @@
  *
  * 공용 fs.h (181 개 프로젝트 판) 그대로. 설정 저장 nvs.c 가 이 위에서 돈다. 게임 · 큰 파일은 SD (32).
  *
- * 자리는 플래시 맨 끝 user 영역의 앞 60 KB (HW_FS_FLASH_OFFSET). 마지막 4 KB 는 `flash test` 몫이다.
+ * 자리는 플래시 맨 끝 user 영역의 앞 508 KB (HW_FS_FLASH_OFFSET, 53 에서 60 → 508 KB). 마지막 4 KB 는 `flash test` 몫이다.
  * 파일은 닫거나 sync 하는 순간에 한꺼번에 바뀐다. 그 전에 전원이 끊기면 앞의 내용이 남는다.
  *
  * ★ 지우기 4 KB 에 50 ms 동안 인터럽트가 막힌다 (24). 게임 · 소리가 도는 중에는 쓰지 않는다.
@@ -45,7 +45,7 @@ static lfs_t       lfs;
 
 static uint32_t read_buf[FS_CACHE_SIZE / 4];
 static uint32_t prog_buf[FS_CACHE_SIZE / 4];
-static uint32_t lookahead_buf[2];                     // 8 B = 64 블록. 지금은 15 블록
+static uint32_t lookahead_buf[4];                     // 16 B = 128 블록. 지금은 127 블록 (508 KB, 53)
 
 static const struct lfs_config cfg =
 {
@@ -426,17 +426,19 @@ void cliFs(cli_args_t *args)
     ret = true;
   }
 
-  if (args->argc == 1 && args->isStr(0, "list") && is_init)
+  if (args->argc >= 1 && args->argc <= 2 && args->isStr(0, "list") && is_init)
   {
     struct lfs_info info;
     lfs_dir_t       dir;
 
-    if (lfs_dir_open(&lfs, &dir, "/") == LFS_ERR_OK)
+    if (lfs_dir_open(&lfs, &dir, args->argc == 2 ? args->getStr(1) : "/") == LFS_ERR_OK)
     {
       while (lfs_dir_read(&lfs, &dir, &info) > 0)
       {
         if (info.type == LFS_TYPE_REG)
           cliPrintf("%6u  %s\n", (unsigned)info.size, info.name);
+        else if (info.name[0] != '.')
+          cliPrintf("        %s/\n", info.name);             // 폴더 (내장 게임 저장 save/, 53)
       }
       lfs_dir_close(&lfs, &dir);
     }
@@ -466,7 +468,7 @@ void cliFs(cli_args_t *args)
   if (!ret)
   {
     cliPrintf("fs info\n");
-    cliPrintf("fs list\n");
+    cliPrintf("fs list [dir]\n");
     cliPrintf("fs test         (power cut simulation in PSRAM)\n");
     cliPrintf("fs format yes   (erase all settings)\n");
   }

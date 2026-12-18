@@ -31,7 +31,8 @@
 #define PICO_FLASH_SPI_CLKDIV 2
 #endif
 // 플래시 배치 (40, 2026-12-18 A안 — 사용자 결정). XIP_BASE (0x1000_0000) 부터의 오프셋
-//   부트로더 256 KB · 앱 2944 KB · 업데이트 받는 슬롯 3 MB · 자산 2 MB · 게임 (littlefs) · 설정 nvs 64 KB
+//   부트로더 256 KB · 앱 2944 KB · 업데이트 받는 슬롯 3 MB · 자산 2 MB · 게임 (littlefs) · 설정 · 저장 lfs 512 KB
+//   lfs 는 2026-12-19 64 → 512 KB (내장 게임 저장, 53 — 사용자 결정). 게임 영역 끝에서 뗐다
 //   부트로더는 2026-12-18 128 → 256 KB (LCD · BLE 복구 · SD 업데이트 자리, 사용자 결정). 앱에서 떼어 뒤 자리는 그대로
 //   앱이 0x040000 으로 옮기기 전 (42) 에는 앱이 0 에서 시작한다
 //   ★ 부트로더 (mono42-boot) 에도 같은 헤더가 있다. 바꾸면 둘 다
@@ -41,7 +42,7 @@
 #define MONO42_FLASH_ASSET_OFS   0x620000
 #define MONO42_FLASH_ASSET_SIZE  0x200000
 #define MONO42_FLASH_GAME_OFS    0x820000
-#define MONO42_FLASH_NVS_OFS     0xFF0000
+#define MONO42_FLASH_NVS_OFS     0xF80000
 
 // pico_cmake_set_default PICO_FLASH_SIZE_BYTES = (16 * 1024 * 1024)
 #ifndef PICO_FLASH_SIZE_BYTES
@@ -136,5 +137,12 @@
 #define MONO42_VIB_EN_PIN       20
 #define MONO42_VBUS_DET_PIN     24
 #define MONO42_CHG_STAT_PIN     40
+
+// --- 리셋을 넘어 남기는 RAM (00-context 2026-12-19) ---
+// SRAM 맨 끝 256 B. 앱 · 부트로더 모두 링커 RAM 길이를 MONO42_NOINIT_ADDR - 0x20000000 (= 0x7FF00) 으로 줄여
+// 아무도 쓰지 않는다 (src/CMakeLists.txt 의 pico_set_linker_script_var). 부트로더를 지나도 앱의 폴트 기록이 남는다.
+#define MONO42_NOINIT_ADDR      0x2007FF00
+#define MONO42_NOINIT_SIZE      256
+#define MONO42_FAULT_LOG_ADDR   MONO42_NOINIT_ADDR      // fault_log_t (112 B)
 
 #endif

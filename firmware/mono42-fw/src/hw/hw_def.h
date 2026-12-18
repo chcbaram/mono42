@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261219R47"
+#define _DEF_FIRMWATRE_VERSION    "V261219R48"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 #define _DEF_DEV_MODE             HW_DEV_MODE_APP
@@ -77,11 +77,11 @@
 #define      HW_FLASH_SIZE          (16*1024*1024)
 #define      HW_FLASH_SECTOR_SIZE   4096              // 지우기 단위
 #define      HW_FLASH_PAGE_SIZE     256               // 쓰기 단위
-#define      HW_FLASH_USER_BEGIN    0xFF0000          // 맨 끝 64 KB — 설정 저장 등
-#define      HW_FLASH_USER_SIZE     0x010000
+#define      HW_FLASH_USER_BEGIN    0xF80000          // 맨 끝 512 KB — 설정 · 게임 저장 (53 에서 64 → 512 KB)
+#define      HW_FLASH_USER_SIZE     0x080000
 #define      HW_FLASH_TEST_ADDR     0xFFF000          // `flash test` 전용 (user 맨 끝 4 KB)
 
-//-- FS — littlefs, 설정 저장 (36). user 영역에서 flash test 몫을 뺀 60 KB. ★ 자리를 바꾸면 설정이 지워진다
+//-- FS — littlefs, 설정 (36) · 내장 게임 저장 (53). user 영역에서 flash test 몫을 뺀 508 KB. ★ 자리를 바꾸면 설정이 지워진다
 #define _USE_HW_FS
 #define      HW_FS_FLASH_OFFSET     HW_FLASH_USER_BEGIN
 #define      HW_FS_MAX_SIZE         (HW_FLASH_TEST_ADDR - HW_FLASH_USER_BEGIN)

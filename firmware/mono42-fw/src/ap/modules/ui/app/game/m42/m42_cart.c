@@ -2,6 +2,7 @@
 #include "mem.h"
 #include "service/storage/storage.h"
 #include "ff.h"
+#include "fs.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -15,7 +16,10 @@
  *   파일     m42EntOpen(i) 뒤로 reader (require · save.m42) · writer (save.m42) · stream (음성) 이 그 카트를 본다.
  *            내장은 표에서, 없으면 SD /games/<id>/ (저장). SD 는 처음 읽을 때 PSRAM 에 통째로 올려 두고
  *            m42EntClose() 에서 비운다 (require 가 돌려받은 버퍼는 그때까지 유효해야 한다 — m42.h).
- *   저장     save.m42 는 /games/<폴더>/save.m42 (내장 게임은 폴더 = id). SD 가 없으면 쓰지 못한다 (게임 안에만).
+ *   저장     SD 게임: /games/<폴더>/save.m42. 내장 게임: 플래시 lfs save/<id>.m42 (SD 없이도 남는다).
+ *            lfs 쓰기는 두 코어를 멈춰 (지우기가 끼면 수십 ms) 바로 쓰지 않고 RAM 에 모았다가
+ *            일시정지 · 끝 · SAVE_QUIET_MS 동안 바뀌지 않았을 때만 쓴다 (m42EntSaveFlush). 머리 = 길이 · crc (nvs 와 같은 방식,
+ *            닫을 때 한꺼번에 바뀐다).
  *   표지     카트의 cover (cart.json "cover", 내장은 cover.pbm) → 없으면 SD 게임은 찍어 둔 .cover.pbm
  *            (머리 주석에 진입 파일 크기 · 시각 — 게임이 바뀌면 다시 찍는다).
  *
@@ -29,6 +33,16 @@
 #define RFILE_MAX       24                    // 한 게임이 읽어 둘 파일 수
 #define COVER_FILE      ".cover.pbm"          // 찍어 둔 표지 (studio 도구는 '.' 파일을 건너뛴다)
 #define COVER_FILE_MAX  (GAME_COVER_STRIDE * GAME_COVER_H + 128)
+#define SAVE_DIR        "save"                // lfs 안 내장 게임 저장 폴더
+#define SAVE_MAGIC      0x5653344DU           // "M4SV"
+#define SAVE_QUIET_MS   10000                 // 게임 중에는 이만큼 바뀌지 않았을 때만 lfs 에 쓴다
+
+typedef struct
+{
+  uint32_t magic;
+  uint32_t length;
+  uint32_t crc;
+} save_head_t;
 
 
 typedef struct
@@ -57,6 +71,12 @@ static FIL         st_file;                   // 음성 stream 이 열어 둔 �
 static char        st_path[STORAGE_PATH_MAX];
 static bool        st_open = false;
 static char        path_buf[STORAGE_PATH_MAX];
+static char       *save_buf  = NULL;         // 내장 게임 저장 (PSRAM). 읽었거나 받은 것
+static uint32_t    save_len  = 0;
+static bool        save_dirty = false;
+static uint32_t    save_ms   = 0;             // 마지막으로 받은 때
+static uint32_t    save_cnt  = 0;             // lfs 에 쓴 횟수
+static uint32_t    save_us   = 0;             // 마지막 lfs 쓰기 시간
 static uint32_t    scan_ms  = 0;
 static int         scan_err = 0;              // 마지막 읽기에서 건너뛴 폴더 (cart.json 이 없거나 깨짐)
 
@@ -322,6 +342,10 @@ int m42EntCurrent(void)
 
 void m42EntClose(void)
 {
+  m42EntSaveFlush(true);
+  memFree(save_buf);
+  save_buf = NULL;
+  save_len = 0;
   for (int k = 0; k < rfile_cnt; k++)
     memFree(rfile[k].buf);
   rfile_cnt = 0;
@@ -358,6 +382,89 @@ static char *sdReadAll(const char *full, size_t *p_len)
   return buf;
 }
 
+// ── 내장 게임 저장 (lfs) ──
+
+static void savePath(const m42_ent_t *e, char *out, size_t n)
+{
+  snprintf(out, n, SAVE_DIR "/%s.m42", e->info.id);
+}
+
+// lfs 에서 읽어 save_buf 에 (한 번). 없거나 깨졌으면 NULL — 새 게임
+static const char *saveLoad(const m42_ent_t *e, size_t *len)
+{
+  fs_t        file;
+  save_head_t head;
+  char        name[M42_ENT_STR + 16];
+  char       *p;
+
+  if (save_buf != NULL)
+  {
+    *len = save_len;
+    return save_buf;
+  }
+  savePath(e, name, sizeof(name));
+  if (!fsIsExist(name) || !fsFileOpen(&file, name))
+    return NULL;
+  p = NULL;
+  if (fsFileRead(&file, (uint8_t *)&head, sizeof(head)) == sizeof(head) && head.magic == SAVE_MAGIC &&
+      head.length <= M42_SAVE_MAX && (p = memMalloc(head.length + 1)) != NULL)
+  {
+    if (fsFileRead(&file, (uint8_t *)p, head.length) != (int32_t)head.length || lfs_crc(0xFFFFFFFF, p, head.length) != head.crc)
+    {
+      logPrintf("[E_] m42 save %s: broken\n", name);
+      memFree(p);
+      p = NULL;
+    }
+  }
+  fsFileClose(&file);
+  if (p == NULL)
+    return NULL;
+  p[head.length] = 0;
+  save_buf = p;
+  save_len = head.length;
+  *len     = save_len;
+  return save_buf;
+}
+
+// 모아 둔 저장을 lfs 에. force = 일시정지 · 끝 (아니면 SAVE_QUIET_MS 동안 조용할 때만)
+void m42EntSaveFlush(bool force)
+{
+  const m42_ent_t *e = m42EntGet(cur);
+  fs_t             file;
+  save_head_t      head;
+  char             name[M42_ENT_STR + 16];
+  bool             ok;
+  uint32_t         t0;
+
+  if (!save_dirty || e == NULL || e->builtin == NULL || (!force && millis() - save_ms < SAVE_QUIET_MS))
+    return;
+  save_dirty = false;
+  t0 = micros();
+  savePath(e, name, sizeof(name));
+  if (!fsIsDir(SAVE_DIR))
+    fsMakeDir(SAVE_DIR);
+  head.magic  = SAVE_MAGIC;
+  head.length = save_len;
+  head.crc    = lfs_crc(0xFFFFFFFF, save_buf, save_len);
+  ok = fsFileOpen(&file, name);
+  if (ok)
+  {
+    ok = fsFileWrite(&file, (uint8_t *)&head, sizeof(head)) == sizeof(head) &&
+         fsFileWrite(&file, (uint8_t *)save_buf, save_len) == (int32_t)save_len;
+    ok = fsFileClose(&file) && ok;                 // 닫을 때 한꺼번에 바뀐다 (앞 저장은 남는다)
+  }
+  save_us = micros() - t0;
+  save_cnt++;
+  logPrintf("[%s] m42 save %s %d B, %d us\n", ok ? "OK" : "E_", name, (int)save_len, (int)save_us);
+}
+
+void m42EntSaveInfo(uint32_t *p_cnt, uint32_t *p_us, bool *p_dirty)
+{
+  *p_cnt   = save_cnt;
+  *p_us    = save_us;
+  *p_dirty = save_dirty;
+}
+
 const char *m42EntRead(const char *path, size_t *len)
 {
   const m42_ent_t  *e = m42EntGet(cur);
@@ -372,6 +479,8 @@ const char *m42EntRead(const char *path, size_t *len)
     *len = (size_t)(f->end - f->src);
     return f->src;
   }
+  if (e->builtin != NULL)                          // 내장 게임은 표에 없는 것 중 저장만 (lfs)
+    return strcmp(path, M42_SAVE_FILE) == 0 ? saveLoad(e, len) : NULL;
   for (int k = 0; k < rfile_cnt; k++)
   {
     if (strcmp(rfile[k].name, path) == 0)
@@ -412,6 +521,19 @@ int m42EntWrite(const char *path, const char *data, size_t len)
 {
   const m42_ent_t *e = m42EntGet(cur);
 
+  if (e != NULL && e->builtin != NULL)
+  {
+    char *p;
+    if (!cur_save || strcmp(path, M42_SAVE_FILE) != 0 || (p = memMalloc(len ? len : 1)) == NULL)
+      return -1;
+    memcpy(p, data, len);
+    memFree(save_buf);
+    save_buf   = p;
+    save_len   = len;
+    save_dirty = true;
+    save_ms    = millis();
+    return 0;
+  }
   if (e == NULL || !cur_save || !storageIsReady() || !sdPath(e, path, path_buf, sizeof(path_buf)))
     return -1;
   sdMakeDirs(path_buf);

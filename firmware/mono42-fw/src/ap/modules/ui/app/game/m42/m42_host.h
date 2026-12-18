@@ -80,6 +80,8 @@ void    m42EntClose(void);                    // 읽어 둔 파일을 비운다 
 int     m42EntCurrent(void);
 const char *m42EntRead(const char *path, size_t *len);
 int     m42EntWrite(const char *path, const char *data, size_t len);
+void    m42EntSaveFlush(bool force);         // 내장 게임 저장을 lfs 에 (force = 일시정지 · 끝)
+void    m42EntSaveInfo(uint32_t *p_cnt, uint32_t *p_us, bool *p_dirty);
 int     m42EntStream(const char *path, uint32_t offset, void *buf, uint32_t len);
 bool    m42CoverFromPbm(uint8_t *dst, const char *src, const char *end);
 bool    m42EntCoverLoad(int i, uint8_t *dst, int *how);   // how 1 = 카트 표지, 2 = 찍어 둔 것
