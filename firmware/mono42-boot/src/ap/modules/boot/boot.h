@@ -48,5 +48,19 @@ boot_result_t bootCheckApp(void);                       // 지금 앱을 다시 
 const char   *bootResultStr(boot_result_t result);
 uint32_t      bootCrc32(const uint8_t *p_data, uint32_t length);   // CRC32 (zlib)
 
+/*
+ * 진행 표시 (46) — cmd (process/cmd_boot.c) 가 상태만 남기고, 그리기는 boot 모듈 update 가 한다 (100 ms 마다 · 바뀔 때만).
+ * cmd 처리 안에서 그리면 그동안 USB 가 멈춘다 (weact-h750-boot ui.c 와 같은 나눔).
+ * offset · len 은 대상 영역 안의 오프셋 (FW 는 TAG 섹터가 0).
+ */
+#define BOOT_PROG_BLK_SIZE  0x10000                     // 블록 지도 한 칸 = 64 KB (download.py 의 비교 단위)
+#define BOOT_PROG_BLK_MAX   48                          // FW 2944 KB = 46 칸
+
+void bootProgBegin(uint8_t target, uint32_t size);      // FW_BEGIN
+void bootProgErase(uint32_t offset, uint32_t len);      // FW_ERASE 가 끝났다
+void bootProgWrite(uint32_t offset, uint32_t len);      // FW_WRITE 가 끝났다
+void bootProgEnd(bool ok, const char *msg);             // FW_END (msg = 결과 · 실패 원인)
+void bootProgFail(const char *msg);                     // 도중 실패 (지우기 · 쓰기)
+
 
 #endif

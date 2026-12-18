@@ -211,6 +211,7 @@ void cmdBootFirmBegin(cmd_t *p_cmd)
     wr_target = target;
     wr_bytes  = 0;
     wr_ms     = millis();
+    bootProgBegin(target, size);
     logPrintf("[  ] cmd : begin %s %d bytes\n", target == BOOT_TARGET_FW ? "fw" : "asset", (int)size);
   }
 
@@ -246,7 +247,15 @@ void cmdBootFirmErase(cmd_t *p_cmd)
       err_code = ERR_BOOT_FLASH_ERASE;
   }
   if (err_code != OK)
+  {
     logPrintf("[E_] cmd : erase 0x%X %d bytes\n", (int)offset, (int)len);
+    if (wr_length > 0)
+      bootProgFail(err_code == ERR_BOOT_FLASH_ERASE ? "flash erase" : "erase range");
+  }
+  else
+  {
+    bootProgErase(offset, len);
+  }
   (void)pre_time;
 
   cmdSendResp(p_cmd, p_packet->cmd, err_code, NULL, 0);
@@ -277,6 +286,10 @@ void cmdBootFirmWrite(cmd_t *p_cmd)
     else
       wr_bytes += n;
   }
+  if (err_code == OK)
+    bootProgWrite(offset, n);
+  else if (wr_length > 0)
+    bootProgFail(err_code == ERR_BOOT_FLASH_WRITE ? "flash write" : "write range");
 
   cmdSendResp(p_cmd, p_packet->cmd, err_code, NULL, 0);
 }
@@ -362,12 +375,17 @@ void cmdBootFirmEnd(cmd_t *p_cmd)
 
     if (result == BOOT_JUMP)
     {
+      char msg[40];
+
       resp[0] = p_tag->size;
       resp[1] = p_tag->crc;
+      snprintf(msg, sizeof(msg), "OK %.31s", p_tag->ver);
+      bootProgEnd(true, msg);
     }
     else
     {
       err_code = result == BOOT_STAY_BAD_CRC ? ERR_BOOT_FW_CRC : ERR_BOOT_INVALID_FW;
+      bootProgEnd(false, bootResultStr(result));
     }
     logPrintf("[%s] cmd : end fw %s, wrote %d bytes, %d ms\n", err_code == OK ? "OK" : "E_",
               bootResultStr(result), (int)wr_bytes, (int)(millis() - wr_ms));
@@ -376,6 +394,14 @@ void cmdBootFirmEnd(cmd_t *p_cmd)
   {
     resp[0] = (uint32_t)wr_length;
     resp[1] = bootCrc32((const uint8_t *)(XIP_BASE + area_tbl[wr_target].ofs), (uint32_t)wr_length);
+
+    // 화면용 판정 (46): M42A 머리의 crc (머리 48 B 뒤 전부) 를 본다. 응답은 그대로 — PC 가 전체 crc 로 견준다
+    const uint32_t *p_head = (const uint32_t *)(XIP_BASE + area_tbl[wr_target].ofs);
+    bool            ok     = p_head[0] == 0x4132344D && p_head[3] == (uint32_t)wr_length &&   // "M42A", size
+                             bootCrc32((const uint8_t *)p_head + 48, (uint32_t)wr_length - 48) == p_head[4];
+    char            msg[40];
+    snprintf(msg, sizeof(msg), ok ? "OK crc %08X" : "asset crc FAIL", (unsigned)resp[1]);
+    bootProgEnd(ok, msg);
     logPrintf("[OK] cmd : end asset crc %08X, wrote %d bytes, %d ms\n", (unsigned)resp[1], (int)wr_bytes,
               (int)(millis() - wr_ms));
   }

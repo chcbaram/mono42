@@ -79,7 +79,10 @@ bool cdcIsConnect(uint8_t ch)
 uint32_t cdcAvailable(uint8_t ch)
 {
   if (ch >= CDC_MAX_CH) return 0;
-  return (rx_cache[ch].tail - rx_cache[ch].head) + tud_cdc_n_available(ch);
+  // 캐시에 남아 있으면 그것만 알린다 (바이트마다 부르므로 TinyUSB 잠금을 건너뛴다). 비면 FIFO 를 본다
+  if (rx_cache[ch].tail > rx_cache[ch].head)
+    return rx_cache[ch].tail - rx_cache[ch].head;
+  return tud_cdc_n_available(ch);
 }
 
 uint8_t cdcRead(uint8_t ch)

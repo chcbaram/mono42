@@ -86,6 +86,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-19 | **USB 다운로드는 64 KB 블록 CRC 를 먼저 견줘 바뀐 블록만** 쓴다. 앱이 돌면 앱이 FW_CRC 에 답해 같으면 리셋하지 않는다. FW 는 TAG 섹터를 BEGIN 에서 지우고 맨 마지막에 쓴다 | 같은 것을 다시 굽는 일이 잦다 (시험). 끊겨도 TAG 가 없어 부트로더에 머문다 ([43](43-usb-download.md)) |
 | 2026-12-19 | **RTOS 없는 부트로더의 `delay()` · `cliKeepLoop()` 은 `cliLoopIdle()` → `moduleUpdate()` 를 돌린다**. 공용 `cli` 에 weak `cliLoopIdle()`, 공용 `module.c` 는 모듈마다 재진입을 막는다 | 바쁜 대기 동안 USB · 화면 · cmd 가 멈췄다. qmk-link 에서 같은 문제를 푼 방식 (목록 한 군데 · is_busy). 앱은 osDelay 라 그대로 (사용자 확인, [43](43-usb-download.md) 4절) |
 | 2026-12-19 | **CDC 받기는 `cdc.c` 에서 64 B 씩 몰아 읽는다** (공용 API 그대로) | 1 바이트씩 `tud_cdc_n_read` 가 바이트당 ~5 µs, 4 KB 패킷 21.5 → 9.3 ms ([43](43-usb-download.md) 5절) |
+| 2026-12-19 | **부트로더 진행 표시는 상태 (cmd) 와 그리기 (boot 모듈, 100 ms · 바뀔 때만) 를 나누고, % 와 함께 64 KB 블록 지도를 그린다. 부트로더는 LCD TE 동기를 끈다** | cmd 처리 안에서 그리면 USB 가 멈춘다 (weact-h750-boot 와 같다). 바뀐 블록만 쓰므로 % 만으로는 무엇을 썼는지 모른다 (사용자 결정). TE 동기는 최대 ~37 ms 바쁜 대기라 받는 동안 1/3 을 잃는다 ([46](46-boot-progress.md)) |
 
 ## 4. 하지 않기로 한 것
 
