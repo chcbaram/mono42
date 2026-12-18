@@ -121,6 +121,10 @@ typedef struct
 } game_stat_t;
 
 void     gameGetStat(game_stat_t *p_st);
+// 터치 · 기울기 넣기 (62): ms > 0 이면 그동안만, 0 이면 풀 때까지. Release 로 실제 값으로 돌아간다
+void     gameInjectTouch(bool down, int x, int y, uint32_t ms);
+void     gameInjectTilt(int x_mg, int y_mg, int z_mg, uint32_t ms);
+void     gameInjectRelease(bool touch, bool tilt);
 uint32_t gameLogRead(char *buf, uint32_t max);               // 게임의 print · log · 오류 줄 ('\n' 끝, 줄 단위). 없으면 0
 uint32_t gameLogDropped(void);                               // 고리가 차서 버린 줄 수
 

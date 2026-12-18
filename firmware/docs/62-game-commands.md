@@ -1,6 +1,6 @@
-# 62 게임 명령 — RUN · STOP · SHOT · KEY · STAT · LOG
+# 62 게임 명령 — RUN · STOP · SHOT · KEY · STAT · LOG · TOUCH · TILT
 
-2026-12-19 · V261219R5
+2026-12-19 · V261219R5 (TOUCH · TILT 는 R6)
 
 studio 가 CDC 1 패킷으로 기기에서 게임을 돌리고 · 멈추고 · 화면을 받고 · 버튼을 넣고 · 통계와 로그를 보게 했다 ("Push & run").
 패킷 · 대역은 [60](60-device-protocol.md), 게임 넣기는 [61](61-file-transfer.md).
@@ -12,6 +12,7 @@ studio 가 CDC 1 패킷으로 기기에서 게임을 돌리고 · 멈추고 · �
 | RUN 0x0300 · STOP 0x0301 | `gameRun` · `gameStop`. 시작 · 끝은 60 의 GAME_START · GAME_END |
 | SHOT 0x0302 | **지금 화면** (런처 · 일시정지 메뉴 · 오류 화면 포함) — 400×300 1 비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정 (`m42_fb` 와 같은 형식, 15000 B). offset 0 에서 찍고 조각으로 |
 | KEY 0x0303 | 버튼 mask + 시간: ms 만큼 눌렀다 뗀다 · ms 0 = 누르고 있기 · mask 0 = 모두 뗌 (CLI `key` · `hold` 와 같은 `inputKey` · `inputHold`) |
+| TOUCH 0x0306 · TILT 0x0307 | 터치 · 기울기 값을 넣는다 (R6). 넣는 동안 실제 터치 · IMU 를 가린다. ms 뒤 · mode 0 · 새 게임 시작 때 풀린다. CLI `m42 touch x y [ms]` · `m42 tilt x y z [ms]` · `m42 touch\|tilt off` |
 | STAT 0x0304 · STAT_EVENT 0x0305 | 도는 게임 통계 68 B. STAT_EVENT 로 주기 (100 ms 이상) 를 주면 DEV_EVENT 6 GAME_STAT 으로 |
 | GAME_LOG (DEV_EVENT 5) | 게임의 `print` · `log` · 런타임 오류 (traceback 포함) 줄. PING 이 살아 있을 때만 보내고 아니면 버린다 |
 | DEV_INFO | flags b3 GAME = 1 |
@@ -41,6 +42,10 @@ cmd 스레드 (코어 0)  cmdDevProcess → cmdFileProcess → cmdGameProcess �
 | 0x0303 | KEY | mask u8 · ms u16 | — |
 | 0x0304 | STAT | — | game_stat 68 B (아래) |
 | 0x0305 | STAT_EVENT | period_ms u16 (0 = 끔) | — |
+| 0x0306 | TOUCH | mode u8 · x i16 · y i16 · ms u16 (7 B) | — (짧으면 BAD_ARG 0x0068) |
+| 0x0307 | TILT | mode u8 · x · y · z i16 (mg) · ms u16 (9 B) | — |
+
+TOUCH · TILT: mode 0 = 풀기 (실제 값으로 돌아감), 1 = 넣기. ms 0 = 풀 때까지, 아니면 ms 뒤 저절로 풀린다. 게임이 돌지 않을 때도 받지만 효과는 없고, 게임을 시작하면 지운다. 터치 횟수 (`touch_cnt`) 는 넣은 값이든 실제 값이든 앞 프레임과 견줘 누른 순간에 센다.
 
 KEY mask 비트: 0 up · 1 down · 2 left · 3 right · 4 a · 5 b · 6 start · 7 select (`m42_btn_set` 과 같다). 일시정지는 SELECT+START (0xC0) 를 같이 누른다.
 
@@ -79,18 +84,24 @@ update · draw 를 나눈 시간과 Lua 명령 수 (ops) 는 없다 — 기기�
 | 오류 순간 PING (100 ms 마다) | 최악 1 ms |
 | 리셋 직후 RUN · 로그 (포트를 혼자 쓸 때) ×2 | GAME_START · 로그 · 오류 · STOP 모두 정상 |
 
+| TILT (R6) tiltball, 600 0 800 mg 2.5 초 | 공이 오른쪽 벽까지 굴러감. `m42 stat` 입력 줄 `tilt OK 600 0 800` → 2.5 초 뒤 실제 IMU (-11 -11 -974) |
+| TOUCH (R6) bugtap, 120 ms 탭 × 3 → ms 0 누르고 있기 → off | 횟수 3 → 4 → 4 (뗄 때 그대로), 좌표 50,60 |
+
 시험 게임 `/games/m42log` 는 지웠다.
+
+기울기 넣기 전 · 후: ![](images/62-tilt.png)
 
 화면: ![](images/62-pause.png)
 
 ## 4. 막혔던 곳
 
 - **PING 응답이 사라짐** (오류 순간 · 리셋 직후 시험에서 몇 번) — 펌웨어가 아니라 **studio 가 같은 CDC 1 을 열고 있었다** (lsof). macOS 는 두 쪽이 데이터를 나눠 가진다. studio (Rust serialport) 는 독점 열기지만 PC 도구 (pyserial) 는 아니어서, 도구가 먼저 열면 studio 가 뒤에 열 수 있었다 → `dev.py` (files · game 이 씀) · `download.py` 를 `exclusive=True` 로. 이제 겹치면 바로 Resource busy (「studio 가 쥐고 있을 수 있음」).
+- **TOUCH 를 넣어도 터치 횟수가 늘지 않음** (R6 첫 판) — 넣은 값으로 `host.touch_down` 을 덮어쓴 뒤에 실제 값 기준으로 누른 순간을 세고 있었다. 실제 · 넣은 값을 먼저 고른 뒤 앞 프레임과 견줘 세도록 바꿨다.
 - `game_stat` 의 `host` (소리 통계) 가 `gameGetStat` 보다 뒤에 정의돼 있어 함수를 파일 끝으로 옮겼다.
 
 ## 5. 확인 필요
 
 - 로그가 많은 게임 (매 프레임 print) 에서 고리 4 KB · 이벤트 크기로 버려지는 줄 (`log_drop`).
 - SHOT 이 게임 프레임을 늦추는지 (패널 버퍼 복사 37 KB · 되돌리기 — cmd 스레드는 코어 0, 게임은 코어 1).
-- TOUCH · TILT 넣기 (studio 다음 판).
+- studio 쪽 TOUCH · TILT 사용 (시뮬레이터 패드 · 마우스를 기기로).
 - studio Push & run (63).

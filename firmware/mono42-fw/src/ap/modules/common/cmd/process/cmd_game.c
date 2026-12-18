@@ -170,6 +170,32 @@ bool cmdGameProcess(cmd_t *p_cmd)
       cmdSendResp(p_cmd, GAME_CMD_STAT_EVENT, CMD_OK, NULL, 0);
       break;
 
+    case GAME_CMD_TOUCH:                            // [mode u8][x i16][y i16][ms u16]
+    case GAME_CMD_TILT:                             // [mode u8][x i16][y i16][z i16][ms u16]
+    {
+      cmd_packet_t *pkt  = &p_cmd->packet;
+      bool          tilt = pkt->cmd == GAME_CMD_TILT;
+      int16_t       v[3] = {0, 0, 0};
+      uint16_t      ms;
+      uint32_t      need = tilt ? 9 : 7;
+
+      if (pkt->length < need)
+      {
+        cmdSendResp(p_cmd, pkt->cmd, ERR_FILE_BAD_ARG, NULL, 0);
+        break;
+      }
+      memcpy(v, &pkt->data[1], tilt ? 6 : 4);
+      memcpy(&ms, &pkt->data[need - 2], 2);
+      if (pkt->data[0] == 0)
+        gameInjectRelease(!tilt, tilt);
+      else if (tilt)
+        gameInjectTilt(v[0], v[1], v[2], ms);
+      else
+        gameInjectTouch(true, v[0], v[1], ms);
+      cmdSendResp(p_cmd, pkt->cmd, CMD_OK, NULL, 0);
+      break;
+    }
+
     default:
       if (p_cmd->packet.cmd >= 0x0300 && p_cmd->packet.cmd <= 0x03FF)
       {

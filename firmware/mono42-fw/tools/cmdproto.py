@@ -59,6 +59,7 @@ FILE_CMD_SAVE_GET, FILE_CMD_SAVE_PUT, FILE_CMD_SAVE_DEL = 0x0218, 0x0219, 0x021A
 
 #-- 게임 (62, docs/62-game-commands.md · 펌웨어 cmd_game.h)
 GAME_CMD_RUN, GAME_CMD_STOP, GAME_CMD_SHOT, GAME_CMD_KEY, GAME_CMD_STAT, GAME_CMD_STAT_EVENT = range(0x0300, 0x0306)
+GAME_CMD_TOUCH, GAME_CMD_TILT = 0x0306, 0x0307
 GAME_SHOT_BYTES = 15000
 GAME_BTN = ("up", "down", "left", "right", "a", "b", "start", "select")
 GAME_STATE = ("idle", "run", "pause", "error")

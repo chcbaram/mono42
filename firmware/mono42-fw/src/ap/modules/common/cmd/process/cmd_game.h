@@ -8,6 +8,7 @@
  *   SHOT             지금 화면 (런처 포함) — 400x300 1 비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정 (m42_fb 와 같다)
  *   KEY              버튼 누르기 (시간) · 누르고 있기 · 떼기
  *   STAT · STAT_EVENT 도는 게임 통계 (요청 · 주기 이벤트 DEV_EVENT GAME_STAT)
+ *   TOUCH · TILT     터치 · 기울기 넣기 (ms 동안 또는 풀 때까지) — 실제 값을 가린다
  *   로그             게임의 print · log · 오류 줄 → DEV_EVENT GAME_LOG (PING 이 살아 있을 때만)
  */
 #include "ap_def.h"
@@ -20,6 +21,8 @@
 #define GAME_CMD_KEY              0x0303
 #define GAME_CMD_STAT             0x0304
 #define GAME_CMD_STAT_EVENT       0x0305
+#define GAME_CMD_TOUCH            0x0306          // [mode u8 (0 풀기 · 1 누름)][x i16][y i16][ms u16]
+#define GAME_CMD_TILT             0x0307          // [mode u8 (0 풀기 · 1 넣기)][x i16][y i16][z i16 mg][ms u16]
 
 #define GAME_SHOT_BYTES           (400 * 300 / 8)
 #define GAME_STAT_EVENT_MIN_MS    100

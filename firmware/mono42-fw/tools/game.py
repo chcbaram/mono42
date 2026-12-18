@@ -7,6 +7,8 @@
   python3 tools/game.py key a [ms]                    누르기 (기본 100 ms). a+up 처럼 같이. ms 0 = 누르고 있기
   python3 tools/game.py key none                      모두 떼기
   python3 tools/game.py stat
+  python3 tools/game.py touch <x> <y> [ms]             터치 넣기 (기본 100 ms 탭, 0 = 풀 때까지) · touch off
+  python3 tools/game.py tilt <x> <y> <z> [ms]          기울기 넣기 mg (기본 1000 ms, 0 = 풀 때까지) · tilt off
   python3 tools/game.py watch [-t 30] [--stat 1000]   PING 을 보내며 GAME_LOG · GAME_STAT · 이벤트를 찍는다
 """
 import argparse
@@ -98,6 +100,8 @@ def main():
   s = sub.add_parser("shot");  s.add_argument("out", nargs="?", default="shot.png"); s.add_argument("--scale", type=int, default=2)
   s = sub.add_parser("key");   s.add_argument("btn"); s.add_argument("ms", nargs="?", type=int, default=100)
   sub.add_parser("stat")
+  s = sub.add_parser("touch"); s.add_argument("v", nargs="+")
+  s = sub.add_parser("tilt");  s.add_argument("v", nargs="+")
   s = sub.add_parser("watch"); s.add_argument("-t", type=float, default=30); s.add_argument("--stat", type=int, default=0)
   a = ap.parse_args()
   ch, port = open_ch(a, on_event=on_event)
@@ -122,6 +126,18 @@ def main():
     print(f"key 0x{m:02X} {ms} ms")
   elif a.what == "stat":
     print_stat(parse_game_stat(req(ch, GAME_CMD_STAT)["data"]))
+  elif a.what in ("touch", "tilt"):
+    tilt = a.what == "tilt"
+    n    = 3 if tilt else 2
+    if a.v == ["off"]:
+      body = struct.pack("<B", 0) + b"\0" * (2 * n + 2)
+      print(f"{a.what} off")
+    else:
+      v  = [int(x) for x in a.v[:n]]
+      ms = int(a.v[n]) if len(a.v) > n else (1000 if tilt else 100)
+      body = struct.pack("<B" + "h" * n + "H", 1, *v, ms)
+      print(f"{a.what} {v} {ms} ms")
+    req(ch, GAME_CMD_TILT if tilt else GAME_CMD_TOUCH, body)
   elif a.what == "watch":
     req(ch, GAME_CMD_STAT_EVENT, struct.pack("<H", a.stat))
     t_end = time.time() + a.t

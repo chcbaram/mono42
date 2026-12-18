@@ -107,6 +107,18 @@ static critical_section_t status_cs;            // 짧게 잠근다 (두 코어 
 static char             log_ring[LOG_RING_SIZE] PSRAM_BSS;
 static uint32_t         log_head = 0, log_tail = 0;   // status_cs 안에서
 static uint32_t         log_drop = 0;
+
+// 터치 · 기울기 넣기 (62): cmd · cli 스레드가 쓰고 게임 스레드 (hostInput) 가 읽는다 — status_cs 안에서
+typedef struct
+{
+  bool     on;
+  bool     forever;                             // ms 0: 풀 때까지
+  uint32_t until_ms;
+  int      v[3];                                // 터치 down · x · y / 기울기 x · y · z mg
+} inject_t;
+
+static inject_t inj_touch;
+static inject_t inj_tilt;
 _Static_assert(GAME_SAVE_MAX == M42_SAVE_MAX, "GAME_SAVE_MAX");
 static volatile bool    is_stop_req = false;    // gameStop 으로 끝났다
 static play_t           play        = {.cart = -1};
@@ -678,27 +690,95 @@ static void hostQuiet(void)
 }
 
 // 프레임 앞: 터치 · 기울기 · 시각
+// 넣은 값을 지금 쓸지 (시간이 지났으면 끈다). out 에 복사
+static bool injectGet(inject_t *p, int *out)
+{
+  bool on;
+
+  critical_section_enter_blocking(&status_cs);
+  if (p->on && !p->forever && (int32_t)(millis() - p->until_ms) >= 0)
+    p->on = false;
+  on = p->on;
+  if (on)
+    memcpy(out, p->v, sizeof(p->v));
+  critical_section_exit(&status_cs);
+  return on;
+}
+
+static void injectSet(inject_t *p, int a, int b, int c, uint32_t ms)
+{
+  critical_section_enter_blocking(&status_cs);
+  p->v[0]     = a;
+  p->v[1]     = b;
+  p->v[2]     = c;
+  p->forever  = (ms == 0);
+  p->until_ms = millis() + ms;
+  p->on       = true;
+  critical_section_exit(&status_cs);
+}
+
+void gameInjectTouch(bool down, int x, int y, uint32_t ms)
+{
+  injectSet(&inj_touch, down ? 1 : 0, x, y, ms);
+}
+
+void gameInjectTilt(int x_mg, int y_mg, int z_mg, uint32_t ms)
+{
+  injectSet(&inj_tilt, x_mg, y_mg, z_mg, ms);
+}
+
+void gameInjectRelease(bool touch, bool tilt)
+{
+  critical_section_enter_blocking(&status_cs);
+  if (touch)
+    inj_touch.on = false;
+  if (tilt)
+    inj_tilt.on = false;
+  critical_section_exit(&status_cs);
+}
+
 static void hostInput(void)
 {
   touch_info_t ti;
   imu_raw_t    raw;
+  int          iv[3];
+
+  bool down = host.touch_down;
+  int  tx   = host.touch_x;
+  int  ty   = host.touch_y;
 
   if (touchGetInfo(&ti))                             // 실패하면 앞 값 그대로 (34: 실패 = 뗌 으로 보면 깜빡인다)
   {
-    bool down = ti.count > 0;
+    down = ti.count > 0;
     if (down)
     {
-      host.touch_x = ti.point[0].x;
-      host.touch_y = ti.point[0].y;
-      if (!host.touch_down)
-        host.touch_cnt++;
+      tx = ti.point[0].x;
+      ty = ti.point[0].y;
     }
-    host.touch_down = down;
+  }
+  if (injectGet(&inj_touch, iv))                     // 넣은 터치가 실제 것을 가린다 (62)
+  {
+    down = iv[0] != 0;
+    tx   = iv[1];
+    ty   = iv[2];
+  }
+  if (down && !host.touch_down)                      // 앞 프레임과 견줘 누른 순간만 센다
+    host.touch_cnt++;
+  host.touch_down = down;
+  if (down)
+  {
+    host.touch_x = tx;
+    host.touch_y = ty;
   }
   m42_touch_set(host.touch_down, host.touch_x, host.touch_y);
 
-  host.tilt_ok = imuRead(&raw);
-  if (host.tilt_ok)
+  if (injectGet(&inj_tilt, iv))                      // 넣은 기울기 — IMU 는 읽지 않는다
+  {
+    host.tilt_ok = true;
+    memcpy(host.tilt, iv, sizeof(iv));
+    m42_tilt_set(host.tilt[0], host.tilt[1], host.tilt[2]);
+  }
+  else if ((host.tilt_ok = imuRead(&raw)))
   {
     host.tilt[0] = (int)(raw.acc[MONO42_TILT_X_AXIS] * host.acc_scale * 1000.0f) * MONO42_TILT_X_SIGN;
     host.tilt[1] = (int)(raw.acc[MONO42_TILT_Y_AXIS] * host.acc_scale * 1000.0f) * MONO42_TILT_Y_SIGN;
@@ -775,6 +855,7 @@ static void runPlay(int i)
   infoSetEnable(false);
   is_stop_req = false;
   statusStart(gameGetInfo(i) != NULL ? gameGetInfo(i)->id : "?");
+  gameInjectRelease(true, true);                   // 앞 게임에 넣은 터치 · 기울기가 넘어오지 않게
   if (!playOpen(i))
     goto out;
 
@@ -1102,6 +1183,29 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  // 터치 · 기울기 넣기 (62 TOUCH · TILT 와 같다)
+  if ((args->argc == 3 || args->argc == 4) && args->isStr(0, "touch"))
+  {
+    uint32_t ms = args->argc == 4 ? (uint32_t)args->getData(3) : 100;
+    gameInjectTouch(true, args->getData(1), args->getData(2), ms);
+    cliPrintf("touch %d,%d for %d ms%s\n", args->getData(1), args->getData(2), (int)ms, ms ? "" : " (until m42 touch off)");
+    return;
+  }
+  if (args->argc >= 4 && args->isStr(0, "tilt"))
+  {
+    uint32_t ms = args->argc >= 5 ? (uint32_t)args->getData(4) : 1000;
+    gameInjectTilt(args->getData(1), args->getData(2), args->getData(3), ms);
+    cliPrintf("tilt %d %d %d mg for %d ms%s\n", args->getData(1), args->getData(2), args->getData(3), (int)ms,
+              ms ? "" : " (until m42 tilt off)");
+    return;
+  }
+  if (args->argc == 2 && (args->isStr(0, "touch") || args->isStr(0, "tilt")) && args->isStr(1, "off"))
+  {
+    gameInjectRelease(args->isStr(0, "touch"), args->isStr(0, "tilt"));
+    cliPrintf("%s released\n", args->getStr(0));
+    return;
+  }
+
   if (args->argc == 1 && args->isStr(0, "stop"))
   {
     gameStop();
@@ -1232,6 +1336,8 @@ void cliCmd(cli_args_t *args)
 
   cliPrintf("m42 info | list | scan        : scan = read sd /games again\n");
   cliPrintf("m42 run id | stop | stat\n");
+  cliPrintf("m42 touch x y [ms] | off    : put a touch (ms 0 = until off, default 100)\n");
+  cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
   cliPrintf("m42 pin [on|off]         : other threads on core 0 (default on)\n");
   cliPrintf("m42 snd [target_ms]      : game sound buffered (20~120, default %d)\n", SND_TARGET_MS_DEF);
