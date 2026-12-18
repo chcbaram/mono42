@@ -133,5 +133,5 @@ synth 판 (`logo sound synth`) 은 런타임 신디사이저로 연주한다 (�
 ## 7. 확인 필요
 
 - [x] 부팅음 — 사용자가 chip 판을 골랐다
-- [ ] FreeRTOS 힙 6 KB 남음 — 스레드가 더 생기면 모자랄 수 있다 (`m42 info` 의 rtos heap)
+- [x] FreeRTOS 힙 6 KB 남음 — 스레드가 더 생기면 모자랄 수 있다 (`m42 info` 의 rtos heap) → 61 에서 cmd 스택이 늘며 2.9 KB 까지 갔다가, 남는 스택을 줄여 8.5 KB (2026-12-19, [61](61-file-transfer.md) 5절)
 - [ ] malloc 여유 28 KB 로 다른 기능 (SD · USB) 이 오래 돌아도 괜찮은지

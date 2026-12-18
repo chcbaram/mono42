@@ -112,6 +112,30 @@ SD 에 남긴 것: `/games/baram` (studio 예제 게임, 11.8 MB). 시험 폴더
   → 큰 것은 정적으로 (cmd 스레드만 쓴다), 스택 3 KB. FreeRTOS 힙 (44 KB) 남은 양 3.9 → 2.9 KB — 4 KB 로는 키울 수 없었다.
 - 처음 `abort-test` 가 4000 B 를 한 조각으로 보냈다 (최대 1024) → 시험 쪽을 고쳤다.
 
+### RTOS 힙 — 키우지 않고 스택을 줄였다 (V261219R3)
+
+cmd 스택을 3 KB 로 늘리자 FreeRTOS 힙 (44 KB) 이 2.9 KB 남았고, `m42 info` 는 `rtos heap min 0 KB` (한때 1 KB 아래) 였다.
+
+**힙을 52 KB 로 키우는 안을 재 보고 버렸다.** Lua 힙의 SRAM 몫은 부팅 때 남은 SRAM 이라 힙 +8 KB = SRAM 몫 −8 KB (152 → 144). 같은 펌웨어에서 `m42 bench <sram_kb> 2048 scrollN`:
+
+| 구간 | 152 KB 평균 / 최대 | 144 KB 평균 / 최대 | spill (PSRAM 으로 넘친 할당) |
+|---|---|---|---|
+| scroll5 | 15.08 / 22.45 ms | 16.71 / 24.31 ms | 8550 → 40884 |
+| scroll6 | 13.73 / 22.42 ms | 15.07 / 25.56 ms | 7719 → 31540 |
+| scroll7 | 12.59 / 21.16 ms | 13.43 / 21.85 ms | 6613 → 30207 |
+
+CUBE 의 자주 쓰는 메모리가 150 KB 언저리에 걸쳐 8 KB 에 7 ~ 11 % 느려진다. 대신 (사용자 제안) **CUBE 벤치 · 파일 명령 · storage test 뒤의 스택 최대 사용량을 보고 남는 것을 줄였다**:
+
+| 스레드 | 전 | 최대 사용 | 후 | 줄인 뒤 최소 여유 |
+|---|---|---|---|---|
+| Tmr Svc (FreeRTOS 타이머) | 4096 B | 144 B | 1024 B | 880 B |
+| usb | 2048 B | 360 B | 1024 B | 688 B |
+| cli | 4096 B | ~1.1 KB | 3072 B | 1928 B (storage test 뒤) |
+| storage | 2048 B | 504 B | 1536 B | 1032 B |
+| cmd · log · vibrator · main · IDLE · m42 | | | 그대로 | cmd 1192 B (install 뒤) · m42 16 KB 중 10.4 KB |
+
+→ RTOS 힙 여유 2.9 → **8.5 KB** (최소 7 KB), SRAM 몫 152 KB 그대로, scroll6 13.53 ms. m42 (Lua) 16 KB 는 게임마다 C 재귀 깊이가 달라 그대로 둔다.
+
 ## 6. 확인 필요
 
 - 게임이 SD 에서 소리를 읽는 (stream) 동안 다른 폴더로 install — FatFs 재진입이라 될 것이나 소리 끊김은 재지 않았다.

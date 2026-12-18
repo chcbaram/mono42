@@ -88,7 +88,7 @@
 #define configUSE_TIMERS                        1
 #define configTIMER_TASK_PRIORITY               (configMAX_PRIORITIES - 1)
 #define configTIMER_QUEUE_LENGTH                10
-#define configTIMER_TASK_STACK_DEPTH            1024
+#define configTIMER_TASK_STACK_DEPTH            256                // 워드 (1 KB). 4 KB 일 때 최대 144 B 썼다 (61)
 
 //-- pico-sdk 와 함께 (pico 의 mutex · sem · sleep 이 FreeRTOS 를 안다)
 //

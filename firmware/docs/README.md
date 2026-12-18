@@ -14,6 +14,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
+> 2026-12-19. **RTOS 힙 여유** — 힙을 52 KB 로 키우는 안은 재 보고 버렸다 (Lua SRAM 몫 −8 KB → CUBE 7 ~ 11 % 느림). 대신 남는 스택을 줄였다 (타이머 4 → 1 KB, usb 2 → 1, cli 4 → 3, storage 2 → 1.5): 힙 여유 2.9 → 8.5 KB, CUBE 그대로. V261219R3 ([61](61-file-transfer.md) 5절).
 > 2026-12-19. **61 파일 주고받기** — CDC 1 패킷 0x02xx: SD 파일 LS · CRC · PUT (PSRAM 에 모았다가 crc 가 맞으면 원자적 저장) · GET · RM · MKDIR, 게임 GAME_LIST · GAME_RM (내장 막음, 저장 남기기) · GAME_SCAN, 저장 SAVE_GET / PUT / DEL (내장 lfs · SD), 장치 TIME_SET 0x0102. 도는 게임은 GAME_RUNNING, ABORT · 10 초 · 포트 닫힘이면 버림, /games 를 바꾸면 1 초 뒤 다시 읽기 → LIST_CHANGED. `tools/files.py install` 11.8 MB 39 s (~300 KB/s, sd_put 의 15 배), 같으면 CRC 만 3.9 s. 고침: cmd 스레드 스택 넘침 → 3 KB · 큰 구조체 정적. V261219R2 ([61](61-file-transfer.md)).
 > 2026-12-19. **버전 번호 규칙** — 날짜가 바뀌면 R 은 1 부터 (사용자 규칙, CLAUDE.md). 오늘 것부터 맞춰 앱 V261219R49 → **V261219R1**, 부트로더 B261219R8 → **B261219R1** (소스). 앞 문서의 R 번호는 그때 그대로 둔다.
 > 2026-12-19. **60 장치 프로토콜** — CDC 1 `02 FD` 패킷에 장치 공통 0x01xx: `DEV_INFO` (판 · 런타임 · 게임 수 · SD · lfs · 자산 · 배터리 · 도는 게임, 172 B) · `PING` (studio 1 초마다, 3 초 안이면 연결 → 런처 아이콘, 전에는 DTR) · `DEV_EVENT` (GAME_START / END · SD_IN / OUT · LIST_CHANGED). 이벤트는 cmd 스레드가 상태 횟수를 견줘 보낸다. 번호 대역 0x02xx 파일 (61) · 0x03xx 게임 (62) 과 studio 가 제안한 명령 · 오류를 예약. 런처 상단 바에 **SD 카드 아이콘**. `tools/dev.py`. V261219R49 ([60](60-device-protocol.md)).
