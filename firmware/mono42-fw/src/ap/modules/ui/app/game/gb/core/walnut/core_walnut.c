@@ -69,17 +69,31 @@ static void gbError(struct gb_s *p_gb, const enum gb_error_e err, const uint16_t
 }
 
 #if GB_CGB_SUPPORT
+// [mono42] 색 → 5 단계 (0 흰 · 1 25 % · 2 50 % · 3 75 % · 4 검정). 밝기 L (0 ~ 255, Rec.601) 을 cgb_thr 로 자른다:
+//   L >= thr[0] → 0, >= thr[1] → 1, >= thr[2] → 2, >= thr[3] → 3, 나머지 4.
+//   11_game 은 같은 폭 4 칸 (16 마다) 이라 중간 밝기를 많이 쓰는 GBC 게임이 어두웠다 (56)
+static uint8_t cgb_thr[4] = {GB_CGB_THR_DEF};
+
 static void updateCgbShade(void)
 {
-  // RGB565 → 밝기 (0~63) → 4 단계 (밝을수록 0)
   for (int i = 0; i < 0x40; i++)
   {
     uint16_t c = gb.cgb.fixPalette[i];
-    uint32_t r = (c >> 11) & 0x1F;
-    uint32_t g = (c >> 5)  & 0x3F;
-    uint32_t b = (c >> 0)  & 0x1F;
-    uint32_t y = (r * 2 * 77 + g * 150 + b * 2 * 29) >> 8;
-    cgb_shade[i] = 3 - (y >> 4);
+    uint32_t r = ((c >> 11) & 0x1F) * 255 / 31;
+    uint32_t g = ((c >> 5)  & 0x3F) * 255 / 63;
+    uint32_t b = ((c >> 0)  & 0x1F) * 255 / 31;
+    uint32_t y = (r * 77 + g * 150 + b * 29) >> 8;
+    uint8_t  s = 4;
+
+    for (int k = 0; k < 4; k++)
+    {
+      if (y >= cgb_thr[k])
+      {
+        s = (uint8_t)k;
+        break;
+      }
+    }
+    cgb_shade[i] = s;
   }
 }
 #endif
@@ -189,6 +203,35 @@ bool gbCoreIsDoubleSpeed(void)
   return gb.cgb.doubleSpeed ? true : false;
 #else
   return false;
+#endif
+}
+
+void gbCoreSetCgbThr(const uint8_t thr[4])
+{
+#if GB_CGB_SUPPORT
+  memcpy(cgb_thr, thr, 4);
+#endif
+}
+
+void gbCoreCgbPal(uint8_t luma[64], uint16_t rgb[64])
+{
+#if GB_CGB_SUPPORT
+  for (int i = 0; i < 0x40; i++)
+  {
+    uint16_t c = gb.cgb.fixPalette[i];
+    uint32_t r = ((c >> 11) & 0x1F) * 255 / 31;
+    uint32_t g = ((c >> 5)  & 0x3F) * 255 / 63;
+    uint32_t b = ((c >> 0)  & 0x1F) * 255 / 31;
+    luma[i] = (uint8_t)((r * 77 + g * 150 + b * 29) >> 8);
+    rgb[i]  = c;
+  }
+#endif
+}
+
+void gbCoreGetCgbThr(uint8_t thr[4])
+{
+#if GB_CGB_SUPPORT
+  memcpy(thr, cgb_thr, 4);
 #endif
 }
 

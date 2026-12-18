@@ -1440,6 +1440,38 @@ void cliCmd(cli_args_t *args)
     return;
 
   // 게임을 실제 버튼 · LCD 로 (51). 바로 돌아온다
+  if (args->argc == 1 && args->isStr(0, "gbpal"))        // 지금 GBC 팔레트 밝기 (56, 경계 맞추기)
+  {
+    static uint8_t  luma[64];
+    static uint16_t rgb[64];
+
+    if (!gbGameCgbPal(luma, rgb))
+    {
+      cliPrintf("no gbc game running\n");
+      return;
+    }
+    for (int k = 0; k < 64; k++)
+      cliPrintf("%s%d:%3d %02d,%02d,%02d%s", k % 4 == 0 ? (k < 32 ? "bg " : "ob ") : "", k / 4 % 8, luma[k],
+                (rgb[k] >> 11) & 31, (rgb[k] >> 6) & 31, rgb[k] & 31, k % 4 == 3 ? "\n" : "  ");
+    return;
+  }
+
+  if (args->argc >= 1 && args->isStr(0, "gbthr"))       // GBC 밝기 → 5 단계 경계 (56). 다음 화면부터 (팔레트를 다시 셀 때)
+  {
+    uint8_t thr[4];
+
+    if (args->argc == 5)
+    {
+      for (int k = 0; k < 4; k++)
+        thr[k] = (uint8_t)constrain(args->getData(k + 1), 0, 255);
+      gbGameSetCgbThr(thr);
+    }
+    gbGameGetCgbThr(thr);
+    cliPrintf("gbc thr : white >= %d, 25%% >= %d, 50%% >= %d, 75%% >= %d, else black (luma 0~255)\n",
+              thr[0], thr[1], thr[2], thr[3]);
+    return;
+  }
+
   if (args->argc >= 2 && args->isStr(0, "run"))
   {
     char id[M42_ENT_STR] = "";
@@ -1631,6 +1663,7 @@ void cliCmd(cli_args_t *args)
 
   cliPrintf("m42 info | list | scan        : scan = read sd /games again\n");
   cliPrintf("m42 run id|# | stop | stat\n");
+  cliPrintf("m42 gbthr [w l m d]      : gbc luma (0~255) edges for white/25/50/75%% (default %s)\n", "200 150 100 50");
   cliPrintf("m42 touch x y [ms] | off    : put a touch (ms 0 = until off, default 100)\n");
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");

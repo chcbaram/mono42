@@ -21,7 +21,7 @@
 #define GB_JOY_DOWN     (1 << 7)
 
 
-// 한 줄(160 픽셀) 출력 콜백. shade = pixels[x] & 3 (0 흰색 ~ 3 검정)
+// 한 줄(160 픽셀) 출력 콜백. DMG: shade = pixels[x] & 3 (0 흰색 ~ 3 검정). [mono42] CGB: pixels[x] = 0 흰 ~ 4 검정 (5 단계)
 typedef void (*gb_core_line_cb_t)(uint8_t line, const uint8_t *pixels);
 
 typedef struct
@@ -48,6 +48,9 @@ bool        gbCoreIsDoubleSpeed(void);
 uint32_t    gbCoreStateSize(void);                // 코어 상태 구조체 크기 (p_state 에 필요한 크기)
 uint32_t    gbCoreSaveSize(void);                 // 카트 RAM 크기 (gbCoreLoad 뒤, 0 = 없음)
 void        gbCoreTitle(char *p_out);             // 롬 머리 제목 (17 B 자리)
+void        gbCoreSetCgbThr(const uint8_t thr[4]);   // CGB 밝기 경계 (내림차순, 0 ~ 255)
+void        gbCoreGetCgbThr(uint8_t thr[4]);
+void        gbCoreCgbPal(uint8_t luma[64], uint16_t rgb[64]);   // 지금 팔레트 (BG 32 · OBJ 32) 의 밝기 · RGB565
 uint32_t    gbCoreAudioGetFrame(int16_t *p_buf);    // 1 프레임 분량 스테레오 샘플 생성, 반환 = 샘플 수 (L+R)
 uint32_t    gbCoreAudioFrameSamples(void);          // gbCoreAudioGetFrame() 이 만드는 샘플 수
 

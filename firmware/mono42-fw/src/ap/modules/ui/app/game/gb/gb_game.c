@@ -23,6 +23,7 @@ static uint8_t  *p_fb      = NULL;                           // 받은 자리
 static uint8_t  *p_cart    = NULL;                           // 받은 자리
 static uint32_t  save_size = 0;
 static bool      can_save  = false;
+static bool      is_cgb    = false;                       // 컬러로 돈다 (onLine 이 5 단계)
 static uint32_t  save_hash = 0;                              // 마지막으로 읽었거나 쓴 카트 RAM
 static char      save_path[STORAGE_PATH_MAX];
 static int16_t   audio_buf[AUDIO_BUF_MAX];
@@ -59,11 +60,31 @@ static void makeDither(void)
   }
 }
 
-// 한 줄 (160 화소, shade = pixels[x] & 3) → fb 두 줄
+// 한 줄 (160 화소) → fb 두 줄. DMG: shade = pixels[x] & 3 (4 단계 표). CGB: 0 ~ 4 (5 단계, 화소마다)
 static void onLine(uint8_t line, const uint8_t *pixels)
 {
   uint8_t *d0 = &p_fb[(GB_SCR_Y + line * 2) * GFX_STRIDE + GB_SCR_X / 8];
   uint8_t *d1 = d0 + GFX_STRIDE;
+
+  if (is_cgb)
+  {
+    // 2x2 무늬 (1 = 검정): [단계][줄] 2 비트 (왼쪽, 오른쪽) — 0 · 25 · 50 · 75 · 100 %
+    static const uint8_t pat5[5][2] = {{0x0, 0x0}, {0x2, 0x0}, {0x2, 0x1}, {0x3, 0x1}, {0x3, 0x3}};
+
+    for (int x = 0; x < GB_LCD_WIDTH / 4; x++, pixels += 4)
+    {
+      uint8_t a = 0, b = 0;
+      for (int p = 0; p < 4; p++)
+      {
+        uint8_t v = pixels[p] > 4 ? 4 : pixels[p];
+        a |= pat5[v][0] << (6 - p * 2);
+        b |= pat5[v][1] << (6 - p * 2);
+      }
+      d0[x] = a;
+      d1[x] = b;
+    }
+    return;
+  }
 
   for (int x = 0; x < GB_LCD_WIDTH / 4; x++, pixels += 4)
   {
@@ -163,6 +184,7 @@ bool gbGameOpen(const char *path, bool save, void *p_mem, uint32_t mem_size, cha
 
   gbCoreTitle(info.title);
   info.is_cgb     = gbCoreIsCgb();
+  is_cgb          = info.is_cgb;
   info.save_size  = save_size;
   info.state_size = gbCoreStateSize();
   info.mem_used   = state + ALIGN8(GFX_FB_SIZE) + GB_CART_RAM_MAX;
@@ -195,6 +217,7 @@ void gbGameClose(void)
   if (is_open && !gbGameSaveFlush())
     logPrintf("[E_] gb save %s\n", save_path);
   is_open = false;
+  is_cgb  = false;
   if (p_rom != NULL)
   {
     memFree(p_rom);
@@ -239,6 +262,24 @@ uint32_t gbGameAudio(const int16_t **pp)
 const uint8_t *gbGameFb(void)
 {
   return p_fb;
+}
+
+void gbGameSetCgbThr(const uint8_t thr[4])
+{
+  gbCoreSetCgbThr(thr);
+}
+
+bool gbGameCgbPal(uint8_t luma[64], uint16_t rgb[64])
+{
+  if (!is_open || !is_cgb)
+    return false;
+  gbCoreCgbPal(luma, rgb);
+  return true;
+}
+
+void gbGameGetCgbThr(uint8_t thr[4])
+{
+  gbCoreGetCgbThr(thr);
 }
 
 void gbGameCover(uint8_t *dst, int dst_stride)

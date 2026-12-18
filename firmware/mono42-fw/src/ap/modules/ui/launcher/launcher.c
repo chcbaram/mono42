@@ -666,7 +666,7 @@ static void draw(void)
   char        title[32];
 
   snprintf(filter_item, sizeof(filter_item), "보기  ◀ %s ▶", filter_name[filter]);
-  snprintf(title, sizeof(title), filter == FILTER_ALL ? "MONO42" : "MONO42 · %s", filter_name[filter]);   // 거르면 어느 구역인지
+  snprintf(title, sizeof(title), "%s", filter == FILTER_ALL ? "MONO42" : filter_name[filter]);   // 거르면 구역 이름만
   gfxClear(p_fb, GFX_WHITE);
   drawStatus(title);
   if (page == PAGE_SETTINGS)

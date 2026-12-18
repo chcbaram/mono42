@@ -13,5 +13,6 @@
 #define GB_LCD_WIDTH        160
 #define GB_LCD_HEIGHT       144
 #define GB_CART_RAM_MAX     (32 * 1024)
+#define GB_CGB_THR_DEF      200, 150, 100, 50                // CGB 밝기 (0 ~ 255) → 5 단계 경계 (56, m42 gbthr 로 맞춤)
 
 #endif
