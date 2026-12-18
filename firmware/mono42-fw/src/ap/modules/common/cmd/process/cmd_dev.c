@@ -1,5 +1,6 @@
 #include "cmd_dev.h"
 #include "cmd_file.h"
+#include "cmd_game.h"
 #include "rtc.h"
 #include "ui/app/game/game.h"
 #include "service/storage/storage.h"
@@ -14,7 +15,6 @@
 #ifdef _USE_HW_CMD
 
 #define HOST_ALIVE_MS     3000                // PING 을 이만큼 안에 받았으면 연결
-#define WATCH_MS          20                  // 이벤트를 볼 간격
 #define SD_FREE_CACHE_MS  5000                // f_getfree 를 다시 셀 간격 (FSINFO 가 있으면 빠르지만 아끼다)
 
 
@@ -28,7 +28,6 @@ static uint32_t          event_cnt[8];
 static uint32_t          time_set_cnt = 0;
 
 // 이벤트를 위해 지켜보는 것 (cmd 스레드만)
-static uint32_t watch_ms    = 0;
 static bool     watch_init  = false;
 static uint32_t pre_start   = 0;
 static uint32_t pre_end     = 0;
@@ -47,6 +46,7 @@ static uint32_t sd_free_us  = 0;
 void cmdDevInit(void)
 {
   cmdFileInit();
+  cmdGameInit();
   cliAdd("dev", cliDev);
 }
 
@@ -58,7 +58,7 @@ bool cmdDevIsHostAlive(void)
 static uint16_t devFlags(void)
 {
   game_status_t st;
-  uint16_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES;
+  uint16_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME;
 
   gameGetStatus(&st);
   if (storageIsReady())                          f |= DEV_FLAG_SD_READY;
@@ -201,9 +201,9 @@ bool cmdDevProcess(cmd_t *p_cmd)
   }
 }
 
-static void eventSend(cmd_t *p_cmd, dev_evt_t code, const void *p_data, uint32_t len)
+void cmdDevEvent(cmd_t *p_cmd, dev_evt_t code, const void *p_data, uint32_t len)
 {
-  uint8_t buf[1 + 32 + 1 + 160];
+  static uint8_t buf[CMD_MAX_DATA_LENGTH];
 
   if (len > sizeof(buf) - 1)
     len = sizeof(buf) - 1;
@@ -221,10 +221,6 @@ void cmdDevUpdate(cmd_t *p_cmd)
   game_status_t st;
   bool          sd;
   uint32_t      gen;
-
-  if (millis() - watch_ms < WATCH_MS)
-    return;
-  watch_ms = millis();
 
   gameGetStatus(&st);
   sd  = storageIsReady();
@@ -244,10 +240,11 @@ void cmdDevUpdate(cmd_t *p_cmd)
     char id[32] = {0};
     pre_start = st.start_cnt;
     snprintf(id, sizeof(id), "%s", st.id);
-    eventSend(p_cmd, DEV_EVT_GAME_START, id, sizeof(id));
+    cmdDevEvent(p_cmd, DEV_EVT_GAME_START, id, sizeof(id));
   }
   if (st.end_cnt != pre_end)
   {
+    cmdGameLogFlush(p_cmd);                        // 마지막 로그 줄이 GAME_END 보다 앞에
     uint8_t  buf[32 + 1 + 160] = {0};
     uint32_t el = strlen(st.err);
 
@@ -255,13 +252,13 @@ void cmdDevUpdate(cmd_t *p_cmd)
     snprintf((char *)buf, 32, "%s", st.id);
     buf[32] = (uint8_t)st.end_reason;
     memcpy(&buf[33], st.err, el);
-    eventSend(p_cmd, DEV_EVT_GAME_END, buf, 33 + el);
+    cmdDevEvent(p_cmd, DEV_EVT_GAME_END, buf, 33 + el);
   }
   if (sd != pre_sd)
   {
     pre_sd = sd;
     sdFreeUpdate(true);
-    eventSend(p_cmd, sd ? DEV_EVT_SD_IN : DEV_EVT_SD_OUT, NULL, 0);
+    cmdDevEvent(p_cmd, sd ? DEV_EVT_SD_IN : DEV_EVT_SD_OUT, NULL, 0);
   }
   if (gen != pre_gen)
   {
@@ -274,7 +271,7 @@ void cmdDevUpdate(cmd_t *p_cmd)
     gameListUnlock();
     memcpy(&buf[0], &gen, 4);
     memcpy(&buf[4], &cnt, 2);
-    eventSend(p_cmd, DEV_EVT_LIST_CHANGED, buf, sizeof(buf));
+    cmdDevEvent(p_cmd, DEV_EVT_LIST_CHANGED, buf, sizeof(buf));
   }
 }
 
@@ -313,6 +310,12 @@ void cliDev(cli_args_t *args)
     return;
   }
 
+  if (args->argc == 1 && args->isStr(0, "game"))
+  {
+    cmdGameCliInfo();
+    return;
+  }
+
   if (args->argc == 1 && args->isStr(0, "file"))
   {
     cmdFileCliInfo();
@@ -322,6 +325,7 @@ void cliDev(cli_args_t *args)
   cliPrintf("dev info   : DEV_INFO content\n");
   cliPrintf("dev host   : PING · events · TIME_SET\n");
   cliPrintf("dev file   : file / game / save commands (61)\n");
+  cliPrintf("dev game   : run / shot / key / stat / log (62)\n");
 }
 
 #endif

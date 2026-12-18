@@ -81,7 +81,7 @@ class Board:
     t0 = time.time()
     while True:
       try:
-        self.ser = serial.Serial(self.port, 115200, timeout=0.05)
+        self.ser = serial.Serial(self.port, 115200, timeout=0.05, exclusive=True)
         break
       except serial.SerialException:
         if time.time() - t0 > retry_s:

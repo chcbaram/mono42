@@ -25,7 +25,7 @@ def open_ch(args, on_event=None, on_log=None):
   if port is None:
     sys.exit("보드 CDC 1 을 찾지 못했다 (앱이 돌고 있는가)")
   try:
-    ser = serial.Serial(port, 115200, timeout=0.05)
+    ser = serial.Serial(port, 115200, timeout=0.05, exclusive=True)   # 다른 도구 (studio) 와 겹치면 바로 실패
   except serial.SerialException as e:
     sys.exit(f"{port} 를 열지 못했다 — studio 가 쥐고 있을 수 있음 ({e})")
   ser.dtr = True

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""게임 명령 (62) — CDC 1 패킷으로 실행 · 멈춤 · 화면 · 버튼 · 통계 · 로그. studio 가 붙일 것의 참조 구현.
+
+  python3 tools/game.py run <id>
+  python3 tools/game.py stop
+  python3 tools/game.py shot [out.png] [--scale 2]    지금 화면 (런처 포함) → PNG
+  python3 tools/game.py key a [ms]                    누르기 (기본 100 ms). a+up 처럼 같이. ms 0 = 누르고 있기
+  python3 tools/game.py key none                      모두 떼기
+  python3 tools/game.py stat
+  python3 tools/game.py watch [-t 30] [--stat 1000]   PING 을 보내며 GAME_LOG · GAME_STAT · 이벤트를 찍는다
+"""
+import argparse
+import os
+import struct
+import sys
+import time
+import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cmdproto import *   # noqa: E402,F403
+from dev import open_ch   # noqa: E402
+
+W, H = 400, 300
+
+
+def req(ch, cmd, data=b"", timeout=5.0):
+  p = ch.request(cmd, data, timeout=timeout)
+  if p["err"]:
+    sys.exit(f"cmd 0x{cmd:04X}: {err_str(p['err'])}")
+  return p
+
+
+def shot(ch):
+  buf = b""
+  while len(buf) < GAME_SHOT_BYTES:
+    d = req(ch, GAME_CMD_SHOT, struct.pack("<HH", len(buf), 1000))["data"]
+    total, off = struct.unpack("<HH", d[:4])
+    if off != len(buf):
+      sys.exit(f"SHOT offset {off} != {len(buf)}")
+    buf += d[4:]
+  return buf
+
+
+def to_png(path, fb, scale):
+  rows = []
+  for y in range(H):
+    row = bytearray()
+    for x in range(W):
+      black = fb[y * (W // 8) + x // 8] & (0x80 >> (x & 7))
+      row += (b"\x00" if black else b"\xff") * scale
+    rows += [b"\x00" + bytes(row)] * scale
+
+  def chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+  png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W * scale, H * scale, 8, 0, 0, 0, 0))
+  png += chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
+  open(path, "wb").write(png)
+
+
+def btn_mask(text):
+  if text == "none":
+    return 0
+  m = 0
+  for n in text.split("+"):
+    if n not in GAME_BTN:
+      sys.exit(f"버튼 이름: {' '.join(GAME_BTN)}")
+    m |= 1 << GAME_BTN.index(n)
+  return m
+
+
+def print_stat(s):
+  print(f"{s['state']:<5} '{s['id']}' {s['frames']} frames {s['fps_x10'] / 10:.1f} fps, frame avg {s['avg_us'] / 1000:.2f} "
+        f"max {s['max_us'] / 1000:.2f} ms, late {s['late']}, heap {s['heap_kb']} KB (sram {s['sram_kb']} psram "
+        f"{s['psram_kb']}), snd under {s['snd_under']}, hold 0x{s['hold']:02X}, log drop {s['log_drop']}", flush=True)
+
+
+def on_event(p):
+  e = parse_event(p)
+  t = time.strftime("%H:%M:%S")
+  if e["name"] == "GAME_LOG":
+    for line in e["text"].splitlines():
+      print(f"{t} LOG  {line}", flush=True)
+  elif e["name"] == "GAME_STAT":
+    print(f"{t} STAT ", end="")
+    print_stat(e)
+  else:
+    extra = " ".join(f"{k}={v!r}" for k, v in e.items() if k not in ("code", "name"))
+    print(f"{t} EVENT {e['name']} {extra}", flush=True)
+
+
+def main():
+  ap = argparse.ArgumentParser(description="MONO42 게임 명령 (62)")
+  ap.add_argument("--port")
+  sub = ap.add_subparsers(dest="what", required=True)
+  s = sub.add_parser("run");   s.add_argument("id")
+  sub.add_parser("stop")
+  s = sub.add_parser("shot");  s.add_argument("out", nargs="?", default="shot.png"); s.add_argument("--scale", type=int, default=2)
+  s = sub.add_parser("key");   s.add_argument("btn"); s.add_argument("ms", nargs="?", type=int, default=100)
+  sub.add_parser("stat")
+  s = sub.add_parser("watch"); s.add_argument("-t", type=float, default=30); s.add_argument("--stat", type=int, default=0)
+  a = ap.parse_args()
+  ch, port = open_ch(a, on_event=on_event)
+
+  if a.what == "run":
+    req(ch, GAME_CMD_RUN, a.id.encode() + b"\0")
+    print(f"run {a.id}")
+  elif a.what == "stop":
+    t0 = time.time()
+    req(ch, GAME_CMD_STOP, timeout=6)
+    print(f"stop OK, {(time.time() - t0) * 1000:.0f} ms")
+  elif a.what == "shot":
+    t0 = time.time()
+    fb = shot(ch)
+    dt = time.time() - t0
+    to_png(a.out, fb, a.scale)
+    print(f"{a.out}: {W}x{H}, {len(fb)} B, {dt * 1000:.0f} ms")
+  elif a.what == "key":
+    m  = btn_mask(a.btn)
+    ms = 0 if a.btn == "none" else a.ms
+    req(ch, GAME_CMD_KEY, struct.pack("<BH", m, ms))
+    print(f"key 0x{m:02X} {ms} ms")
+  elif a.what == "stat":
+    print_stat(parse_game_stat(req(ch, GAME_CMD_STAT)["data"]))
+  elif a.what == "watch":
+    req(ch, GAME_CMD_STAT_EVENT, struct.pack("<H", a.stat))
+    t_end = time.time() + a.t
+    while time.time() < t_end:
+      t0 = time.time()
+      ch.request(DEV_CMD_PING)
+      ch.poll(max(0.0, 1.0 - (time.time() - t0)))
+    req(ch, GAME_CMD_STAT_EVENT, struct.pack("<H", 0))
+
+
+if __name__ == "__main__":
+  main()

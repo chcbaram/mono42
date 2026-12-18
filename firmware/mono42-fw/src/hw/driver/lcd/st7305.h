@@ -36,6 +36,7 @@ void     st7305SetTeSync(bool enable);              // 보내기 전에 TE (V-bl
 bool     st7305GetTeSync(void);
 uint32_t st7305GetTeHz(void);
 uint32_t st7305GetFps(void);                       // 지난 1 초 동안 보낸 프레임 수
+bool     st7305Snapshot(uint8_t *p_out);            // 화면 그대로 → 400x300 1 비트 (한 줄 50 B, MSB 왼쪽, 1 = 검정, 15000 B) (62)
 void     st7305SetInvert(bool enable);
 void     st7305DisplayOn(bool enable);
 uint32_t st7305SetSpeed(uint32_t hz);               // 돌려주는 값 = 실제 SCK

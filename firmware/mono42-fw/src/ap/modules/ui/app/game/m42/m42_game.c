@@ -34,6 +34,10 @@
 
 #define PAUSE_ITEM_CNT    3
 #define COVER_FRAMES      30                  // 표지를 찍는 프레임 (약 1.1 초 — 제목 화면이 자리 잡는다)
+#define LOG_RING_SIZE     4096                // 게임 로그 고리 (62, PSRAM)
+#define SND_TARGET_MS_DEF 80                  // 쌓아 둘 소리. 늦은 프레임 (CUBE 최대 56 ms) + TE 기다림을 덮는다
+#define SND_CHUNK         64                  // 한 번에 만드는 표본 (16 kHz 에서 4 ms)
+#define CLOCK_SYNC_MS     60000               // 이만큼마다 RTC 시각을 다시 넣는다
 
 static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
 
@@ -98,6 +102,11 @@ static volatile bool    rescan_req  = true;     // SD 를 다시 읽는다 (처�
 static char             req_id[M42_ENT_STR];    // 실행할 게임 — 번호는 다시 읽기로 바뀔 수 있어 id 로
 static game_status_t    status;                 // 장치 프로토콜 (60) 이 읽는다. 게임 스레드가 바꾸고 cmd 스레드가 읽어
 static critical_section_t status_cs;            // 짧게 잠근다 (두 코어 사이)
+
+// 게임 로그 (62): 게임 스레드가 m42_log_pop 으로 꺼낸 줄을 넣고, cmd 스레드가 꺼내 GAME_LOG 이벤트로
+static char             log_ring[LOG_RING_SIZE] PSRAM_BSS;
+static uint32_t         log_head = 0, log_tail = 0;   // status_cs 안에서
+static uint32_t         log_drop = 0;
 _Static_assert(GAME_SAVE_MAX == M42_SAVE_MAX, "GAME_SAVE_MAX");
 static volatile bool    is_stop_req = false;    // gameStop 으로 끝났다
 static play_t           play        = {.cart = -1};
@@ -205,6 +214,53 @@ void m42PoolClose(void)
   mpoolDestroy(&m42_pool);
 }
 
+// 런타임 로그 줄을 고리에 (넘치면 그 줄을 버린다 — 앞 줄을 지우지 않는다)
+static void logDrain(void)
+{
+  char line[M42_LOG_LINE_MAX + 1];
+  int  n;
+
+  while ((n = m42_log_pop(line, sizeof(line) - 1)) >= 0)
+  {
+    line[n++] = '\n';
+    critical_section_enter_blocking(&status_cs);
+    if (LOG_RING_SIZE - 1 - (log_head - log_tail) >= (uint32_t)n)
+    {
+      for (int k = 0; k < n; k++)
+        log_ring[(log_head + k) % LOG_RING_SIZE] = line[k];
+      log_head += (uint32_t)n;
+    }
+    else
+    {
+      log_drop++;
+    }
+    critical_section_exit(&status_cs);
+  }
+}
+
+uint32_t gameLogRead(char *buf, uint32_t max)
+{
+  uint32_t n = 0, last_nl = 0;
+
+  critical_section_enter_blocking(&status_cs);
+  while (n < max && log_tail + n != log_head)
+  {
+    buf[n] = log_ring[(log_tail + n) % LOG_RING_SIZE];
+    if (buf[n++] == '\n')
+      last_nl = n;
+  }
+  if (last_nl == 0 && n == max)                     // 한 줄이 max 보다 길다 (생기지 않는다: 줄 192 B)
+    last_nl = n;
+  log_tail += last_nl;
+  critical_section_exit(&status_cs);
+  return last_nl;
+}
+
+uint32_t gameLogDropped(void)
+{
+  return log_drop;
+}
+
 int m42Load(const char *src, size_t len, const char *name)
 {
   alarm_id_t al = alarm_pool_add_alarm_in_ms(m42_alarm, M42_LOAD_LIMIT_MS, onLimit, NULL, true);
@@ -228,8 +284,7 @@ int m42Frame(uint32_t *p_us)
     *p_us = micros() - t0;
   alarm_pool_cancel_alarm(m42_alarm, al);
 
-  char line[M42_LOG_LINE_MAX];
-  while (m42_log_pop(line, sizeof(line)) >= 0) {}
+  logDrain();
   return e;
 }
 
@@ -562,9 +617,6 @@ static void pauseDraw(int sel)
 //       게임 채널은 HW_I2S_CH_GAME 하나를 혼자 쓴다 (메뉴 소리는 다른 채널, i2sGetEmptyChannel 이 주지 않는다).
 //       일시정지 동안은 만들지 않는다 — 쌓인 만큼 (최대 snd_target_ms) 나가고 조용해진다.
 
-#define SND_TARGET_MS_DEF 80                  // 쌓아 둘 소리. 늦은 프레임 (CUBE 최대 56 ms) + TE 기다림을 덮는다
-#define SND_CHUNK         64                  // 한 번에 만드는 표본 (16 kHz 에서 4 ms)
-#define CLOCK_SYNC_MS     60000               // 이만큼마다 RTC 시각을 다시 넣는다
 
 typedef struct
 {
@@ -1188,3 +1240,23 @@ void cliCmd(cli_args_t *args)
   cliPrintf("(buttons: key a+right [ms] | hold left|none)\n");
 }
 #endif
+
+// 게임 명령 (62) STAT — cmd 스레드가 읽는다 (게임 스레드가 바꾸는 중일 수 있다 — 통계라 괜찮다)
+void gameGetStat(game_stat_t *p)
+{
+  memset(p, 0, sizeof(*p));
+  if (!is_busy || req != REQ_PLAY || play.cart < 0)
+    return;
+  const game_info_t *gi = gameGetInfo(play.cart);
+  p->state    = play.is_error ? GAME_STATE_ERROR : play.is_paused ? GAME_STATE_PAUSE : GAME_STATE_RUN;
+  snprintf(p->id, sizeof(p->id), "%s", gi != NULL ? gi->id : "?");
+  p->frames   = play.frames;
+  p->run_ms   = millis() - play.start_ms;
+  p->avg_us   = play.frames ? (uint32_t)(play.sum_us / play.frames) : 0;
+  p->max_us   = play.max_us;
+  p->late     = play.late;
+  p->heap_kb  = (uint32_t)(m42_vm_heap_used() / 1024);
+  p->sram_kb  = (uint32_t)(mpoolGetSramUsed(&m42_pool) / 1024);
+  p->psram_kb = (uint32_t)(mpoolGetPsramUsed(&m42_pool) / 1024);
+  p->snd_under = host.snd_under;
+}

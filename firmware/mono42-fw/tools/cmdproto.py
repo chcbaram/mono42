@@ -45,7 +45,7 @@ DEV_CMD_PING  = 0x0101
 DEV_CMD_EVENT = 0x0130
 
 DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST")
-DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG"}
+DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT"}
 GAME_END_REASON = ("exit", "error", "stop")
 DEV_CMD_TIME_SET = 0x0102
 
@@ -56,6 +56,14 @@ FILE_CMD_GET_BEGIN, FILE_CMD_GET_DATA = 0x0206, 0x0207
 FILE_CMD_RM, FILE_CMD_MKDIR = 0x0208, 0x0209
 FILE_CMD_GAME_LIST, FILE_CMD_GAME_RM, FILE_CMD_GAME_SCAN = 0x0210, 0x0211, 0x0212
 FILE_CMD_SAVE_GET, FILE_CMD_SAVE_PUT, FILE_CMD_SAVE_DEL = 0x0218, 0x0219, 0x021A
+
+#-- 게임 (62, docs/62-game-commands.md · 펌웨어 cmd_game.h)
+GAME_CMD_RUN, GAME_CMD_STOP, GAME_CMD_SHOT, GAME_CMD_KEY, GAME_CMD_STAT, GAME_CMD_STAT_EVENT = range(0x0300, 0x0306)
+GAME_SHOT_BYTES = 15000
+GAME_BTN = ("up", "down", "left", "right", "a", "b", "start", "select")
+GAME_STATE = ("idle", "run", "pause", "error")
+GAME_STAT_FMT = "<BBH32sIIIIIHHHHI"
+GAME_STAT_SZ  = struct.calcsize(GAME_STAT_FMT)   # 68
 
 DEV_MODE_BOOT = 0
 DEV_MODE_APP  = 1
@@ -273,6 +281,19 @@ def parse_event(p):
   if code == 1 and len(d) >= 34:
     out["reason"] = GAME_END_REASON[d[33]] if d[33] < len(GAME_END_REASON) else str(d[33])
     out["err"]    = d[34:].decode("utf-8", "replace")
+  if code == 5:
+    out["text"] = d[1:].decode("utf-8", "replace")
+  if code == 6:
+    out.update(parse_game_stat(d[1:]))
   if code == 4 and len(d) >= 7:
     out["gen"], out["count"] = struct.unpack("<IH", d[1:7])
+  return out
+
+
+def parse_game_stat(d):
+  k = ("state", "hold", "fps_x10", "id", "frames", "run_ms", "avg_us", "max_us", "late", "heap_kb", "sram_kb",
+       "psram_kb", "log_drop", "snd_under")
+  out = dict(zip(k, struct.unpack(GAME_STAT_FMT, d[:GAME_STAT_SZ])))
+  out["id"]    = _z(out["id"])
+  out["state"] = GAME_STATE[out["state"]] if out["state"] < len(GAME_STATE) else str(out["state"])
   return out

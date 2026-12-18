@@ -98,6 +98,32 @@ int32_t gameSaveGet(const char *id, uint8_t *buf, uint32_t max);   // 길이, �
 bool    gameSavePut(const char *id, const uint8_t *data, uint32_t len);
 bool    gameSaveDel(const char *id);                                 // 없으면 true
 
+// 게임 명령 (62) — 도는 게임의 통계 · 로그
+typedef enum
+{
+  GAME_STATE_IDLE = 0,
+  GAME_STATE_RUN,
+  GAME_STATE_PAUSE,                                          // 일시정지 메뉴
+  GAME_STATE_ERROR,                                          // Lua 오류 화면
+} game_state_t;
+
+typedef struct
+{
+  game_state_t state;
+  char         id[32];
+  uint32_t     frames;
+  uint32_t     run_ms;
+  uint32_t     avg_us;                                       // m42_vm_frame (update + draw) 평균
+  uint32_t     max_us;
+  uint32_t     late;                                         // 40 ms 넘은 프레임 (TE 하나를 놓쳤다)
+  uint32_t     heap_kb, sram_kb, psram_kb;                   // Lua 힙 (SRAM 몫 · PSRAM 넘친 것)
+  uint32_t     snd_under;                                    // 소리가 모자란 프레임
+} game_stat_t;
+
+void     gameGetStat(game_stat_t *p_st);
+uint32_t gameLogRead(char *buf, uint32_t max);               // 게임의 print · log · 오류 줄 ('\n' 끝, 줄 단위). 없으면 0
+uint32_t gameLogDropped(void);                               // 고리가 차서 버린 줄 수
+
 const game_runtime_t *gameGetRuntime(void);
 void               gameGetStatus(game_status_t *p_st);
 const uint8_t     *gameGetCover(int i);                      // NULL = 아직 · 실패

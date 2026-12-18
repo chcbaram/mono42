@@ -27,7 +27,7 @@
 #define DEV_FLAG_BOOTLOADER   (1 << 0)        // 부트로더가 답했다 (부트로더는 DEV_INFO 를 받지 않는다 — INFO 의 mode)
 #define DEV_FLAG_FW_UPDATE    (1 << 1)        // 부트 · 업데이트 명령을 받는다
 #define DEV_FLAG_FILES        (1 << 2)        // 61 파일 명령
-#define DEV_FLAG_GAME         (1 << 3)        // 62 게임 명령
+#define DEV_FLAG_GAME         (1 << 3)        // 62 게임 명령 (RUN · STOP · SHOT · KEY · STAT · LOG)
 #define DEV_FLAG_SD_READY     (1 << 4)
 #define DEV_FLAG_GAME_RUNNING (1 << 5)
 #define DEV_FLAG_CHARGING     (1 << 6)
@@ -40,7 +40,8 @@ typedef enum
   DEV_EVT_SD_IN        = 2,
   DEV_EVT_SD_OUT       = 3,
   DEV_EVT_LIST_CHANGED = 4,                   // u32 gen · u16 count
-  DEV_EVT_GAME_LOG     = 5,                   // (62) 런타임 print · 오류
+  DEV_EVT_GAME_LOG     = 5,                   // 게임의 print · log · 오류 줄 ('\n' 끝, 여러 줄) (62)
+  DEV_EVT_GAME_STAT    = 6,                   // game_stat (cmd_game.h) — GAME_STAT_EVENT 로 켠다 (62)
 } dev_evt_t;
 
 typedef struct __attribute__((packed))
@@ -84,5 +85,6 @@ void cmdDevInit(void);
 bool cmdDevProcess(cmd_t *p_cmd);             // 0x01xx 이면 처리하고 true
 void cmdDevUpdate(cmd_t *p_cmd);              // cmd 스레드가 매 바퀴: 이벤트
 bool cmdDevIsHostAlive(void);                 // PING 을 3 초 안에 받았다
+void cmdDevEvent(cmd_t *p_cmd, dev_evt_t code, const void *p_data, uint32_t len);   // cmd 스레드에서만
 
 #endif

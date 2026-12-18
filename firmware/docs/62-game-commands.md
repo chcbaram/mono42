@@ -1,0 +1,93 @@
+# 62 게임 명령 — RUN · STOP · SHOT · KEY · STAT · LOG
+
+2026-12-19 · V261219R5
+
+studio 가 CDC 1 패킷으로 기기에서 게임을 돌리고 · 멈추고 · 화면을 받고 · 버튼을 넣고 · 통계와 로그를 보게 했다 ("Push & run").
+패킷 · 대역은 [60](60-device-protocol.md), 게임 넣기는 [61](61-file-transfer.md).
+
+## 1. 무엇을 했나
+
+| | |
+|---|---|
+| RUN 0x0300 · STOP 0x0301 | `gameRun` · `gameStop`. 시작 · 끝은 60 의 GAME_START · GAME_END |
+| SHOT 0x0302 | **지금 화면** (런처 · 일시정지 메뉴 · 오류 화면 포함) — 400×300 1 비트, 한 줄 50 B, MSB 왼쪽, 1 = 검정 (`m42_fb` 와 같은 형식, 15000 B). offset 0 에서 찍고 조각으로 |
+| KEY 0x0303 | 버튼 mask + 시간: ms 만큼 눌렀다 뗀다 · ms 0 = 누르고 있기 · mask 0 = 모두 뗌 (CLI `key` · `hold` 와 같은 `inputKey` · `inputHold`) |
+| STAT 0x0304 · STAT_EVENT 0x0305 | 도는 게임 통계 68 B. STAT_EVENT 로 주기 (100 ms 이상) 를 주면 DEV_EVENT 6 GAME_STAT 으로 |
+| GAME_LOG (DEV_EVENT 5) | 게임의 `print` · `log` · 런타임 오류 (traceback 포함) 줄. PING 이 살아 있을 때만 보내고 아니면 버린다 |
+| DEV_INFO | flags b3 GAME = 1 |
+| LCD 드라이버 | `st7305Snapshot()` — 패널 버퍼를 화면 방향 1 비트로 되돌린다 (`tools/lcd_shot.py` 와 같은 대응, 반전은 보이는 대로) |
+| CLI | `dev game` (상태 · 통계 · SHOT 수 · 로그 이벤트 · 버린 줄 · 통계 이벤트 주기) |
+| PC | `tools/game.py` (run · stop · shot → PNG · key · stat · watch), `cmdproto.py` 에 62 상수 · `parse_game_stat` · 이벤트 5 · 6 풀기. PC 도구는 CDC 1 을 **독점으로** 연다 (5절) |
+
+### 구조
+
+```
+게임 스레드 (코어 1)  m42Frame → m42_log_pop 으로 꺼낸 줄 → 로그 고리 4 KB (PSRAM, critical section)
+                      play.* (프레임 · 시간 · 힙) ──────────→ gameGetStat()
+cmd 스레드 (코어 0)  cmdDevProcess → cmdFileProcess → cmdGameProcess → cmdBootProcess
+                      매 바퀴: cmdDevUpdate (이벤트 — GAME_END 앞에서 로그를 비운다) → cmdGameUpdate (로그 · 통계 이벤트)
+```
+
+- 로그 고리가 차면 새 줄을 버리고 센다 (`log_drop`). 붙은 PC 가 없으면 cmd 스레드가 꺼내 버린다 — 고리가 막히지 않는다.
+- 이벤트 순서: GAME_START → (그 게임의 로그) → 마지막 로그 → GAME_END. 이벤트 검사를 20 ms 마다에서 매 바퀴로 바꾸고, GAME_END 를 보내기 직전에 로그를 비운다 (처음엔 `init()` 의 print 가 GAME_START 보다 먼저 갔다).
+
+## 2. 명령
+
+| 번호 | 이름 | 요청 | 응답 |
+|---|---|---|---|
+| 0x0300 | RUN | id | — (NOT_FOUND · 다른 게임이 돌면 GAME_RUNNING — 먼저 STOP) |
+| 0x0301 | STOP | — | — (끝날 때까지, 최대 3 초. 안 돌면 바로 OK) |
+| 0x0302 | SHOT | offset u16 · len u16 | total u16 (15000) · offset u16 + data (offset 0 이면 새로 찍는다) |
+| 0x0303 | KEY | mask u8 · ms u16 | — |
+| 0x0304 | STAT | — | game_stat 68 B (아래) |
+| 0x0305 | STAT_EVENT | period_ms u16 (0 = 끔) | — |
+
+KEY mask 비트: 0 up · 1 down · 2 left · 3 right · 4 a · 5 b · 6 start · 7 select (`m42_btn_set` 과 같다). 일시정지는 SELECT+START (0xC0) 를 같이 누른다.
+
+### game_stat (68 B, 뒤에 더하기만)
+
+| 자리 | 형 | 이름 | |
+|---|---|---|---|
+| 0 | u8 | state | 0 없음 · 1 도는 중 · 2 일시정지 · 3 오류 화면 |
+| 1 | u8 | hold | KEY 로 누르고 있는 버튼 |
+| 2 | u16 | fps_x10 | 시작부터 평균 |
+| 4 | char[32] | id | |
+| 36 | u32 × 5 | frames · run_ms · avg_us · max_us · late | 프레임 시간 = `m42_vm_frame` (update + draw). late = 40 ms 넘은 프레임 |
+| 56 | u16 × 4 | heap_kb · sram_kb · psram_kb · log_drop | Lua 힙 (SRAM 몫 · PSRAM 으로 넘친 것) |
+| 64 | u32 | snd_under | 소리가 모자란 프레임 |
+
+update · draw 를 나눈 시간과 Lua 명령 수 (ops) 는 없다 — 기기는 명령 수 세기 hook 을 걸지 않는다 (2 배 느려짐, studio docs/12).
+
+### 이벤트 (DEV_EVENT 0x0130)
+
+| code | 이름 | 내용 |
+|---|---|---|
+| 5 | GAME_LOG | UTF-8 줄들, 줄마다 `\n` 끝 (한 이벤트에 여러 줄, 최대 ~1000 B) |
+| 6 | GAME_STAT | game_stat 68 B |
+
+## 3. 검증 (2026-12-19, V261219R4 · R5)
+
+| 시험 | 결과 |
+|---|---|
+| 런처에서 SHOT → PNG, `lcd_shot.py` (CLI) 와 견줌 | 화소까지 같음. 52 ms (CLI 0.5 s) |
+| gildong RUN → 1 초 STAT 이벤트 → KEY a ×4 → SHOT → STAT → STOP | 대사가 넘어감 (힙 129 → 135 KB), 26.7 fps · 평균 2.2 ms, SHOT 50 ms, STOP 51 ms, GAME_END reason stop |
+| 도는 중에 다른 게임 RUN | GAME_RUNNING |
+| 모르는 0x03FF | CMD_NO_CMD |
+| 시험 게임 m42log (1 초마다 print · log, 4 초 뒤 `error()`) | GAME_LOG 로 `init` · tick · log 줄, 오류 + traceback, STAT state = error, GAME_END 에 오류 글자 |
+| KEY 로 일시정지 → 나가기 (timer · m42log 오류 화면) | GAME_END reason **exit** · **error** — 60 에서 남긴 확인 |
+| 이벤트 순서 (R5) | GAME_START → `m42log init` → … → 오류 줄 → GAME_END |
+| 오류 순간 PING (100 ms 마다) | 최악 1 ms |
+
+화면: ![](images/62-pause.png)
+
+## 4. 막혔던 곳
+
+- **PING 응답이 사라짐** (오류 순간 · 리셋 직후 시험에서 몇 번) — 펌웨어가 아니라 **studio 가 같은 CDC 1 을 열고 있었다** (lsof). macOS 는 두 쪽이 데이터를 나눠 가진다. studio (Rust serialport) 는 독점 열기지만 PC 도구 (pyserial) 는 아니어서, 도구가 먼저 열면 studio 가 뒤에 열 수 있었다 → `dev.py` (files · game 이 씀) · `download.py` 를 `exclusive=True` 로. 이제 겹치면 바로 Resource busy (「studio 가 쥐고 있을 수 있음」).
+- `game_stat` 의 `host` (소리 통계) 가 `gameGetStat` 보다 뒤에 정의돼 있어 함수를 파일 끝으로 옮겼다.
+
+## 5. 확인 필요
+
+- 로그가 많은 게임 (매 프레임 print) 에서 고리 4 KB · 이벤트 크기로 버려지는 줄 (`log_drop`).
+- SHOT 이 게임 프레임을 늦추는지 (패널 버퍼 복사 37 KB · 되돌리기 — cmd 스레드는 코어 0, 게임은 코어 1).
+- TOUCH · TILT 넣기 (studio 다음 판).
+- studio Push & run (63).

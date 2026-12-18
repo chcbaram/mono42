@@ -566,6 +566,50 @@ static uint32_t shotEncode(const uint8_t *p_src, uint32_t len, uint8_t *p_dst)
   return n;
 }
 
+// 패널 버퍼 → 화면 방향 1 비트 (m42_fb 와 같은 형식). 화면 (x, y) = 패널 (px = y, py = 399 - x) — tools/lcd_shot.py 와 같다.
+// 반전 (invert) 은 보이는 대로 (bit != inv). 묶는 중이면 다시 (pack_seq 짝수 · 같음)
+bool st7305Snapshot(uint8_t *p_out)
+{
+  uint8_t *p_raw;
+  bool     ok = false;
+
+  if (!is_init || (p_raw = memMalloc(PNL_BYTES)) == NULL)
+    return false;
+  for (int i = 0; i < 100 && !ok; i++)
+  {
+    uint32_t seq = pack_seq;
+    __dmb();
+    memcpy(p_raw, pnl_buf, PNL_BYTES);
+    __dmb();
+    ok = (seq & 1) == 0 && seq == pack_seq;
+    if (!ok)
+      delay(1);
+  }
+  if (ok)
+  {
+    uint8_t row[ST7305_WIDTH / 8];
+
+    for (int y = 0; y < ST7305_HEIGHT; y++)
+    {
+      uint8_t sh = 2 * (y & 3);
+      int     col = y / 4;
+
+      memset(row, 0, sizeof(row));
+      for (int x = 0; x < ST7305_WIDTH; x++)
+      {
+        int     py  = ST7305_WIDTH - 1 - x;
+        uint8_t bit = (uint8_t)(((py & 1) ? 0x40 : 0x80) >> sh);
+        bool    blk = ((p_raw[(py / 2) * PNL_PAIR_BYTES + col] & bit) != 0) != is_invert;
+        if (blk)
+          row[x >> 3] |= (uint8_t)(0x80 >> (x & 7));
+      }
+      memcpy(&p_out[y * sizeof(row)], row, sizeof(row));
+    }
+  }
+  memFree(p_raw);
+  return ok;
+}
+
 static void cliShot(void)
 {
   static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
