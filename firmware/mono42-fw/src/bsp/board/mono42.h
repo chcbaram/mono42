@@ -31,10 +31,12 @@
 #define PICO_FLASH_SPI_CLKDIV 2
 #endif
 // 플래시 배치 (40, 2026-12-18 A안 — 사용자 결정). XIP_BASE (0x1000_0000) 부터의 오프셋
-//   부트로더 128 KB · 앱 3 MB · 업데이트 받는 슬롯 3 MB · 자산 2 MB · 게임 (littlefs) · 설정 nvs 64 KB
-//   부트로더가 생기기 전 (지금) 에는 앱이 0 에서 시작한다 — 자산 자리는 그대로
+//   부트로더 256 KB · 앱 2944 KB · 업데이트 받는 슬롯 3 MB · 자산 2 MB · 게임 (littlefs) · 설정 nvs 64 KB
+//   부트로더는 2026-12-18 128 → 256 KB (LCD · BLE 복구 · SD 업데이트 자리, 사용자 결정). 앱에서 떼어 뒤 자리는 그대로
+//   앱이 0x040000 으로 옮기기 전 (42) 에는 앱이 0 에서 시작한다
+//   ★ 부트로더 (mono42-boot) 에도 같은 헤더가 있다. 바꾸면 둘 다
 #define MONO42_FLASH_BOOT_OFS    0x000000
-#define MONO42_FLASH_APP_OFS     0x020000
+#define MONO42_FLASH_APP_OFS     0x040000
 #define MONO42_FLASH_SLOT_OFS    0x320000
 #define MONO42_FLASH_ASSET_OFS   0x620000
 #define MONO42_FLASH_ASSET_SIZE  0x200000

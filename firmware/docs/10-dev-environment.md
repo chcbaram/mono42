@@ -69,3 +69,14 @@ VS Code: `firmware/mono42-fw` 폴더 (또는 `prj/mono42-fw.code-workspace`) 를
 ```bash
 python3 tools/asset_sync.py        # 기기 crc 와 다를 때만 build/asset/asset.uf2 를 굽는다 (--force 로 늘)
 ```
+
+
+## 부트로더 빌드 · 굽기 — 2026-12-18
+
+```bash
+cd firmware/mono42-boot
+cmake -S . -B build -G Ninja && cmake --build build
+python3 ../firm-sdk/tools/flash.py build/src/mono42-boot.uf2     # 부트로더 (CAFE:4D43) 도 1200 bps 터치로
+```
+
+42 전까지는 부트로더와 앱이 같은 0 번지를 쓴다 — 하나를 구우면 다른 것이 덮인다 ([41](41-boot-skeleton.md)).

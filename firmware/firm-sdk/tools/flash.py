@@ -42,6 +42,7 @@ BOOTROM_PID_RP2350 = 0x000F
 #
 #   2E8A:0009  examples/ 의 시험 펌웨어 (pico-sdk stdio_usb 기본값)
 #   CAFE:4D42  mono42-fw — 개발용 임시값 (hw_def.h, docs/00-context.md 열린 질문)
+#   CAFE:4D43  mono42-boot — 부트로더 (41). 1200 bps 터치도 받는다
 #
 # mono42-fw 는 컴포짓 CDC 두 채널이라 포트가 둘 나온다 (CLI · DATA). 일련번호가 같으면 한 보드로
 # 묶고 CLI 포트 (번호가 작은 쪽) 에 터치를 보낸다. 펌웨어는 어느 채널로 터치해도 받는다.
@@ -49,6 +50,7 @@ BOOTROM_PID_RP2350 = 0x000F
 FW_IDS = [
     (0x2E8A, 0x0009),
     (0xCAFE, 0x4D42),
+    (0xCAFE, 0x4D43),
 ]
 
 # INFO_UF2.TXT 의 Board-ID 에 이 문자열이 들어가면 우리 대상으로 본다
