@@ -93,7 +93,9 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-19 | **SRAM 맨 끝 256 B (`0x2007FF00`) 는 앱 · 부트로더 링커가 같이 뺀다 — 폴트 기록 자리** (`pico_set_linker_script_var RAM_LENGTH 0x7FF00`) | 앱의 `.uninitialized_data` (0x20000110) 를 부트로더 `.data` 가 덮어 42 부터 기록이 사라졌다. POWMAN scratch (32 B, panic 글자를 잃음) · PSRAM (힙 자리 · 캐시) 보다 단순하고 기록을 그대로 남긴다 (사용자가 A 안을 골랐다, [53](53-cart-runner.md) 8절) |
 | 2026-12-19 | **SD 게임 목록은 게임 스레드가 놀 때 다시 읽고, 잠금 안에서 한 번에 바꾼다. 실행 요청은 id 로** | 런처 · CLI 가 그리는 도중에 목록이 바뀌지 않는다. 요청과 실행 사이에 다시 읽기가 끼어도 번호가 아니라 그 게임이 돈다 ([53](53-cart-runner.md)) |
 | 2026-12-19 | **FatFs 버퍼 (`ff_memalloc`) 는 PSRAM 힙 (`memMalloc`)** — 전에는 RTOS 힙 | `dir_clear` (f_mkdir) 는 큰 버퍼부터 받아 보고 실패하면 줄이는데, RTOS 힙은 실패하면 MallocFailed 훅이 리셋한다. 55 에서 RTOS 힙을 44 KB 로 줄인 뒤 폴더 만들기 = 리셋이었다 ([53](53-cart-runner.md)) |
-| 2026-12-19 | **studio 연결 표시 = CDC 1 DTR** (런처 상단 바 아이콘) | studio · download.py 는 CDC 1 을 열 때 DTR 을 켠다. 패킷이 오가는지 보는 것보다 단순하고, 포트를 연 동안 늘 보인다 (사용자 요청, [53](53-cart-runner.md)) |
+| 2026-12-19 → **같은 날 바꿈** | ~~studio 연결 표시 = CDC 1 DTR~~ → **PING 을 3 초 안에 받았으면 연결** (studio 가 1 초마다) | DTR 은 download.py 처럼 잠깐 여는 도구에도 켜지고, studio 는 업데이트 · 찾기 때만 포트를 열어 표시가 들쭉날쭉했다. PING 은 studio 가 붙어 있겠다고 말하는 것이다 (사용자 결정, [60](60-device-protocol.md)) |
+| 2026-12-19 | **장치 프로토콜은 게임기용 최소판**: 0x01xx 에 DEV_INFO · PING · DEV_EVENT 만. 0x02xx 파일 (61) · 0x03xx 게임 (62). xiao 의 MOD_LIST · PARAM · STREAM 은 필요할 때 | 게임기는 모듈 파라미터를 PC 가 만질 일이 없다. studio 가 쓸 것만 둔다 (사용자 결정, [60](60-device-protocol.md)) |
+| 2026-12-19 | **이벤트는 cmd 스레드만 보낸다** — 모듈은 상태 (시작 · 끝 **횟수**) 만 내놓고, cmd 스레드가 20 ms 마다 견줘 보낸다 | `cmd_t` 보내기 버퍼를 두 스레드가 같이 쓰지 않는다. 게임 · storage 가 cmd 를 몰라도 된다. 횟수라 짧은 사이의 시작 · 끝도 놓치지 않는다 ([60](60-device-protocol.md)) |
 
 ## 4. 하지 않기로 한 것
 
@@ -106,7 +108,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 |---|---|
 | USB VID:PID (앱 · 부트로더 따로) — 지금은 `CAFE:4D42` 임시 | 배포 전 |
 | CDC 1 을 연 직후의 첫 패킷을 도구가 놓치는 문제 (pyserial 은 열면서 입력을 비운다, [21](21-usb-cdc-cli.md)) — 도구에서 막을지 펌웨어가 기다릴지 | 60번대 |
-| studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) | 60번대 |
+| studio `crates/proto` 를 CDC 1 의 `02 FD` 패킷으로 (studio 00-handoff 5.6절은 CLI 글자 명령으로 적혀 있다) — 60 에서 기기 쪽 DEV_INFO · PING · EVENT 는 정했다 | 61 ~ 63 |
 | pico-bench SDK (2.1.1) 를 2.3.0 으로 맞출지 (studio 04 문서는 2026-12-17 studio 가 참조 방식으로 고침) | 55 |
 | 부트로더 메모리 맵 · RP2350 파티션 테이블을 쓸지. **플래시 자산 영역** (글꼴 1.6 MB · 박은 게임을 펌웨어와 따로, 머리에 버전 · 해시를 두고 다를 때만 다시 쓰기 — 사용자 제안 2026-12-18) 을 같이 정한다 | 40번대 |
 | 디버그 프로브를 CN3 에 물릴 수 있는지 (SWD 굽기 · UART1 콘솔) | 필요할 때 |

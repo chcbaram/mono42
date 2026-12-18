@@ -4,6 +4,7 @@
 #ifdef _USE_HW_CMD
 #include "common/cmd/driver/drv_uart.h"
 #include "common/cmd/process/cmd_boot.h"
+#include "common/cmd/process/cmd_dev.h"
 
 
 #define CMD_RX_PER_LOOP_MAX 32
@@ -11,7 +12,7 @@
 /*
  * cmd — CDC 1 으로 온 cmd 패킷을 받아 처리하는 스레드 (앱, 43)
  *
- * xiao 앱 cmd_m.c 를 가져왔다. 장치 공통 명령 (cmd_dev · 스트림) 은 studio 연동 (60 번대) 때 더한다.
+ * xiao 앱 cmd_m.c 를 가져왔다. 0x01xx 장치 공통 명령 · 이벤트는 process/cmd_dev.c (60), 나머지는 cmd_boot.
  * CDC 1 은 log 모듈의 LOG 패킷과 같이 쓴다. 받기는 여기서만, 보내기는 uartLock() 으로 나눈다.
  * 명령 처리는 process/cmd_boot.c 가 한다. usb(cdcInit) · log(logOpen) 뒤에 연다.
  * 부트로더의 cmd 모듈과 같고, update 대신 스레드로 돈다.
@@ -65,6 +66,7 @@ bool cmdModuleInit(void)
   if (threadCreate("cmd", cmdThread, NULL, _HW_DEF_THREAD_CMD_PRI, _HW_DEF_THREAD_CMD_STACK) != true)
     return false;
 
+  cmdDevInit();
   cliAdd("cmd", cliCmd);
   return true;
 }
@@ -89,8 +91,10 @@ void cmdThread(void const *arg)
         if (cmd[i].packet.err_code != OK)
           rx_err_cnt++;
 
-        cmdBootProcess(&cmd[i]);
+        if (!cmdDevProcess(&cmd[i]))
+          cmdBootProcess(&cmd[i]);
       }
+      cmdDevUpdate(&cmd[i]);
     }
     delay(1); // CDC 받기는 폴링 (cmd 응답은 1 ms 늦어도 된다)
   }

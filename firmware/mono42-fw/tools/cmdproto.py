@@ -17,6 +17,7 @@ STX0, STX1 = 0x02, 0xFD
 
 PKT_TYPE_CMD  = 0x00
 PKT_TYPE_RESP = 0x01
+PKT_TYPE_EVENT = 0x02
 PKT_TYPE_LOG  = 0x03
 
 BOOT_CMD_INFO      = 0x0000
@@ -37,6 +38,15 @@ TARGET_BOOT  = 1
 TARGET_ASSET = 3
 
 ERR_CMD_NO_CMD = 0x0023
+
+#-- 장치 공통 (60, docs/60-device-protocol.md · 펌웨어 cmd_dev.h)
+DEV_CMD_INFO  = 0x0100
+DEV_CMD_PING  = 0x0101
+DEV_CMD_EVENT = 0x0130
+
+DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST")
+DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG"}
+GAME_END_REASON = ("exit", "error", "stop")
 
 DEV_MODE_BOOT = 0
 DEV_MODE_APP  = 1
@@ -85,10 +95,34 @@ def crc16(data, crc=0):
 class CmdChannel:
   """read(n)/write(b) 만 있으면 되는 전송계층 위의 클라이언트."""
 
-  def __init__(self, transport, on_log=None):
-    self.t      = transport
-    self.on_log = on_log          # LOG 패킷 글자를 받을 함수 (없으면 버린다)
-    self.buf    = b""
+  def __init__(self, transport, on_log=None, on_event=None):
+    self.t        = transport
+    self.on_log   = on_log        # LOG 패킷 글자를 받을 함수 (없으면 버린다)
+    self.on_event = on_event      # EVENT 패킷을 받을 함수 (없으면 버린다)
+    self.buf      = b""
+
+  def _side(self, p):
+    """응답이 아닌 패킷 (LOG · EVENT) 을 넘긴다. 넘겼으면 True."""
+    if p["type"] == PKT_TYPE_LOG:
+      if self.on_log:
+        self.on_log(p["data"].decode("utf-8", "replace"))
+      return True
+    if p["type"] == PKT_TYPE_EVENT:
+      if self.on_event:
+        self.on_event(p)
+      return True
+    return False
+
+  def poll(self, timeout=0.1):
+    """요청 없이 오는 패킷 (LOG · EVENT) 을 timeout 동안 받아 넘긴다."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+      self.buf += self.t.read(2048)
+      while True:
+        p = self._next_packet()
+        if p is None:
+          break
+        self._side(p)
 
   def _next_packet(self):
     """버퍼에서 완전한 패킷 하나를 꺼낸다. 없으면 None. 체크섬이 틀린 것은 버린다."""
@@ -121,9 +155,7 @@ class CmdChannel:
         p = self._next_packet()
         if p is None:
           break
-        if p["type"] == PKT_TYPE_LOG:
-          if self.on_log:
-            self.on_log(p["data"].decode("utf-8", "replace"))
+        if self._side(p):
           continue
         if p["type"] == PKT_TYPE_RESP and p["cmd"] == cmd:
           return p
@@ -187,3 +219,48 @@ def parse_version(d):
   img, _rsv, size, crc, name, ver = struct.unpack(VER_FMT, d[:VER_SZ])
   return dict(img_type=img, img_str=IMG_TYPE[img] if img < len(IMG_TYPE) else "?",
               fw_size=size, fw_crc=crc, name=_z(name), version=_z(ver))
+
+
+#-- 60 장치 공통: 펌웨어 cmd_dev.h 의 dev_info_t · dev_ping_t 와 맞아야 한다 (packed). 뒤에 더하기만 한다
+DEV_INFO_FMT = "<HH8s32s32s16sHHHBBHHII32sIHHHHIIII"
+DEV_INFO_SZ  = struct.calcsize(DEV_INFO_FMT)      # 172
+DEV_INFO_KEYS = ("proto", "flags", "uid", "model", "version", "runtime_rev", "api", "screen_w", "screen_h",
+                 "fps", "battery", "game_count", "game_builtin", "sd_total_kb", "sd_free_kb", "cur_game",
+                 "uptime_ms", "max_data", "lua_heap_kb", "lua_sram_kb", "rsv", "lfs_total_kb", "lfs_free_kb",
+                 "asset_ver", "asset_crc")
+DEV_PING_FMT = "<HII"
+
+
+def flags_str(f):
+  return " ".join(n for i, n in enumerate(DEV_FLAGS) if f & (1 << i)) or "-"
+
+
+def parse_dev_info(d):
+  if len(d) < DEV_INFO_SZ:
+    raise ValueError(f"DEV_INFO 응답이 {len(d)} B 다. {DEV_INFO_SZ} B 이상이어야 한다")
+  out = dict(zip(DEV_INFO_KEYS, struct.unpack(DEV_INFO_FMT, d[:DEV_INFO_SZ])))
+  for k in ("model", "version", "runtime_rev", "cur_game"):
+    out[k] = _z(out[k])
+  out["uid"] = out["uid"].hex().upper()
+  return out
+
+
+def parse_ping(d):
+  return dict(zip(("flags", "uptime_ms", "event_seq"), struct.unpack(DEV_PING_FMT, d[:10])))
+
+
+def parse_event(p):
+  """EVENT 패킷 → dict (code, name, ...)."""
+  d = p["data"]
+  if p["cmd"] != DEV_CMD_EVENT or not d:
+    return {"code": -1, "name": f"cmd 0x{p['cmd']:04X}", "raw": d.hex()}
+  code = d[0]
+  out  = {"code": code, "name": DEV_EVT.get(code, "?")}
+  if code in (0, 1):
+    out["id"] = _z(d[1:33])
+  if code == 1 and len(d) >= 34:
+    out["reason"] = GAME_END_REASON[d[33]] if d[33] < len(GAME_END_REASON) else str(d[33])
+    out["err"]    = d[34:].decode("utf-8", "replace")
+  if code == 4 and len(d) >= 7:
+    out["gen"], out["count"] = struct.unpack("<IH", d[1:7])
+  return out

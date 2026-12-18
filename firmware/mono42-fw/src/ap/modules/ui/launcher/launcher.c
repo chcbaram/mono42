@@ -7,6 +7,7 @@
 #include "ui/app/info/info.h"
 #include "ui/logo/logo.h"
 #include "service/storage/storage.h"
+#include "common/cmd/process/cmd_dev.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -236,10 +237,10 @@ static void drawCover(int i, int x, int y, int w, int h)
     blitScaled(x, y, w, h, cover);
 }
 
-// studio (PC) 가 CDC 1 을 열었다 (DTR). studio · download.py 는 열 때 DTR 을 켠다
+// studio (PC) 가 붙어 있다: CDC 1 로 PING 을 3 초 안에 받았다 (60, 사용자 결정 — 전에는 DTR)
 static bool studioIsConnect(void)
 {
-  return cdcIsConnect(HW_CDC_CH_DATA);
+  return cmdDevIsHostAlive();
 }
 
 static void statusMake(char *buf, size_t len)
@@ -248,10 +249,11 @@ static void statusMake(char *buf, size_t len)
   int        bat = batteryIsInit() ? batteryGetPercent() : -1;
 
   if (rtcIsTimeSet() && rtcGetInfo(&t))
-    snprintf(buf, len, "%d%02d%02d|%d|%d|%d|%d", t.date.day, t.time.hours, t.time.minutes, bat, i2sGetVolume(),
-             batteryIsInit() && batteryIsCharging(), studioIsConnect());
+    snprintf(buf, len, "%d%02d%02d|%d|%d|%d|%d|%d", t.date.day, t.time.hours, t.time.minutes, bat, i2sGetVolume(),
+             batteryIsInit() && batteryIsCharging(), studioIsConnect(), storageIsReady());
   else
-    snprintf(buf, len, "--:--|%d|%d|%d|%d", bat, i2sGetVolume(), batteryIsInit() && batteryIsCharging(), studioIsConnect());
+    snprintf(buf, len, "--:--|%d|%d|%d|%d|%d", bat, i2sGetVolume(), batteryIsInit() && batteryIsCharging(), studioIsConnect(),
+             storageIsReady());
 }
 
 // studio 연결 아이콘: 작은 모니터 (14 x 13) — 화면 테두리 · 받침
@@ -261,6 +263,16 @@ static void drawStudioIcon(int x)
   gfxFill(p_fb, x + 2, 5, 10, 6, GFX_WHITE);
   gfxFill(p_fb, x + 6, 13, 2, 2, GFX_WHITE);
   gfxFill(p_fb, x + 3, 15, 8, 1, GFX_WHITE);
+}
+
+// SD 카드 아이콘 (11 x 14): 오른쪽 위 모서리를 깎은 카드, 위쪽에 접점 줄 3 개
+static void drawSdIcon(int x)
+{
+  gfxFill(p_fb, x, 3, 11, 14, GFX_WHITE);
+  for (int k = 0; k < 4; k++)                              // 깎은 모서리: 줄마다 오른쪽 4 - k 점
+    gfxFill(p_fb, x + 7 + k, 3 + k, 4 - k, 1, GFX_BLACK);
+  for (int k = 0; k < 3; k++)                              // 접점
+    gfxFill(p_fb, x + 2 + k * 2, 5, 1, 3, GFX_BLACK);
 }
 
 // 상태줄: 왼쪽 MONO42, 오른쪽 끝부터 배터리 아이콘 · 퍼센트 · 볼륨 · 시계
@@ -273,8 +285,14 @@ static void drawStatus(const char *title)
 
   gfxFill(p_fb, 0, 0, GFX_W, BAR_H, GFX_BLACK);
   x = gfxText(p_fb, 6, 2, GFX_FONT_TEXT, GFX_WHITE, title);
-  if (studioIsConnect())                                   // 제목 오른쪽
-    drawStudioIcon(x + 8);
+  x += 8;                                                  // 제목 오른쪽: SD 카드 · studio
+  if (storageIsReady())
+  {
+    drawSdIcon(x);
+    x += 11 + 6;
+  }
+  if (studioIsConnect())
+    drawStudioIcon(x);
 
   // 배터리 아이콘 (맨 오른쪽)
   x = 372;
@@ -1065,7 +1083,7 @@ void cliCmd(cli_args_t *args)
     gameListUnlock();
     cliPrintf("covers   : 0x%X\n", (unsigned)coverMask());
     cliPrintf("draw     : %d times, last %d us\n", (int)draw_cnt, (int)draw_us);
-    cliPrintf("studio   : %s (cdc 1 dtr)\n", studioIsConnect() ? "connected" : "-");
+    cliPrintf("studio   : %s (ping)\n", studioIsConnect() ? "connected" : "-");
     return;
   }
   if (args->argc == 2 && args->isStr(0, "view"))

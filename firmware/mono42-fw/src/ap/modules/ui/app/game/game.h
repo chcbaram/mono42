@@ -51,6 +51,36 @@ int                gameFind(const char *id);                 // 없으면 -1
 bool               gameRun(int i);                           // 요청만 하고 돌아온다. 바쁘면 false
 bool               gameIsRunning(void);                      // 요청부터 끝날 때까지
 void               gameStop(void);                           // 끝날 때까지 기다린다 (최대 3 초)
+// 장치 프로토콜 (60) 이 PC 에 알리는 것
+typedef struct
+{
+  const char *runtime_rev;                                   // 런타임 리비전 (studio 커밋)
+  uint16_t    api;                                           // M42_API_VERSION
+  uint16_t    screen_w, screen_h;
+  uint8_t     fps;
+  uint16_t    heap_kb;                                       // Lua 힙 한도
+  uint16_t    sram_kb;                                       // 그 가운데 SRAM 몫
+} game_runtime_t;
+
+typedef enum
+{
+  GAME_END_EXIT = 0,                                         // 일시정지 메뉴 「나가기」
+  GAME_END_ERROR,                                            // Lua 오류 화면에서 나감
+  GAME_END_STOP,                                             // gameStop (CLI · studio)
+} game_end_t;
+
+typedef struct
+{
+  bool       is_running;
+  char       id[32];                                         // 도는 · 마지막 게임
+  uint32_t   start_cnt;                                      // 시작 · 끝 횟수 — 놓친 변화를 센다
+  uint32_t   end_cnt;
+  game_end_t end_reason;
+  char       err[160];                                       // 마지막 Lua 오류 (없으면 "")
+} game_status_t;
+
+const game_runtime_t *gameGetRuntime(void);
+void               gameGetStatus(game_status_t *p_st);
 const uint8_t     *gameGetCover(int i);                      // NULL = 아직 · 실패
 void               gameCoverRequest(int i);                  // -1 = 모두
 

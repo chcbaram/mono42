@@ -10,6 +10,7 @@
 #include "service/asset/asset.h"
 #include "service/storage/storage.h"
 #include "hardware/clocks.h"
+#include "pico/critical_section.h"
 #include <malloc.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -95,6 +96,9 @@ static volatile bool    is_busy     = false;    // 요청부터 끝날 때까지
 static void            *p_sram_buf  = NULL;     // Lua 힙 SRAM 몫 (관리 구조 포함)
 static volatile bool    rescan_req  = true;     // SD 를 다시 읽는다 (처음 한 번 + gameRescan)
 static char             req_id[M42_ENT_STR];    // 실행할 게임 — 번호는 다시 읽기로 바뀔 수 있어 id 로
+static game_status_t    status;                 // 장치 프로토콜 (60) 이 읽는다. 게임 스레드가 바꾸고 cmd 스레드가 읽어
+static critical_section_t status_cs;            // 짧게 잠근다 (두 코어 사이)
+static volatile bool    is_stop_req = false;    // gameStop 으로 끝났다
 static play_t           play        = {.cart = -1};
 static uint32_t         stack_free  = 0;
 static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
@@ -109,6 +113,7 @@ static uint8_t          cover_how[M42_CART_MAX];// 0 찍음 · 1 카트 표지 �
 
 bool m42GameModuleInit(void)
 {
+  critical_section_init(&status_cs);
   h_req = osSemaphoreNew(1, 0, NULL);
   if (h_req == NULL || !m42EntInit())
     return false;
@@ -367,9 +372,51 @@ void gameStop(void)
 {
   uint32_t t0 = millis();
 
+  is_stop_req  = true;
   m42_is_abort = true;
   while (is_busy && millis() - t0 < 3000)
     delay(10);
+}
+
+const game_runtime_t *gameGetRuntime(void)
+{
+  static game_runtime_t rt;
+
+  rt.runtime_rev = M42_RUNTIME_REV;
+  rt.api         = M42_API_VERSION;
+  rt.screen_w    = M42_SCREEN_W;
+  rt.screen_h    = M42_SCREEN_H;
+  rt.fps         = M42_FPS_DEFAULT;
+  rt.heap_kb     = M42_HEAP_LIMIT_DEFAULT / 1024;
+  rt.sram_kb     = (uint16_t)m42_sram_kb;
+  return &rt;
+}
+
+void gameGetStatus(game_status_t *p_st)
+{
+  critical_section_enter_blocking(&status_cs);
+  *p_st = status;
+  critical_section_exit(&status_cs);
+}
+
+static void statusStart(const char *id)
+{
+  critical_section_enter_blocking(&status_cs);
+  status.is_running = true;
+  snprintf(status.id, sizeof(status.id), "%s", id);
+  status.err[0] = 0;
+  status.start_cnt++;
+  critical_section_exit(&status_cs);
+}
+
+static void statusEnd(game_end_t reason, const char *err)
+{
+  critical_section_enter_blocking(&status_cs);
+  status.is_running = false;
+  status.end_reason = reason;
+  snprintf(status.err, sizeof(status.err), "%s", err);
+  status.end_cnt++;
+  critical_section_exit(&status_cs);
 }
 
 const uint8_t *gameGetCover(int i)
@@ -653,6 +700,8 @@ static void runPlay(int i)
 
   launcherSetEnable(false);                        // 화면은 한 곳만 쓴다
   infoSetEnable(false);
+  is_stop_req = false;
+  statusStart(gameGetInfo(i) != NULL ? gameGetInfo(i)->id : "?");
   if (!playOpen(i))
     goto out;
 
@@ -754,6 +803,7 @@ static void runPlay(int i)
 
 out:
   hostQuiet();
+  statusEnd(is_stop_req ? GAME_END_STOP : play.is_error ? GAME_END_ERROR : GAME_END_EXIT, play.err);
   play.end_ms    = millis();
   play.is_paused = false;
   st7305WaitDone(100);
