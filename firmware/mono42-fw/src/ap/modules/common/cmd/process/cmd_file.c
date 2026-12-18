@@ -4,6 +4,7 @@
 #include "ui/app/game/game.h"
 #include "service/storage/storage.h"
 #include "ff.h"
+#include "ui/app/game/gb/gb_game.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -11,6 +12,7 @@
 #ifdef _USE_HW_CMD
 
 #define GAMES_DIR         "/games"
+#define ROMS_DIR          "/roms"
 #define RESCAN_QUIET_MS   1000                // /games 를 바꾼 뒤 이만큼 조용하면 목록을 다시 읽는다
 #define CRC_CHUNK         4096
 
@@ -151,7 +153,10 @@ static bool runningDir(char *out, size_t n)
   gameListUnlock();
   if (i < 0 || !gameItem(i, &g_run_item) || g_run_item.where != GAME_SD)
     return false;
-  snprintf(out, n, GAMES_DIR "/%s", g_run_item.dir);
+  if (g_run_item.kind == GAME_KIND_GB)              // GB 는 롬 파일 (56)
+    snprintf(out, n, "%s", g_run_item.dir);
+  else
+    snprintf(out, n, GAMES_DIR "/%s", g_run_item.dir);
   return true;
 }
 
@@ -175,7 +180,8 @@ static bool isRunningId(const char *id)
 
 static void touchGames(const char *path)
 {
-  if (strncasecmp(path, GAMES_DIR "/", sizeof(GAMES_DIR)) == 0 || strcasecmp(path, GAMES_DIR) == 0)
+  if (strncasecmp(path, GAMES_DIR "/", sizeof(GAMES_DIR)) == 0 || strcasecmp(path, GAMES_DIR) == 0 ||
+      strncasecmp(path, ROMS_DIR "/", sizeof(ROMS_DIR)) == 0 || strcasecmp(path, ROMS_DIR) == 0)   // GB 롬 (56)
   {
     rescan_req = true;
     rescan_ms  = millis();
@@ -612,8 +618,18 @@ static void gameRm(cmd_t *p_cmd)
     return sendResp(p_cmd, ERR_FILE_GAME_RUNNING, NULL, 0);
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
-  snprintf(path, sizeof(path), GAMES_DIR "/%s", p_it->dir);
-  fr = rmTree(path, sizeof(path), 0, (pkt->data[0] & 1) != 0);
+  if (p_it->kind == GAME_KIND_GB)                   // 롬 파일 하나 + 저장 <이름>.sav (56)
+  {
+    fr = f_unlink(p_it->dir);
+    gbGameSavePath(p_it->dir, path, sizeof(path));
+    if (fr == FR_OK && !(pkt->data[0] & 1) && f_unlink(path) == FR_NO_FILE)
+      fr = FR_OK;
+  }
+  else
+  {
+    snprintf(path, sizeof(path), GAMES_DIR "/%s", p_it->dir);
+    fr = rmTree(path, sizeof(path), 0, (pkt->data[0] & 1) != 0);
+  }
   rescan_req = true;                                // 바로 다시 읽는다
   rescan_ms  = millis() - RESCAN_QUIET_MS;
   sendResp(p_cmd, frErr(fr), NULL, 0);

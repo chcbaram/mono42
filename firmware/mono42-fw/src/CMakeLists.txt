@@ -107,6 +107,7 @@ pico_generate_pio_header(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/hw/driver/i2s/i2s
 
 # mono42-studio Lua 런타임 (50) — 런타임 소스 · 예제 게임 · 글꼴을 넣는다
 include(${CMAKE_CURRENT_LIST_DIR}/ap/modules/ui/app/game/m42/m42.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/ap/modules/ui/app/game/gb/gb.cmake)
 
 # pico_add_extra_outputs 대신 하나씩 — picotool 의 UF2 는 뺐다 (42).
 # 앱이 플래시 처음 (0x10000000) 이 아니면 picotool 이 .psram_bss (0x11000000, 파일 크기 0) 를 "장치 범위 밖" 으로 거부한다.

@@ -3,6 +3,8 @@
 #include "service/storage/storage.h"
 #include "ff.h"
 #include "fs.h"
+#include "ui/app/game/gb/gb_game.h"
+#include <strings.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -29,6 +31,8 @@
 
 #define SD_MAX          (M42_CART_MAX - 16)   // SD 게임 (내장 몫 16 을 뺀 나머지)
 #define GAMES_DIR       "/games"
+#define ROMS_DIR        "/roms"               // GB 롬 (56): /roms/gb/ 와, 11_game 처럼 /roms 바로 아래
+#define ROMS_GB_DIR     "/roms/gb"
 #define CART_JSON_MAX   4096
 #define RFILE_MAX       24                    // 한 게임이 읽어 둘 파일 수
 #define COVER_FILE      ".cover.pbm"          // 찍어 둔 표지 (studio 도구는 '.' 파일을 건너뛴다)
@@ -106,7 +110,7 @@ static void entFixPtr(m42_ent_t *e)
   e->info.title   = e->s_title;
   e->info.version = e->s_version;
   e->info.author  = e->s_author;
-  e->info.where   = GAME_SD;
+  e->info.where   = GAME_SD;                       // kind 는 읽을 때 정한 그대로
 }
 
 bool m42EntInit(void)
@@ -249,6 +253,60 @@ static int scanOne(const char *dir, m42_ent_t *e)
   return 0;
 }
 
+static bool isGbFile(const char *name, bool *p_cgb)
+{
+  const char *dot = strrchr(name, '.');
+
+  if (name[0] == '.' || dot == NULL)
+    return false;
+  *p_cgb = strcasecmp(dot, ".gbc") == 0;
+  return *p_cgb || strcasecmp(dot, ".gb") == 0;
+}
+
+// dir 의 *.gb · *.gbc 를 tbl[n..] 에 (이름순은 부르는 쪽). 같은 id 가 앞에 있으면 건너뛴다
+static int scanRoms(const char *dir, m42_ent_t *tbl, int n, int max)
+{
+  DIR     d;
+  FILINFO fno;
+  bool    cgb;
+
+  if (f_opendir(&d, dir) != FR_OK)
+    return n;
+  while (n < max && f_readdir(&d, &fno) == FR_OK && fno.fname[0] != 0)
+  {
+    m42_ent_t *e = &tbl[n];
+    int        dup = 0;
+
+    if ((fno.fattrib & AM_DIR) || !isGbFile(fno.fname, &cgb) || strlen(dir) + strlen(fno.fname) + 2 > M42_ENT_STR)
+      continue;
+    memset(e, 0, sizeof(*e));
+    snprintf(e->dir, sizeof(e->dir), "%s/%s", dir, fno.fname);
+    snprintf(e->s_id, sizeof(e->s_id), "%.*s", (int)(strrchr(fno.fname, '.') - fno.fname), fno.fname);
+    snprintf(e->s_title, sizeof(e->s_title), "%s", e->s_id);
+    snprintf(e->s_version, sizeof(e->s_version), "%s", cgb ? "GBC" : "GB");
+    e->info.kind = GAME_KIND_GB;
+    for (int k = 0; k < n && !dup; k++)
+      dup = strcmp(tbl[k].s_id, e->s_id) == 0;
+    if (!dup)
+      n++;
+  }
+  f_closedir(&d);
+  return n;
+}
+
+static void sortTbl(m42_ent_t *tbl, int from, int n, bool by_id)
+{
+  for (int i = from + 1; i < n; i++)
+  {
+    for (int k = i; k > from && strcmp(by_id ? tbl[k - 1].s_id : tbl[k - 1].dir, by_id ? tbl[k].s_id : tbl[k].dir) > 0; k--)
+    {
+      m42_ent_t t = tbl[k];
+      tbl[k]      = tbl[k - 1];
+      tbl[k - 1]  = t;
+    }
+  }
+}
+
 int m42EntScan(void (*on_swap)(void))
 {
   DIR      dir;
@@ -271,15 +329,14 @@ int m42EntScan(void (*on_swap)(void))
     f_closedir(&dir);
   }
 
-  // 폴더 이름순 (끼워 넣기 — 많아야 수십 개)
-  for (int i = 1; i < n; i++)
+  // 폴더 이름순 (끼워 넣기 — 많아야 수십 개), 그 뒤에 GB 롬 이름순
+  sortTbl(scan_tbl, 0, n, false);
+  if (storageIsReady())
   {
-    for (int k = i; k > 0 && strcmp(scan_tbl[k - 1].dir, scan_tbl[k].dir) > 0; k--)
-    {
-      m42_ent_t t = scan_tbl[k];
-      scan_tbl[k] = scan_tbl[k - 1];
-      scan_tbl[k - 1] = t;
-    }
+    int n0 = n;
+    n = scanRoms(ROMS_GB_DIR, scan_tbl, n, SD_MAX);
+    n = scanRoms(ROMS_DIR, scan_tbl, n, SD_MAX);
+    sortTbl(scan_tbl, n0, n, true);
   }
 
   m42EntLock();
@@ -668,7 +725,7 @@ bool m42EntCoverLoad(int i, uint8_t *dst, int *how)
   char              head[64];
 
   *how = 0;
-  if (e == NULL)
+  if (e == NULL || e->info.kind == GAME_KIND_GB)             // GB 는 표지 파일이 없다 — 늘 찍는다
     return false;
   if (e->builtin != NULL)
   {
@@ -707,7 +764,7 @@ bool m42EntCoverSave(int i, const uint8_t *cover)
   char             head[64];
   size_t           hl, size = GAME_COVER_STRIDE * GAME_COVER_H;
 
-  if (e == NULL || e->builtin != NULL || !storageIsReady() || !coverStamp(e, head, sizeof(head)))
+  if (e == NULL || e->builtin != NULL || e->info.kind == GAME_KIND_GB || !storageIsReady() || !coverStamp(e, head, sizeof(head)))
     return false;
   hl = strlen(head);
   memcpy(cover_buf, head, hl);
@@ -774,6 +831,7 @@ bool m42EntItem(int i, game_item_t *p)
   snprintf(p->title,   sizeof(p->title),   "%s", e->info.title);
   snprintf(p->version, sizeof(p->version), "%s", e->info.version);
   snprintf(p->dir,     sizeof(p->dir),     "%s", e->builtin != NULL ? "" : e->dir);
+  p->kind = e->info.kind;
   builtin = e->builtin != NULL;
   if (builtin)
   {
@@ -793,6 +851,14 @@ bool m42EntItem(int i, game_item_t *p)
       fsFileClose(&file);
     }
   }
+  else if (storageIsReady() && p->kind == GAME_KIND_GB)
+  {
+    if (f_stat(p->dir, &item_fi) == FR_OK)
+      p->size = (uint32_t)item_fi.fsize;
+    gbGameSavePath(p->dir, path, path_n);
+    if (f_stat(path, &item_fi) == FR_OK)
+      p->save_size = (int32_t)item_fi.fsize;
+  }
   else if (storageIsReady())
   {
     snprintf(path, path_n, GAMES_DIR "/%s", p->dir);
@@ -805,6 +871,15 @@ bool m42EntItem(int i, game_item_t *p)
 }
 
 // 저장 내용 (내장 = lfs 머리를 뗀 것, SD = save.m42). 길이, 없으면 -1, 읽기 실패 -2
+// SD 게임 저장 자리: /games/<dir>/save.m42, GB 는 롬 옆 <이름>.sav
+static void itemSavePath(const game_item_t *it, char *out, size_t n)
+{
+  if (it->kind == GAME_KIND_GB)
+    gbGameSavePath(it->dir, out, n);
+  else
+    snprintf(out, n, GAMES_DIR "/%s/" M42_SAVE_FILE, it->dir);
+}
+
 int32_t m42EntSaveGet(const char *id, uint8_t *buf, uint32_t max)
 {
   game_item_t it;
@@ -835,7 +910,7 @@ int32_t m42EntSaveGet(const char *id, uint8_t *buf, uint32_t max)
 
     if (it.save_size < 0)
       return -1;
-    snprintf(path, sizeof(path), GAMES_DIR "/%s/" M42_SAVE_FILE, it.dir);
+    itemSavePath(&it, path, sizeof(path));
     return storageLoad(path, buf, max, &len) ? (int32_t)len : -2;
   }
 }
@@ -845,13 +920,13 @@ bool m42EntSavePut(const char *id, const uint8_t *data, uint32_t len)
   game_item_t it;
   int         i = m42EntFind(id);
 
-  if (i < 0 || len > M42_SAVE_MAX || !m42EntItem(i, &it))
+  if (i < 0 || len > GAME_SAVE_MAX || !m42EntItem(i, &it))
     return false;
   if (it.where == GAME_BUILTIN)
     return saveWriteLfs(id, data, len);
 
   char path[STORAGE_PATH_MAX];
-  snprintf(path, sizeof(path), GAMES_DIR "/%s/" M42_SAVE_FILE, it.dir);
+  itemSavePath(&it, path, sizeof(path));
   return storageSave(path, data, len);
 }
 
@@ -869,7 +944,7 @@ bool m42EntSaveDel(const char *id)
     savePathId(id, path, sizeof(path));
     return !fsIsExist(path) || fsFileDel(path);
   }
-  snprintf(path, sizeof(path), GAMES_DIR "/%s/" M42_SAVE_FILE, it.dir);
+  itemSavePath(&it, path, sizeof(path));
   FRESULT fr = f_unlink(path);
   return fr == FR_OK || fr == FR_NO_FILE;
 }

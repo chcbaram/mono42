@@ -1,6 +1,7 @@
 #include "module.h"
 #include "m42_host.h"
 #include "ui/app/game/game.h"
+#include "ui/app/game/gb/gb_game.h"
 #include "mem.h"
 #include "service/input/input.h"
 #include "ui/gfx/gfx.h"
@@ -38,6 +39,9 @@
 #define SND_TARGET_MS_DEF 80                  // 쌓아 둘 소리. 늦은 프레임 (CUBE 최대 56 ms) + TE 기다림을 덮는다
 #define SND_CHUNK         64                  // 한 번에 만드는 표본 (16 kHz 에서 4 ms)
 #define CLOCK_SYNC_MS     60000               // 이만큼마다 RTC 시각을 다시 넣는다
+#define GB_COVER_FRAMES   240                 // GB 표지를 찍는 프레임 (4 초 — 로고가 지나간다)
+#define GB_CATCHUP_MAX    4                   // GB 가 늦으면 한 번에 이만큼까지만 따라잡고 나머지는 버린다
+#define GB_SND_TARGET_MS  60                  // GB 소리를 이만큼 쌓아 둔다 (화면 한 장 = TE 37 ms 를 덮는다)
 
 static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
 
@@ -71,7 +75,9 @@ typedef struct
   uint32_t frames;
   uint64_t sum_us;
   uint32_t max_us;
-  uint32_t late;                              // 앞 화면에서 40 ms 넘게 걸린 프레임 (TE 하나를 놓쳤다)
+  uint32_t late;                              // 앞 화면에서 40 ms 넘게 걸린 프레임 (TE 하나를 놓쳤다). GB 는 버린 프레임
+  bool     is_gb;                             // GB 롬 (56)
+  uint32_t shown;                             // GB: 화면에 보낸 프레임
   char     err[160];
 } play_t;
 
@@ -119,11 +125,12 @@ typedef struct
 
 static inject_t inj_touch;
 static inject_t inj_tilt;
-_Static_assert(GAME_SAVE_MAX == M42_SAVE_MAX, "GAME_SAVE_MAX");
+_Static_assert(GAME_SAVE_MAX >= M42_SAVE_MAX, "GAME_SAVE_MAX");
 static volatile bool    is_stop_req = false;    // gameStop 으로 끝났다
 static play_t           play        = {.cart = -1};
 static uint32_t         stack_free  = 0;
 static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
+static int              pause_drawn = -1;       // 일시정지 메뉴에 그려 둔 줄 (-1 = 다시 그린다)
 
 static volatile uint8_t cover_state[M42_CART_MAX];
 static uint8_t         *p_cover[M42_CART_MAX];  // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H. 목록이 바뀌어도 다시 쓴다
@@ -590,14 +597,14 @@ static void playClose(void)
 }
 
 // 일시정지 화면: 게임 화면을 흐리게 깔고 가운데에 메뉴
-static void pauseDraw(int sel)
+static void pauseDraw(int sel, const uint8_t *src)
 {
   static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "다시 시작", "나가기"};
   const int w = 168, ih = 24, h = 40 + PAUSE_ITEM_CNT * ih + 8;
   const int x = (GFX_W - w) / 2, y = (GFX_H - h) / 2;
   uint8_t  *fb = p_pause_fb;
 
-  memcpy(fb, m42_fb(), GFX_FB_SIZE);
+  memcpy(fb, src, GFX_FB_SIZE);
   gfxDither(fb, 0, 0, GFX_W, GFX_H);
   gfxFill(fb, x + 4, y + 4, w, h, GFX_BLACK);                     // 그림자
   gfxFill(fb, x, y, w, h, GFX_WHITE);
@@ -873,6 +880,7 @@ static void runPlay(int i)
     {
       play.is_paused = !play.is_paused;
       sel            = 0;
+      pause_drawn    = -1;
       hostQuiet();
       if (play.is_paused && !play.is_error)
       {
@@ -913,8 +921,16 @@ static void runPlay(int i)
       }
       else
       {
-        pauseDraw(sel);
-        st7305Write(p_pause_fb);
+        if (sel != pause_drawn)                       // 바뀔 때만 그린다 — 매번 그리면 (TE 기다림 포함) 한 바퀴가 100 ms 가까워
+        {                                             // 짧은 누름 (KEY 100 ms) 을 놓쳤다
+          pauseDraw(sel, m42_fb());
+          st7305Write(p_pause_fb);
+          pause_drawn = sel;
+        }
+        else
+        {
+          delay(10);
+        }
         pre_us = micros();
         continue;
       }
@@ -964,6 +980,250 @@ out:
   launcherSetEnable(true);
 }
 
+// ── GB 롬 (56) ──
+//
+// 같은 게임 스레드가 Lua 대신 에뮬레이터를 돌린다. 코어 상태 · 화면 · 카트 RAM 은 Lua 힙 SRAM 몫을 빌려 쓴다
+// (Lua 는 이때 돌지 않는다). 박자는 시간으로: 지난 시간만큼 GB 프레임 (59.73 Hz) 을 돌리고 마지막 것만 그린다,
+// 그리고 화면을 보낸다 (TE 를 기다린다, 26.7 Hz). 화면 한 장에 GB 2 ~ 3 프레임.
+
+static uint32_t gbMemSize(void)
+{
+  return p_sram_buf != NULL ? (uint32_t)mpoolSramBufSize(m42_sram_kb * 1024) : 0;
+}
+
+// 롬 경로를 목록에서 꺼낸다 (목록이 바뀔 수 있어 잠금 안에서 복사)
+static bool gbPath(int i, char *out, size_t n)
+{
+  const m42_ent_t *e;
+  bool             ok;
+
+  m42EntLock();
+  e  = m42EntGet(i);
+  ok = e != NULL && e->info.kind == GAME_KIND_GB;
+  if (ok)
+    snprintf(out, n, "%s", e->dir);
+  m42EntUnlock();
+  return ok;
+}
+
+static void gbShowError(uint8_t *fb)
+{
+  memset(fb, 0, GFX_FB_SIZE);
+  gfxText(fb, 8, 8, GFX_FONT_TEXT, GFX_BLACK, "GB error");
+  gfxText(fb, 8, 32, GFX_FONT_TEXT, GFX_BLACK, play.err);
+  gfxText(fb, 8, 276, GFX_FONT_TEXT, GFX_BLACK, "SELECT+START: menu");
+}
+
+// 소리: 프레임마다 267 표본 (16 kHz) — 초당 15,947 로 I2S 보다 0.3 % 모자라고, 화면을 보낼 때 TE 를 최대 37 ms 기다린다.
+// 그래서 처음 (그리고 비었을 때) 목표 (GB_SND_TARGET_MS) 만큼 조용한 소리를 먼저 깔고,
+// 쌓인 것이 목표보다 적으면 모자란 만큼 (한 번에 최대 64 표본) 마지막 표본을 이어 낸다.
+static void gbSound(void)
+{
+  static int16_t pad[128];
+  const int16_t *p;
+  uint32_t       n      = gbGameAudio(&p);
+  uint32_t       target = i2sGetSampleRate() * GB_SND_TARGET_MS / 1000 * 2;
+  uint32_t       fill   = HW_MIXER_MAX_BUF_LEN - 1 - i2sAvailableForWrite(HW_I2S_CH_GAME);
+
+  if (n < 2)
+    return;
+  if (host.snd_primed)
+  {
+    uint32_t ms = fill / 2 * 1000 / i2sGetSampleRate();
+    if (ms < host.snd_min_ms) host.snd_min_ms = ms;
+    if (fill < 2)             host.snd_under++;
+  }
+  if (fill < 2)                                                // 처음 · 끊긴 뒤: 조용한 소리를 목표만큼 먼저
+  {
+    memset(pad, 0, sizeof(pad));
+    for (uint32_t k = 0; k + 128 <= target; k += 128)
+      i2sWrite(HW_I2S_CH_GAME, pad, 128);
+    fill = target / 128 * 128;
+  }
+  if (fill + n >= HW_MIXER_MAX_BUF_LEN - 1)                    // 따라잡는 중 — 넘치는 것은 버린다
+    return;
+  i2sWrite(HW_I2S_CH_GAME, (int16_t *)p, n);
+  host.snd_made  += n / 2;
+  host.snd_primed = true;
+  fill           += n;
+  if (fill < target)
+  {
+    uint32_t m = (target - fill + 1) & ~1u;
+    if (m > 128) m = 128;
+    for (uint32_t k = 0; k < m; k++)
+      pad[k] = p[n - 2 + (k & 1)];
+    i2sWrite(HW_I2S_CH_GAME, pad, m);
+    host.snd_made += m / 2;
+  }
+}
+
+static void runPlayGb(int i)
+{
+  const uint32_t combo    = (1 << BTN_SELECT) | (1 << BTN_START);
+  uint32_t       pre_mask = 0xFFFFFFFF;
+  uint32_t       ignore   = 0;
+  uint64_t       t0       = 0;
+  uint32_t       emu      = 0;                      // t0 부터 돌린 GB 프레임
+  int            sel      = 0;
+  char           path[M42_ENT_STR];
+
+  memset(&play, 0, sizeof(play));
+  play.cart  = i;
+  play.is_gb = true;
+  if (p_pause_fb == NULL)
+    p_pause_fb = memMalloc(GFX_FB_SIZE);
+
+  launcherSetEnable(false);
+  infoSetEnable(false);
+  is_stop_req = false;
+  statusStart(gameGetInfo(i) != NULL ? gameGetInfo(i)->id : "?");
+  hostQuiet();
+  host.snd_made = 0; host.snd_under = 0; host.snd_min_ms = UINT32_MAX; host.snd_primed = false;
+  if (p_pause_fb == NULL)
+    goto out;
+  if (!gbPath(i, path, sizeof(path)) || !gbGameOpen(path, true, p_sram_buf, gbMemSize(), play.err, sizeof(play.err)))
+  {
+    if (play.err[0] == 0)
+      snprintf(play.err, sizeof(play.err), "not a gb rom");
+    play.is_error = true;
+    gbShowError(p_pause_fb);
+  }
+
+  play.start_ms = millis();
+  t0            = time_us_64();
+  while (!m42_is_abort)
+  {
+    uint32_t mask    = inputGet();
+    uint32_t pressed = mask & ~pre_mask;
+
+    pre_mask = mask;
+
+    if ((mask & combo) == combo && (pressed & combo))
+    {
+      play.is_paused = !play.is_paused;
+      sel            = 0;
+      pause_drawn    = -1;
+      hostQuiet();
+      if (play.is_paused && !play.is_error && !gbGameSaveFlush())
+        logPrintf("[E_] gb save\n");
+      ignore  = mask;
+      pressed = 0;
+    }
+
+    if (play.is_paused)
+    {
+      int act = -1;
+
+      if (pressed & (1 << BTN_UP))   sel = (sel + PAUSE_ITEM_CNT - 1) % PAUSE_ITEM_CNT;
+      if (pressed & (1 << BTN_DOWN)) sel = (sel + 1) % PAUSE_ITEM_CNT;
+      if (pressed & (1 << BTN_A))    act = sel;
+      if (pressed & (1 << BTN_B))    act = 0;
+
+      if (act == 0)
+      {
+        play.is_paused = false;
+        ignore         = mask;
+      }
+      else if (act == 1)
+      {
+        gbGameClose();
+        play.is_paused = false;
+        play.is_error  = false;
+        play.frames = 0; play.sum_us = 0; play.max_us = 0; play.late = 0; play.shown = 0; play.err[0] = 0;
+        ignore = mask;
+        if (!gbGameOpen(path, true, p_sram_buf, gbMemSize(), play.err, sizeof(play.err)))
+        {
+          play.is_error = true;
+          gbShowError(p_pause_fb);
+        }
+        play.start_ms = millis();
+      }
+      else if (act == 2)
+      {
+        break;
+      }
+      else if (sel != pause_drawn)                    // 바뀔 때만 그린다 (runPlay 와 같은 까닭)
+      {
+        pauseDraw(sel, play.is_error ? p_pause_fb : gbGameFb());
+        st7305Write(p_pause_fb);
+        pause_drawn = sel;
+      }
+      else
+      {
+        delay(10);
+      }
+      t0  = time_us_64();                           // 멈춘 동안은 세지 않는다
+      emu = 0;
+      if (play.is_paused)
+        continue;
+    }
+
+    if (play.is_error)
+    {
+      st7305Write(p_pause_fb);
+      continue;
+    }
+
+    uint32_t due = (uint32_t)((time_us_64() - t0) * GB_FPS_X1000 / 1000000000ULL);
+
+    if (due <= emu)
+    {
+      delay(1);
+      continue;
+    }
+    if (due - emu > GB_CATCHUP_MAX)                 // 너무 늦었다 — 나머지는 버린다 (게임이 느려진다)
+    {
+      play.late += due - emu - GB_CATCHUP_MAX;
+      emu        = due - GB_CATCHUP_MAX;
+    }
+    ignore &= mask;
+    gbGameSetKeys(mask & ~ignore);
+    while (emu < due)
+    {
+      uint32_t us = gbGameFrame(emu + 1 == due);   // 마지막 것만 그린다
+      emu++;
+      play.frames++;
+      play.sum_us += us;
+      if (us > play.max_us) play.max_us = us;
+      gbSound();
+    }
+    st7305Write(gbGameFb());                        // TE 를 기다려 보낸다
+    play.shown++;
+  }
+  gbGameClose();
+
+out:
+  hostQuiet();
+  statusEnd(is_stop_req ? GAME_END_STOP : play.is_error ? GAME_END_ERROR : GAME_END_EXIT, play.err);
+  play.end_ms    = millis();
+  play.is_paused = false;
+  st7305WaitDone(100);
+  launcherSetEnable(true);
+}
+
+// 표지: 소리 없이 GB_COVER_FRAMES 돌려 마지막 화면을 줄인다. 요청이 오면 그만둔다 (나중에 다시)
+static int gbCoverMake(int i, uint8_t *dst)
+{
+  char path[M42_ENT_STR];
+  char err[64];
+
+  if (!gbPath(i, path, sizeof(path)) || !gbGameOpen(path, false, p_sram_buf, gbMemSize(), err, sizeof(err)))
+    return -1;
+  gbGameSetKeys(0);
+  for (int f = 0; f < GB_COVER_FRAMES; f++)
+  {
+    if (req != REQ_NONE)
+    {
+      gbGameClose();
+      return 1;
+    }
+    gbGameFrame(f == GB_COVER_FRAMES - 1);
+  }
+  gbGameCover(dst, GAME_COVER_STRIDE);
+  gbGameClose();
+  return 0;
+}
+
 // ── 표지 ──
 
 static bool coverWanted(void)
@@ -1007,6 +1267,19 @@ static void coverMakeOne(void)
     return;
   }
   cover_how[i] = 0;
+
+  if (e->info.kind == GAME_KIND_GB)
+  {
+    int r = gbCoverMake(i, p_cover[i]);
+    if (r > 0)
+      return;                                        // 나중에 다시
+    cover_ms[i] = millis() - t0;
+    __dmb();
+    cover_state[i] = r == 0 ? COVER_OK : COVER_FAIL;
+    if (r < 0)
+      logPrintf("[E_] gb cover %s\n", e->info.id);
+    return;
+  }
 
   if (!m42PoolOpen(m42_sram_kb, M42_PSRAM_KB_DEF))
   {
@@ -1127,8 +1400,11 @@ void m42Thread(void const *arg)
       pinOthers();
     if (req == REQ_PLAY)
     {
-      int i = m42EntFind(req_id);
-      if (i >= 0)
+      int  i  = m42EntFind(req_id);
+      bool gb = i >= 0 && gameGetInfo(i) != NULL && gameGetInfo(i)->kind == GAME_KIND_GB;
+      if (i >= 0 && gb)
+        runPlayGb(i);
+      else if (i >= 0)
         runPlay(i);
     }
     else if (req == REQ_BENCH)
@@ -1166,11 +1442,17 @@ void cliCmd(cli_args_t *args)
   // 게임을 실제 버튼 · LCD 로 (51). 바로 돌아온다
   if (args->argc >= 2 && args->isStr(0, "run"))
   {
-    int i = gameFind(args->getStr(1));
+    char id[M42_ENT_STR] = "";
+    int  i;
 
+    for (int k = 1; k < args->argc; k++)             // 띄어쓰기가 있는 id (GB 롬 이름) 는 이어 붙인다
+      snprintf(id + strlen(id), sizeof(id) - strlen(id), "%s%s", k > 1 ? " " : "", args->getStr(k));
+    i = gameFind(id);
+    if (i < 0 && args->argc == 2 && id[0] >= '0' && id[0] <= '9')   // 목록 번호
+      i = (int)args->getData(1) < gameCount() ? (int)args->getData(1) : -1;
     if (i < 0)
     {
-      cliPrintf("no game: %s (m42 list)\n", args->getStr(1));
+      cliPrintf("no game: %s (m42 list)\n", id);
       return;
     }
     inputHold(0);
@@ -1179,7 +1461,7 @@ void cliCmd(cli_args_t *args)
       cliPrintf("busy (m42 stop)\n");
       return;
     }
-    cliPrintf("run %s (menu: SELECT+START, or m42 stop)\n", args->getStr(1));
+    cliPrintf("run %s (menu: SELECT+START, or m42 stop)\n", gameGetInfo(i) != NULL ? gameGetInfo(i)->id : id);
     return;
   }
 
@@ -1230,7 +1512,7 @@ void cliCmd(cli_args_t *args)
       const m42_ent_t *e = m42EntGet(i);
       cliPrintf("%-3d %-10s %-4s %-8s %-4s %4d ms  %s%s%s\n", i, e->info.id, e->builtin ? "fw" : "sd", e->info.version,
                 cover_state[i] == COVER_OK ? how[cover_how[i]] : st[cover_state[i]], (int)cover_ms[i], e->info.title,
-                e->builtin ? "" : "  /games/", e->builtin ? "" : e->dir);
+                e->builtin ? "" : e->info.kind == GAME_KIND_GB ? "  " : "  /games/", e->builtin ? "" : e->dir);
     }
     gameListUnlock();
     return;
@@ -1292,8 +1574,21 @@ void cliCmd(cli_args_t *args)
       cliPrintf("frames : %d, %d.%d fps\n", (int)play.frames, (int)(fps10 / 10), (int)(fps10 % 10));
       cliPrintf("frame  : avg %d us, max %d us, late %d\n",
                 play.frames ? (int)(play.sum_us / play.frames) : 0, (int)play.max_us, (int)play.late);
-      cliPrintf("heap   : %d KB (sram %d, psram %d)\n", (int)(m42_vm_heap_used() / 1024),
-                (int)(mpoolGetSramUsed(&m42_pool) / 1024), (int)(mpoolGetPsramUsed(&m42_pool) / 1024));
+      if (play.is_gb)
+      {
+        gb_game_info_t gi_;
+        gbGameGetInfo(&gi_);
+        uint32_t sh10 = ms ? (uint32_t)((uint64_t)play.shown * 10000 / ms) : 0;
+        cliPrintf("gb     : \"%s\" %s, rom %d KB (load %d ms), cart ram %d B, core %d B, mem %d / %d B\n", gi_.title,
+                  gi_.is_cgb ? "CGB" : "DMG", (int)(gi_.rom_size / 1024), (int)gi_.load_ms, (int)gi_.save_size,
+                  (int)gi_.state_size, (int)gi_.mem_used, (int)gbMemSize());
+        cliPrintf("screen : %d shown, %d.%d fps (late = dropped gb frames)\n", (int)play.shown, (int)(sh10 / 10), (int)(sh10 % 10));
+      }
+      else
+      {
+        cliPrintf("heap   : %d KB (sram %d, psram %d)\n", (int)(m42_vm_heap_used() / 1024),
+                  (int)(mpoolGetSramUsed(&m42_pool) / 1024), (int)(mpoolGetPsramUsed(&m42_pool) / 1024));
+      }
       cliPrintf("input  : hold 0x%02X, touch %s %d,%d (%d), tilt %s %d %d %d mg\n", (int)inputGetHold(),
                 host.touch_down ? "down" : "up", host.touch_x, host.touch_y, (int)host.touch_cnt,
                 host.tilt_ok ? "OK" : "FAIL", host.tilt[0], host.tilt[1], host.tilt[2]);
@@ -1335,7 +1630,7 @@ void cliCmd(cli_args_t *args)
   }
 
   cliPrintf("m42 info | list | scan        : scan = read sd /games again\n");
-  cliPrintf("m42 run id | stop | stat\n");
+  cliPrintf("m42 run id|# | stop | stat\n");
   cliPrintf("m42 touch x y [ms] | off    : put a touch (ms 0 = until off, default 100)\n");
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
@@ -1361,8 +1656,11 @@ void gameGetStat(game_stat_t *p)
   p->avg_us   = play.frames ? (uint32_t)(play.sum_us / play.frames) : 0;
   p->max_us   = play.max_us;
   p->late     = play.late;
-  p->heap_kb  = (uint32_t)(m42_vm_heap_used() / 1024);
-  p->sram_kb  = (uint32_t)(mpoolGetSramUsed(&m42_pool) / 1024);
-  p->psram_kb = (uint32_t)(mpoolGetPsramUsed(&m42_pool) / 1024);
+  if (!play.is_gb)
+  {
+    p->heap_kb  = (uint32_t)(m42_vm_heap_used() / 1024);
+    p->sram_kb  = (uint32_t)(mpoolGetSramUsed(&m42_pool) / 1024);
+    p->psram_kb = (uint32_t)(mpoolGetPsramUsed(&m42_pool) / 1024);
+  }
   p->snd_under = host.snd_under;
 }

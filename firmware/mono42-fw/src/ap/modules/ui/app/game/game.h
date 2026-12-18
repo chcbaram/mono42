@@ -16,6 +16,8 @@ extern "C" {
  * 목록을 여러 번 읽는 동안 (그리기 등) 은 gameListLock() 으로 감싼다 (다시 읽기가 목록을 바꾸는 것을 막는다).
  * 실행은 게임 스레드 (코어 1) 가 하고, 그동안 화면은 게임 스레드가 쓴다. 게임 중 SELECT+START = 일시정지 메뉴.
  *
+ * GB 롬 (56) 은 SD 게임 뒤에 이름순으로 붙는다 (where = GAME_SD, kind = GAME_KIND_GB). 실행은 같은 게임 스레드가 Lua 대신 에뮬레이터로.
+ *
  * 표지 = 게임을 화면 없이 몇 프레임 돌려 찍은 화면을 반으로 줄인 것 (200 x 150, 1비트, 1 = 검정).
  * 게임 스레드가 놀 때 하나씩 만든다. 아직이면 NULL. 카트에 cover.pbm 이 있으면 그것, SD 게임은 찍은 것을 .cover.pbm 으로 남긴다.
  */
@@ -30,13 +32,20 @@ typedef enum
   GAME_SD,                                                   // SD /games/<폴더>/
 } game_where_t;
 
+typedef enum
+{
+  GAME_KIND_LUA = 0,                                         // m42 카트 (cart.json)
+  GAME_KIND_GB,                                              // 게임보이 · 컬러 롬 (SD /roms/gb/*.gb|gbc, 56)
+} game_kind_t;
+
 typedef struct
 {
   const char  *id;
   const char  *title;
-  const char  *version;
+  const char  *version;                                      // GB 는 "GB" · "GBC" (확장자)
   const char  *author;                                       // cart.json "author" (없으면 "")
   game_where_t where;
+  game_kind_t  kind;
 } game_info_t;
 
 
@@ -86,12 +95,13 @@ typedef struct
   char         id[64];
   char         title[64];
   char         version[16];
-  char         dir[64];                                      // SD /games/<dir> (내장은 "")
-  uint32_t     size;                                         // 게임 파일 합 (점 파일 · save.m42 빼고)
-  int32_t      save_size;                                    // 저장 길이, 없으면 -1 (내장은 lfs 머리를 뺀 것)
+  game_kind_t  kind;
+  char         dir[64];                                      // SD /games/<dir> (내장은 ""). GB 는 롬 전체 경로 (/roms/gb/x.gb)
+  uint32_t     size;                                         // 게임 파일 합 (점 파일 · save.m42 빼고). GB 는 롬 크기
+  int32_t      save_size;                                    // 저장 길이, 없으면 -1 (내장은 lfs 머리를 뺀 것). GB 는 .sav (카트 RAM)
 } game_item_t;
 
-#define GAME_SAVE_MAX       (16 * 1024)                      // M42_SAVE_MAX 와 같다
+#define GAME_SAVE_MAX       (32 * 1024)                      // M42_SAVE_MAX (16 KB) · GB 카트 RAM (32 KB) 가운데 큰 것
 
 bool    gameItem(int i, game_item_t *p);
 int32_t gameSaveGet(const char *id, uint8_t *buf, uint32_t max);   // 길이, 없으면 -1, 실패 -2
