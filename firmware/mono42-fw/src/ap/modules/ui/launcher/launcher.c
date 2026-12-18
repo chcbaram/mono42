@@ -287,11 +287,11 @@ static void drawCardView(void)
     int x = d < 0 ? CARD_X - 96 : CARD_X + CARD_W + 16;
     int y = CARD_Y + (CARD_H - PEEK_H) / 2;
     drawCover(i, x, y, PEEK_W, PEEK_H);
-    gfxRect(p_fb, x - 1, y - 1, PEEK_W + 2, PEEK_H + 2, 1, GFX_BLACK);
+    gfxRoundFrame(p_fb, x - 1, y - 1, PEEK_W + 2, PEEK_H + 2, 1, 5, GFX_BLACK, GFX_WHITE);
   }
 
   drawCover(sel, CARD_X, CARD_Y, CARD_W, CARD_H);
-  gfxRect(p_fb, CARD_X - 4, CARD_Y - 4, CARD_W + 8, CARD_H + 8, 3, GFX_BLACK);
+  gfxRoundFrame(p_fb, CARD_X - 4, CARD_Y - 4, CARD_W + 8, CARD_H + 8, 3, 10, GFX_BLACK, GFX_WHITE);
 
   title = gameGetInfo(sel)->title;
   tw    = gfxTextWidth(GFX_FONT_TEXT, title);
@@ -357,7 +357,7 @@ static void drawListView(void)
   int y = 30;
   g = gameGetInfo(sel);
   drawCover(sel, x, y, CARD_W, CARD_H);
-  gfxRect(p_fb, x - 2, y - 2, CARD_W + 4, CARD_H + 4, 2, GFX_BLACK);
+  gfxRoundFrame(p_fb, x - 2, y - 2, CARD_W + 4, CARD_H + 4, 2, 8, GFX_BLACK, GFX_WHITE);
   gfxText(p_fb, x, y + CARD_H + 10, GFX_FONT_TEXT, GFX_BLACK, g->title);
   drawAuthor(g, x, y + CARD_H + 32);
   gfxPrintf(p_fb, x, y + CARD_H + 54, GFX_FONT_TEXT, GFX_BLACK, "%s  ·  v%s", g->id, g->version);

@@ -44,6 +44,8 @@ void     gfxPixel(uint8_t *fb, int x, int y, gfx_color_t c);
 void     gfxFill(uint8_t *fb, int x, int y, int w, int h, gfx_color_t c);
 void     gfxRect(uint8_t *fb, int x, int y, int w, int h, int t, gfx_color_t c);     // 테두리 t 두께
 void     gfxRoundFill(uint8_t *fb, int x, int y, int w, int h, gfx_color_t c);       // 모서리 한 점 깎은 채우기
+void     gfxRoundFrame(uint8_t *fb, int x, int y, int w, int h, int t, int r,
+                       gfx_color_t c, gfx_color_t bg);                                // 반지름 r 둥근 테두리 t 두께, 모서리 바깥은 bg 로 깎는다
 void     gfxDither(uint8_t *fb, int x, int y, int w, int h);                         // 빗금 (4 점마다 검정)
 void     gfxBlit(uint8_t *fb, int x, int y, const uint8_t *src, int w, int h, int stride);  // 1비트 그림 (1 = 검정)
 int      gfxText(uint8_t *fb, int x, int y, gfx_font_t font, gfx_color_t c, const char *str);  // 돌려주는 값 = 끝 x

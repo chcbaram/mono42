@@ -168,6 +168,41 @@ void gfxRoundFill(uint8_t *fb, int x, int y, int w, int h, gfx_color_t c)
   gfxFill(fb, x + 1, y + h - 1, w - 2, 1, c);
 }
 
+// 안쪽 (이미 그린 표지 등) 은 그대로 두고, 둥근 띠만 c 로, 모서리 바깥은 bg 로 칠한다 → 안의 그림도 모서리가 둥글어진다
+void gfxRoundFrame(uint8_t *fb, int x, int y, int w, int h, int t, int r, gfx_color_t c, gfx_color_t bg)
+{
+  if (r * 2 > w) r = w / 2;
+  if (r * 2 > h) r = h / 2;
+  if (t > r)     r = t;
+
+  // 곧은 변
+  gfxFill(fb, x + r, y, w - 2 * r, t, c);
+  gfxFill(fb, x + r, y + h - t, w - 2 * r, t, c);
+  gfxFill(fb, x, y + r, t, h - 2 * r, c);
+  gfxFill(fb, x + w - t, y + r, t, h - 2 * r, c);
+
+  // 모서리 네 개: 점 가운데와 둥근 중심의 거리 (반 점 단위로 정수 계산)
+  int ro = (2 * r) * (2 * r), ri = (2 * (r - t)) * (2 * (r - t));
+  for (int j = 0; j < r; j++)
+  {
+    int dy = 2 * (r - j) - 1;                          // (r - (j + 0.5)) x 2
+    for (int i = 0; i < r; i++)
+    {
+      int dx = 2 * (r - i) - 1;
+      int d  = dx * dx + dy * dy;
+      gfx_color_t col;
+
+      if (d > ro)      col = bg;
+      else if (d > ri) col = c;
+      else             continue;
+      gfxPixel(fb, x + i,         y + j,         col);
+      gfxPixel(fb, x + w - 1 - i, y + j,         col);
+      gfxPixel(fb, x + i,         y + h - 1 - j, col);
+      gfxPixel(fb, x + w - 1 - i, y + h - 1 - j, col);
+    }
+  }
+}
+
 void gfxDither(uint8_t *fb, int x, int y, int w, int h)
 {
   for (int j = y; j < y + h; j++)
