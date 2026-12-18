@@ -33,31 +33,11 @@
 #define PAUSE_ITEM_CNT    3
 #define COVER_FRAMES      30                  // 표지를 찍는 프레임 (약 1.1 초 — 제목 화면이 자리 잡는다)
 
-#define A(n) extern const char a_##n[], a_##n##_end[];
-A(cube) A(cube_st) A(cube_art) A(cube_bat) A(cube_cov) A(blocks) A(bricks) A(bugtap) A(tiltball) A(timer) A(piano)
-#define F(name, sym) {name, a_##sym, a_##sym##_end}
-
 static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
 
-// 펌웨어에 박은 게임. 이름 · 버전 · 제작자는 각 cart.json 에서 옮겨 적었다 (53 에서 SD 의 cart.json 을 읽는다)
-static const m42_file_t f_blocks[]   = {F("main.lua", blocks), {NULL}};
-static const m42_file_t f_bricks[]   = {F("main.lua", bricks), {NULL}};
-static const m42_file_t f_bugtap[]   = {F("main.lua", bugtap), {NULL}};
-static const m42_file_t f_tiltball[] = {F("main.lua", tiltball), {NULL}};
-static const m42_file_t f_cube[]     = {F("main.lua", cube), F("stages.lua", cube_st), F("art.lua", cube_art),
-                                        F("art_battery.lua", cube_bat), F("cover.pbm", cube_cov), {NULL}};
-static const m42_file_t f_timer[]    = {F("main.lua", timer), {NULL}};
-static const m42_file_t f_piano[]    = {F("main.lua", piano), {NULL}};
-
-static const m42_cart_t carts[] = {
-  {"blocks",   "블록 쌓기", "0.1.0", "BARAM", f_blocks},
-  {"bricks",   "벽돌 깨기", "0.1.0", "BARAM", f_bricks},
-  {"bugtap",   "버그 잡기", "0.1.0", "BARAM", f_bugtap},
-  {"cube",     "CUBE",      "0.1.0", "BARAM", f_cube},
-  {"tiltball", "공 굴리기", "0.1.0", "BARAM", f_tiltball},
-  {"timer",    "타이머",    "0.1.0", "BARAM", f_timer},
-  {"piano",    "피아노",    "0.1.0", "BARAM", f_piano},
-};
+// 펌웨어에 박은 게임 — studio cart.json 의 "builtin": true (tools/builtin-games.py → tools/mkgames.py, 빌드 때 만든다).
+// extern 선언 · 게임마다 파일 표 (files[0] = entry) · carts[]. 53 에서 SD 의 카트가 이 뒤에 붙는다
+#include "m42_games.inc"
 #define CART_CNT  (int)(sizeof(carts) / sizeof(carts[0]))
 
 typedef enum

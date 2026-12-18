@@ -20,8 +20,7 @@
 #define M42_TRACE_MAX     600                 // 프레임마다 시간을 남기는 일 (CUBE) 의 최대 프레임
 
 #define A(n) extern const char a_##n[], a_##n##_end[];
-A(lua) A(int) A(tab) A(flt) A(loop) A(draw) A(iso) A(isorot) A(cube) A(cube_st) A(cube_art) A(cube_bat)
-A(blocks) A(bricks) A(bugtap) A(tiltball) A(galmuri11) A(galmuri9)
+A(lua) A(int) A(tab) A(flt) A(loop) A(draw) A(iso) A(isorot)
 
 typedef uint8_t (*btn_fn_t)(int f, int stage);
 
@@ -33,6 +32,7 @@ typedef struct
   int         frames;
   btn_fn_t    btn;
   int         stage;                          // CUBE 스테이지 (0 = 고르지 않음)
+  const char *cart;                           // 내장 게임 id — src 대신 카트의 진입점 (mkgames.py 표). NULL = src
 } work_t;
 
 typedef struct
@@ -59,20 +59,20 @@ static const work_t works[] = {
   {"tab",      a_tab,      a_tab_end,      60,  btnFake, 0},
   {"flt",      a_flt,      a_flt_end,      60,  btnFake, 0},
   {"loop",     a_loop,     a_loop_end,     1,   btnFake, 0},
-  {"cube",     a_cube,     a_cube_end,     300, btnFake, 0},
+  {"cube",     NULL, NULL,     300, btnFake, 0, "cube"},
   {"draw",     a_draw,     a_draw_end,     60,  btnFake, 0},
   {"iso",      a_iso,      a_iso_end,      60,  btnFake, 0},
   {"isorot",   a_isorot,   a_isorot_end,   60,  btnFake, 0},
-  {"blocks",   a_blocks,   a_blocks_end,   600, btnFake, 0},
-  {"bricks",   a_bricks,   a_bricks_end,   600, btnFake, 0},
-  {"bugtap",   a_bugtap,   a_bugtap_end,   600, btnFake, 0},
-  {"tiltball", a_tiltball, a_tiltball_end, 600, btnFake, 0},
-  {"cube4",    a_cube,     a_cube_end,     440, btnCube, 4},
-  {"cube5",    a_cube,     a_cube_end,     440, btnCube, 5},
-  {"cube7",    a_cube,     a_cube_end,     440, btnCube, 7},
-  {"scroll5",  a_cube,     a_cube_end,     316, btnScroll, 5},     // 55: 배경이 스크롤되는 스테이지 (studio 입력)
-  {"scroll6",  a_cube,     a_cube_end,     318, btnScroll, 6},
-  {"scroll7",  a_cube,     a_cube_end,     320, btnScroll, 7},
+  {"blocks",   NULL, NULL,   600, btnFake, 0, "blocks"},
+  {"bricks",   NULL, NULL,   600, btnFake, 0, "bricks"},
+  {"bugtap",   NULL, NULL,   600, btnFake, 0, "bugtap"},
+  {"tiltball", NULL, NULL, 600, btnFake, 0, "tiltball"},
+  {"cube4",    NULL, NULL,     440, btnCube, 4, "cube"},
+  {"cube5",    NULL, NULL,     440, btnCube, 5, "cube"},
+  {"cube7",    NULL, NULL,     440, btnCube, 7, "cube"},
+  {"scroll5",  NULL, NULL,     316, btnScroll, 5, "cube"},     // 55: 배경이 스크롤되는 스테이지 (studio 입력)
+  {"scroll6",  NULL, NULL,     318, btnScroll, 6, "cube"},
+  {"scroll7",  NULL, NULL,     320, btnScroll, 7, "cube"},
 };
 #define WORK_CNT  (int)(sizeof(works) / sizeof(works[0]))
 
@@ -152,7 +152,22 @@ static void runOne(int i)
   int           e;
 
   memset(r, 0, sizeof(*r));
-  m42UseCart(m42CartFind("cube"));             // require 는 CUBE 파일만 쓴다
+
+  // 게임은 내장 카트 표에서 (cart.json 의 builtin 이 false 면 없다). 측정 lua 는 require 를 CUBE 파일로
+  const char *src0 = w->src;
+  const char *end0 = w->end;
+  int         ci   = m42CartFind(w->cart != NULL ? w->cart : "cube");
+  if (w->cart != NULL)
+  {
+    if (ci < 0)
+    {
+      snprintf(r->err, sizeof(r->err), "%s is not builtin", w->cart);
+      return;
+    }
+    src0 = m42CartGet(ci)->files[0].src;
+    end0 = m42CartGet(ci)->files[0].end;
+  }
+  m42UseCart(ci);
   if (!m42PoolOpen(req_sram_kb, req_psram_kb))
   {
     snprintf(r->err, sizeof(r->err), "pool %d KB + %d KB", (int)req_sram_kb, (int)req_psram_kb);
@@ -160,8 +175,8 @@ static void runOne(int i)
   }
 
   // m42 gc: 게임의 collectgarbage("incremental", …) 를 다른 GC 설정으로 바꿔 본다 (studio 요청 실험)
-  const char *src = w->src;
-  size_t      len = (size_t)(w->end - w->src);
+  const char *src = src0;
+  size_t      len = (size_t)(end0 - src0);
   char       *p_src = NULL;
   if (gc_prefix[0] != 0)
   {
@@ -172,7 +187,7 @@ static void runOne(int i)
       goto out;
     }
     memcpy(p_src, gc_prefix, pre);
-    memcpy(p_src + pre, w->src, len);
+    memcpy(p_src + pre, src0, len);
     src = p_src;
     len += pre;
   }

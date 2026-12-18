@@ -1,5 +1,5 @@
-/* m42_assets.S — 측정 lua · 예제 게임을 펌웨어에 넣는다 (50). 글꼴은 플래시 자산 영역 (tools/mkasset.py, 40)
- * pico-bench assets.S.in 과 같은 목록. 경로는 m42.cmake 의 configure_file 이 채운다 (mono42-studio 저장소). */
+/* m42_assets.S — 측정 lua 를 펌웨어에 넣는다 (50). 글꼴은 플래시 자산 영역 (tools/mkasset.py, 40)
+ * 내장 게임은 m42_games.S (tools/mkgames.py 가 studio cart.json 의 builtin 으로 만든다). 경로는 m42.cmake 의 configure_file 이 채운다 (mono42-studio 저장소). */
   .section .rodata.m42_assets, "a"
   .balign 4
 #define ASSET(sym, path) \
@@ -12,14 +12,3 @@ ASSET(a_loop,     "@M42_BENCH_DIR@/bench_loop.lua")
 ASSET(a_draw,     "@M42_BENCH_DIR@/bench_draw.lua")
 ASSET(a_iso,      "@M42_BENCH_DIR@/bench_iso.lua")
 ASSET(a_isorot,   "@CMAKE_CURRENT_BINARY_DIR@/m42/bench_isorot.lua")
-ASSET(a_cube,     "@M42_STUDIO_DIR@/games/cube/main.lua")
-ASSET(a_cube_st,  "@M42_STUDIO_DIR@/games/cube/stages.lua")
-ASSET(a_cube_art, "@M42_STUDIO_DIR@/games/cube/art.lua")
-ASSET(a_cube_bat, "@M42_STUDIO_DIR@/games/cube/art_battery.lua")
-ASSET(a_cube_cov, "@M42_STUDIO_DIR@/games/cube/cover.pbm")
-ASSET(a_blocks,   "@M42_STUDIO_DIR@/games/blocks/main.lua")
-ASSET(a_bricks,   "@M42_STUDIO_DIR@/games/bricks/main.lua")
-ASSET(a_bugtap,   "@M42_STUDIO_DIR@/games/bugtap/main.lua")
-ASSET(a_tiltball, "@M42_STUDIO_DIR@/games/tiltball/main.lua")
-ASSET(a_timer,    "@M42_STUDIO_DIR@/games/timer/main.lua")
-ASSET(a_piano,    "@M42_STUDIO_DIR@/games/piano/main.lua")

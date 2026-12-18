@@ -47,6 +47,25 @@ ap/modules/ui/app/game/
 | `M42_SPR_POOL_ATTR` | `.psram_bss` (128 KB) | 그리기 시간이 SRAM 과 같다 (아래). 그만큼 Lua 힙 SRAM 몫이 는다 |
 | `LUA_32BITS` | 0 (원본 그대로) | 시뮬레이터와 같아야 한다 |
 
+### 내장 게임 목록은 studio 가 정한다 (2026-12-19)
+
+펌웨어에 박는 게임은 **studio `cart.json` 의 `"builtin": true`** 다 (studio 82b1d2d 요청). 펌웨어는 목록을 손으로 적지 않는다.
+
+```
+studio tools/builtin-games.py  ─▶  build/src/m42/builtin-games.json   (구성 때, m42.cmake)
+mono42-fw tools/mkgames.py     ─▶  build/src/m42/m42_games.S           게임 파일마다 .incbin
+                                    build/src/m42/m42_games.inc         extern · 파일 표 (files[0] = entry) · carts[]
+                                    build/src/m42/m42_games.S.deps      넣은 파일 (OBJECT_DEPENDS)
+m42_game.c                     ◀─  #include "m42_games.inc"
+```
+
+- 기호는 `g<게임>_<파일>` — 파일 이름이 무엇이든 C 이름이 깨지지 않는다. 파일 목록은 studio 도구가 고른다 (Lua · 표지 · 자료, `*.md` · `*.py` · `save.m42` 는 뺀다).
+- `cart.json` 이 바뀌거나 게임 폴더에 파일이 생기면 다시 구성된다. 게임 파일 내용만 바뀌면 `m42_games.S` 만 다시 어셈블한다 (`.incbin` 은 컴파일러가 의존을 몰라 `OBJECT_DEPENDS` 를 건다 — 앞서 손으로 적던 `m42_assets.S` 는 Lua 를 고쳐도 다시 빌드되지 않았다).
+- 순서는 폴더 이름순이다 (blocks · bricks · bugtap · cube · **piano · tiltball** · timer). 앞서 손으로 적은 순서에서 piano 가 tiltball 앞으로 왔다. 런처 · `m42 list` 순서가 이것이다.
+- `m42 bench` 의 게임 측정 (cube · blocks · … · scroll7) 은 카트 id 로 찾는다. builtin 이 꺼진 게임은 `ERROR … is not builtin` 으로 건너뛴다. 측정 lua (pico-bench) 는 `m42_assets.S.in` 그대로.
+- 이 도구가 들어간 studio `82b1d2d` 로 upstream 을 올렸다 (`firm-sdk/upstream.json`, sparse 에 `tools/builtin-games.py`). 런타임 변화는 `87ce642` (CUBE 스테이지 3 안내 문구) 뿐.
+- 확인 (V261219R46): `m42 list` 7 개 · 표지, `m42 run cube` 26.3 fps, `m42 bench 0 2048 blocks` 평균 4.03 ms, `lua` 7.43 ms.
+
 ### 게임 스레드
 
 - `m42` 스레드는 코어 1 에 묶인다 (스택 16 KB, 측정 중 쓴 양 약 5.5 KB). 화면 · SD · 소리 · USB 는 코어 0.

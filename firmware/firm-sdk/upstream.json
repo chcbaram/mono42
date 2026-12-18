@@ -8,11 +8,12 @@
   ],
   "mono42-studio": {
     "url": "https://github.com/chcbaram/mono42-studio.git",
-    "rev": "dbebbc2fe04a094bd983385fce0555a311f5d0f8",
+    "rev": "82b1d2d196463bcf8c03292a58dec142ea82208a",
     "sparse": [
       "runtime",
       "games",
-      "tools/pico-bench"
+      "tools/pico-bench",
+      "tools/builtin-games.py"
     ]
   }
 }

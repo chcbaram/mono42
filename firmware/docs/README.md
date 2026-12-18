@@ -14,16 +14,16 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
+> 2026-12-19. **내장 게임 목록을 studio 가 정한다** — studio `cart.json` 의 `builtin` 을 `tools/builtin-games.py` (studio) → `tools/mkgames.py` 로 빌드 때 `m42_games.S` · `.inc` 를 만든다. 손으로 적던 목록을 지웠다. 게임 파일을 고치면 다시 어셈블된다. upstream studio `82b1d2d`. V261219R46 ([50](50-runtime.md) 「내장 게임 목록」).
 > 2026-12-19. **46 부트로더 진행 표시** — 다운로드 중 LCD 에 대상 · % · 막대 · 64 KB 블록 지도 (같음 / 지움 / 쓰는 중 / 다 씀) · 보낸 양 · 시간 · 실패 원인. 상태는 cmd, 그리기는 boot 모듈 (100 ms · 바뀔 때만). 부트로더 TE 동기 끔 (바쁜 대기 ~37 ms). CLI `boot prog [demo [fail|asset]]`. B261219R7 · V261219R45 ([46](46-boot-progress.md)).
 > 2026-12-19. **43 USB 다운로드** — `tools/download.py` 가 CDC 1 cmd 패킷으로 부트로더에 앱 · 자산을 보낸다. 64 KB 블록 CRC 를 먼저 견줘 바뀐 블록만, 앱이 돌면 앱에서 견줘 같으면 리셋 없이 끝. 앱 굽기 14.9 → 9.3 초, 바뀐 것 없으면 0.25 초. CDC 받기 캐시 (4 KB 받기 21.5 → 9.3 ms). 부트로더 `delay()` · `cliKeepLoop()` 이 `cliLoopIdle()` → `moduleUpdate()` (모듈마다 재진입 막기) 를 돌려 기다리는 동안에도 USB · 화면 · cmd 가 돈다 (qmk-link 방식). VS Code `usb-download`. B261219R3 · V261219R44 ([43](43-usb-download.md)).
 > 2026-12-18. **42 앱 점프** — 앱 `0x041000` + TAG (`mono42-fw-app.uf2`), 부트로더가 TAG · CRC (132 ms) 를 보고 점프, `reset boot` · SELECT · 앱 없음이면 머문다 ([42](42-app-jump.md)). **41 부트로더 골격** — `mono42-boot` (RTOS 없이 한 루프, CDC × 2 · CLI · LCD · 버튼), 70 KB / 256 KB. 부트로더 자리를 256 KB 로 늘리고 앱을 `0x040000` 으로 정했다 ([41](41-boot-skeleton.md)). 정보 화면 FLASH 탭 (자리마다 쓴 양). 그 전에 글꼴을 플래시 자산 영역으로 떼어 펌웨어 0.71 MB, 굽기 43.5 → 14.9 초 ([02](02-memory-map.md)). 그 전에 55 성능을 마쳤다 — CUBE 스크롤 32.3 / 47.7 → 12.2 / 20.2 ms, 방 돌리기 최대 56 → 27.6 ms. 뜨거운 코드 SRAM 실행이 가장 컸다 ([55](55-performance.md)). V261218R34, 런타임 `dbebbc2`. 앞서 54 호스트 함수를 마쳤다 — 게임 소리 · 진동 · 기울기 · 터치 · 시각이 모두 이어졌다. 첫 보드 (SER 4FA650B94175F3E0) 에 V261218R29. 런타임 mono42-studio `3cc37c8` (짧은 진동 고침, blocks A/B 바꿈, CUBE HUD · 진동 · 표지 `cover.pbm`). 다음은 실제 게임을 하면서 최적화 (사용자 결정). 추천 순서 55 → 53 (53 은 studio 와 파일을 주고받는 60 번대와 묶으면 손이 덜 간다).
 
-1. **studio 요청** — 박은 게임 표 (`m42_assets.S.in` · `m42_game.c`) 를 `tools/builtin-games.py` 출력으로 CMake 때 만들기 (studio 82b1d2d). 43 다운로드 명령 표는 studio 에 보냈다
-2. **53 카트 실행기** — SD `/games/<id>/cart.json`, 목록은 내장 · SD 를 한 목록에서 구분 (구역 머리줄 · SD 표시 · 보기 거르기, [00](00-context.md) 2026-12-18), 카트 표지 `cover.pbm` (PBM P4 200 × 150, [00](00-context.md) 2026-12-18) 을 먼저 · 없으면 찍은 표지를 SD 에 저장, 긴 이름 줄임
-3. **확인 남은 것 (손으로)** — 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
-4. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
-5. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
-6. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+1. **53 카트 실행기** — SD `/games/<id>/cart.json`, 목록은 내장 · SD 를 한 목록에서 구분 (구역 머리줄 · SD 표시 · 보기 거르기, [00](00-context.md) 2026-12-18), 카트 표지 `cover.pbm` (PBM P4 200 × 150, [00](00-context.md) 2026-12-18) 을 먼저 · 없으면 찍은 표지를 SD 에 저장, 긴 이름 줄임
+2. **확인 남은 것 (손으로)** — 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
+3. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
+4. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+5. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 
 나중에 정할 것 (사용자가 생각 중): ap 모듈 이름 규칙 (00-context 열린 질문).
 

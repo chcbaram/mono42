@@ -43,14 +43,51 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/m42/bench_isorot.lua "ISO_ROT = true\n${M
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${M42_BENCH_DIR}/bench_iso.lua)
 configure_file(${CMAKE_CURRENT_LIST_DIR}/m42_assets.S.in ${CMAKE_CURRENT_BINARY_DIR}/m42/m42_assets.S @ONLY)
 
+# 내장 게임 — studio cart.json 의 "builtin": true 인 게임 (tools/builtin-games.py) 을 그대로 넣는다.
+# 목록 · 파일은 studio 가 정한다. 펌웨어는 손으로 적지 않는다 (studio 82b1d2d 요청).
+#   구성 때: builtin-games.py → m42/builtin-games.json → tools/mkgames.py → m42/m42_games.S · m42_games.inc
+#   cart.json 이 바뀌거나 게임 폴더에 파일이 생기면 다시 구성한다. 게임 파일 내용이 바뀌면 m42_games.S 를 다시 어셈블한다
+set(M42_GAMES_DIR ${M42_STUDIO_DIR}/games)
+set(M42_GEN_DIR   ${CMAKE_CURRENT_BINARY_DIR}/m42)
+set(M42_MKGAMES   ${CMAKE_CURRENT_LIST_DIR}/../../../../../../../tools/mkgames.py)
+get_filename_component(M42_MKGAMES ${M42_MKGAMES} ABSOLUTE)
+if(NOT EXISTS ${M42_STUDIO_DIR}/tools/builtin-games.py)
+  message(FATAL_ERROR "builtin-games.py 가 없다: ${M42_STUDIO_DIR}/tools — studio 82b1d2d 이후여야 한다")
+endif()
+file(MAKE_DIRECTORY ${M42_GEN_DIR})
+execute_process(
+  COMMAND python3 ${M42_STUDIO_DIR}/tools/builtin-games.py --games ${M42_GAMES_DIR}
+  OUTPUT_FILE ${M42_GEN_DIR}/builtin-games.json
+  RESULT_VARIABLE M42_BG_RES)
+if(NOT M42_BG_RES EQUAL 0)
+  message(FATAL_ERROR "builtin-games.py 실패")
+endif()
+execute_process(
+  COMMAND python3 ${M42_MKGAMES} ${M42_GEN_DIR}/builtin-games.json ${M42_GAMES_DIR}
+          ${M42_GEN_DIR}/m42_games.S ${M42_GEN_DIR}/m42_games.inc
+  OUTPUT_VARIABLE M42_MKGAMES_OUT OUTPUT_STRIP_TRAILING_WHITESPACE
+  RESULT_VARIABLE M42_MKGAMES_RES)
+if(NOT M42_MKGAMES_RES EQUAL 0)
+  message(FATAL_ERROR "mkgames.py 실패")
+endif()
+message(STATUS "${M42_MKGAMES_OUT}")
+file(GLOB M42_CART_JSON CONFIGURE_DEPENDS ${M42_GAMES_DIR}/*/cart.json)
+file(GLOB_RECURSE M42_GAME_ALL CONFIGURE_DEPENDS LIST_DIRECTORIES false ${M42_GAMES_DIR}/*)   # 파일이 생기거나 없어지면
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${M42_CART_JSON} ${M42_MKGAMES} ${M42_STUDIO_DIR}/tools/builtin-games.py)
+file(STRINGS ${M42_GEN_DIR}/m42_games.S.deps M42_GAME_FILES)
+set_source_files_properties(${M42_GEN_DIR}/m42_games.S PROPERTIES OBJECT_DEPENDS "${M42_GAME_FILES}")
+
 target_sources(${PRJ_NAME} PRIVATE
   ${M42_RT_SRC}
   ${M42_LUA_SRC}
   ${CMAKE_CURRENT_BINARY_DIR}/m42/m42_assets.S
+  ${M42_GEN_DIR}/m42_games.S
 )
 
 target_include_directories(${PRJ_NAME} PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}         # m42_config.h — m42.h 가 __has_include 로 부른다
+  ${M42_GEN_DIR}                    # m42_games.inc (mkgames.py)
   ${M42_RUNTIME_DIR}/include
   ${M42_RUNTIME_DIR}/lua/src
 )
