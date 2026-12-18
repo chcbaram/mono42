@@ -7,6 +7,7 @@
 #include "ui/app/info/info.h"
 #include "ui/launcher/launcher.h"
 #include "service/vibrator/vibrator.h"
+#include "service/asset/asset.h"
 #include "hardware/clocks.h"
 #include <malloc.h>
 #include <stdio.h>
@@ -34,8 +35,9 @@
 
 #define A(n) extern const char a_##n[], a_##n##_end[];
 A(cube) A(cube_st) A(cube_art) A(cube_bat) A(cube_cov) A(blocks) A(bricks) A(bugtap) A(tiltball) A(timer) A(piano)
-A(galmuri11) A(galmuri9) A(galmuri11b) A(neodgm)
 #define F(name, sym) {name, a_##sym, a_##sym##_end}
+
+static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
 
 // 펌웨어에 박은 게임. 이름 · 버전 · 제작자는 각 cart.json 에서 옮겨 적었다 (53 에서 SD 의 cart.json 을 읽는다)
 static const m42_file_t f_blocks[]   = {F("main.lua", blocks), {NULL}};
@@ -875,10 +877,16 @@ void m42Thread(void const *arg)
   logPrintf("[%s] m42 sram heap %d KB\n", p_sram_buf ? "OK" : "E_", (int)m42_sram_kb);
 
   m42_vm_set_reader(reader, NULL);
-  m42_font_add("galmuri9", (const uint8_t *)a_galmuri9, (size_t)(a_galmuri9_end - a_galmuri9));
-  m42_font_add("galmuri11", (const uint8_t *)a_galmuri11, (size_t)(a_galmuri11_end - a_galmuri11));
-  m42_font_add("galmuri11b", (const uint8_t *)a_galmuri11b, (size_t)(a_galmuri11b_end - a_galmuri11b));
-  m42_font_add("neodgm", (const uint8_t *)a_neodgm, (size_t)(a_neodgm_end - a_neodgm));
+  // 글꼴은 플래시 자산 영역에서 (service/asset, 40). 없으면 게임의 글자가 나오지 않는다
+  for (int k = 0; k < (int)(sizeof(font_names) / sizeof(font_names[0])); k++)
+  {
+    uint32_t       len;
+    const uint8_t *d = assetFind(font_names[k], &len);
+    if (d != NULL)
+      m42_font_add(font_names[k], d, len);
+    else
+      logPrintf("[E_] m42 font %s: no asset\n", font_names[k]);
+  }
 
   while (1)
   {

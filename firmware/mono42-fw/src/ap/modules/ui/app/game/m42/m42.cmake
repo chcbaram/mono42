@@ -72,6 +72,19 @@ if(M42_SAVE_PSRAM)
   target_compile_definitions(${PRJ_NAME} PRIVATE M42_SAVE_PSRAM=1)
 endif()
 
+# 플래시 자산 (40): 런타임 글꼴을 묶어 build/asset/asset.uf2 — 펌웨어와 따로 굽는다 (tools/asset_sync.py)
+set(M42_FONTS galmuri9 galmuri11 galmuri11b neodgm)
+set(M42_FONT_FILES "")
+foreach(f ${M42_FONTS})
+  list(APPEND M42_FONT_FILES ${M42_RUNTIME_DIR}/fonts/${f}.m42f)
+endforeach()
+add_custom_command(
+  OUTPUT  ${CMAKE_BINARY_DIR}/asset/asset.uf2 ${CMAKE_BINARY_DIR}/asset/asset.txt
+  COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/../../../../../../../tools/mkasset.py ${CMAKE_BINARY_DIR}/asset ${M42_FONT_FILES}
+  DEPENDS ${M42_FONT_FILES} ${CMAKE_CURRENT_LIST_DIR}/../../../../../../../tools/mkasset.py
+  COMMENT "mkasset: fonts -> asset.uf2")
+add_custom_target(m42_asset ALL DEPENDS ${CMAKE_BINARY_DIR}/asset/asset.uf2)
+
 # m42 info 가 보일 런타임 리비전 (로컬 작업 트리면 -dirty 가 붙는다)
 execute_process(COMMAND git -C ${M42_RUNTIME_DIR} describe --always --dirty --abbrev=7
                 OUTPUT_VARIABLE M42_RUNTIME_REV OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

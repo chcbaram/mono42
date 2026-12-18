@@ -60,3 +60,12 @@ VS Code: `firmware/mono42-fw` 폴더 (또는 `prj/mono42-fw.code-workspace`) 를
 | CDC 포트를 1200 bps 로 열었다 닫기 (`flash.py` 가 자동으로) | 시험 펌웨어 · 21단계 이후 펌웨어가 돌고 있을 때 |
 | RESET 두 번 (`pico_bootsel_via_double_reset`) | mono42-fw (확인 필요) |
 | CLI `reset boot` · `reset uf2` | mono42-fw |
+
+
+## 자산 (글꼴) 굽기 — 2026-12-18
+
+글꼴은 펌웨어와 따로 플래시 자산 영역에 있다 ([02](02-memory-map.md)). 새 보드나 글꼴이 바뀌었을 때:
+
+```bash
+python3 tools/asset_sync.py        # 기기 crc 와 다를 때만 build/asset/asset.uf2 를 굽는다 (--force 로 늘)
+```

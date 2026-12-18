@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "service/asset/asset.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,8 +15,6 @@
  */
 
 
-#define A(n) extern const uint8_t a_##n[], a_##n##_end[];
-A(galmuri9) A(galmuri11) A(galmuri11b) A(neodgm)
 
 typedef struct
 {
@@ -26,7 +25,8 @@ typedef struct
   uint8_t        ascent;
 } font_t;
 
-static const uint8_t *const font_src[GFX_FONT_MAX] = {a_galmuri9, a_galmuri11, a_galmuri11b, a_neodgm};
+// 글꼴은 플래시 자산 영역에서 이름으로 찾는다 (service/asset, 40). 없으면 글자를 그리지 않는다
+static const char *const font_name[GFX_FONT_MAX] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
 static font_t fonts[GFX_FONT_MAX];
 
 
@@ -43,9 +43,9 @@ static const font_t *getFont(gfx_font_t f)
 
   if (p->data == NULL)
   {
-    const uint8_t *d = font_src[f < GFX_FONT_MAX ? f : 0];
+    const uint8_t *d = assetFind(font_name[f < GFX_FONT_MAX ? f : 0], NULL);
 
-    if (memcmp(d, "M42F", 4) != 0)
+    if (d == NULL || memcmp(d, "M42F", 4) != 0)
       return NULL;
     p->line_h = d[5];
     p->ascent = d[6];

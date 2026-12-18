@@ -1,4 +1,4 @@
-/* m42_assets.S — 측정 lua · 예제 게임 · 글꼴을 펌웨어에 넣는다 (50)
+/* m42_assets.S — 측정 lua · 예제 게임을 펌웨어에 넣는다 (50). 글꼴은 플래시 자산 영역 (tools/mkasset.py, 40)
  * pico-bench assets.S.in 과 같은 목록. 경로는 m42.cmake 의 configure_file 이 채운다 (mono42-studio 저장소). */
   .section .rodata.m42_assets, "a"
   .balign 4
@@ -21,9 +21,5 @@ ASSET(a_blocks,   "@M42_STUDIO_DIR@/games/blocks/main.lua")
 ASSET(a_bricks,   "@M42_STUDIO_DIR@/games/bricks/main.lua")
 ASSET(a_bugtap,   "@M42_STUDIO_DIR@/games/bugtap/main.lua")
 ASSET(a_tiltball, "@M42_STUDIO_DIR@/games/tiltball/main.lua")
-ASSET(a_galmuri11, "@M42_RUNTIME_DIR@/fonts/galmuri11.m42f")
-ASSET(a_galmuri9,  "@M42_RUNTIME_DIR@/fonts/galmuri9.m42f")
-ASSET(a_galmuri11b, "@M42_RUNTIME_DIR@/fonts/galmuri11b.m42f")
-ASSET(a_neodgm,    "@M42_RUNTIME_DIR@/fonts/neodgm.m42f")
 ASSET(a_timer,    "@M42_STUDIO_DIR@/games/timer/main.lua")
 ASSET(a_piano,    "@M42_STUDIO_DIR@/games/piano/main.lua")

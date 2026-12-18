@@ -30,6 +30,17 @@
 #ifndef PICO_FLASH_SPI_CLKDIV
 #define PICO_FLASH_SPI_CLKDIV 2
 #endif
+// 플래시 배치 (40, 2026-12-18 A안 — 사용자 결정). XIP_BASE (0x1000_0000) 부터의 오프셋
+//   부트로더 128 KB · 앱 3 MB · 업데이트 받는 슬롯 3 MB · 자산 2 MB · 게임 (littlefs) · 설정 nvs 64 KB
+//   부트로더가 생기기 전 (지금) 에는 앱이 0 에서 시작한다 — 자산 자리는 그대로
+#define MONO42_FLASH_BOOT_OFS    0x000000
+#define MONO42_FLASH_APP_OFS     0x020000
+#define MONO42_FLASH_SLOT_OFS    0x320000
+#define MONO42_FLASH_ASSET_OFS   0x620000
+#define MONO42_FLASH_ASSET_SIZE  0x200000
+#define MONO42_FLASH_GAME_OFS    0x820000
+#define MONO42_FLASH_NVS_OFS     0xFF0000
+
 // pico_cmake_set_default PICO_FLASH_SIZE_BYTES = (16 * 1024 * 1024)
 #ifndef PICO_FLASH_SIZE_BYTES
 #define PICO_FLASH_SIZE_BYTES (16 * 1024 * 1024)
