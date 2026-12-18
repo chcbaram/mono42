@@ -13,7 +13,7 @@
  */
 
 // B<YYMMDD>R<n> — 앱 (V…) 과 구분한다 (xiao 와 같다)
-#define _DEF_FIRMWATRE_VERSION    "B261218R1"
+#define _DEF_FIRMWATRE_VERSION    "B261218R4"
 #define _DEF_BOARD_NAME           "MONO42-BOOT"
 #define _DEF_BOARD_MODEL          "MONO42"
 

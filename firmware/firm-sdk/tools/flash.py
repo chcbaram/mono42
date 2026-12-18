@@ -2,7 +2,7 @@
 """
 RP2350 UF2 다운로드 (Windows / macOS / Linux 공통)
 
-  python3 flash.py build/src/mono42-fw.uf2      빌드 결과를 보드에 굽는다
+  python3 flash.py build/src/mono42-fw-app.uf2      빌드 결과를 보드에 굽는다
   python3 flash.py --list                       감지된 BOOTSEL 볼륨과 시리얼 포트만 출력
 
 동작 순서

@@ -6,7 +6,8 @@
  *   원인     POWMAN_CHIP_RESET 의 HAD_* (qmk-link 와 같다) + 우리가 남긴 원인 (scratch)
  *   남기기   watchdog scratch[0..1]. watchdog_reboot() 은 넘기지만 전원은 못 넘긴다
  *   uf2      RP2350 BOOTROM 의 UF2 (BOOTSEL). 언제나 살아 있다
- *   boot     우리 부트로더 (mono42-boot, 40번대). 아직 없으니 지금은 BOOTSEL 로 간다
+ *   boot     우리 부트로더 (mono42-boot, 42~). [1] 의 부트 모드 MODE_BIT_BOOT 를 세우고 리셋하면
+ *            부트로더가 main() 처음에 이것을 보고 앱으로 넘어가지 않고 머문다 (부트로더 boot.c bootUp)
  *
  * scratch 배치 — ★ [0] [1] 만 쓴다 (실기 2026-12-14)
  *   [2] [3] 은 BOOTROM 재부팅 (rom_reboot 의 p0 · p1) 이, [4]~[7] 은 watchdog_reboot() 이 쓴다.
@@ -137,8 +138,8 @@ void resetLog(void)
 
 void resetToBoot(void)
 {
-  // 우리 부트로더가 아직 없다 (40번대). 그때까지는 BOOTSEL 로 간다.
-  resetToUf2();
+  resetSetBootMode(1 << MODE_BIT_BOOT);
+  resetToResetBy(RESET_BIT_SOFT);
 }
 
 void resetToUpdate(void)
@@ -246,7 +247,15 @@ void cliCmd(cli_args_t *args)
     ret = true;
   }
 
-  if (args->argc == 1 && (args->isStr(0, "boot") || args->isStr(0, "uf2")))
+  if (args->argc == 1 && args->isStr(0, "boot"))
+  {
+    cliPrintf("reboot to bootloader...\n");
+    delay(100);
+    resetToBoot();
+    ret = true;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "uf2"))
   {
     cliPrintf("reboot to BOOTSEL (UF2)...\n");
     delay(100);

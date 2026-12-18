@@ -93,8 +93,9 @@ pico_enable_stdio_uart(${PRJ_NAME} 0)
 #   section_extra_post_text.incl : 모듈 등록 테이블 .module (MODULE_DEF, 26) — 플래시
 #   section_extra_post_data.incl : .psram_bss (공용 psram.h 의 PSRAM_BSS, 30) — PSRAM
 #   default_text_excludes.incl   : 플래시 .text 에서 뺄 파일 — 빠진 코드는 .data 로 가 SRAM 에서 돈다 (30)
+#   pico_flash_region.ld         : 앱 자리 0x10041000 (부트로더 뒤, TAG 4 KB 다음, 42)
 pico_add_linker_script_override_path(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/bsp/ldscript
-  FILES section_extra_post_text.incl section_extra_post_data.incl default_text_excludes.incl
+  FILES section_extra_post_text.incl section_extra_post_data.incl default_text_excludes.incl pico_flash_region.ld
 )
 
 # I2S 보내기 PIO (33) → i2s_tx.pio.h
@@ -103,4 +104,19 @@ pico_generate_pio_header(${PRJ_NAME} ${CMAKE_CURRENT_LIST_DIR}/hw/driver/i2s/i2s
 # mono42-studio Lua 런타임 (50) — 런타임 소스 · 예제 게임 · 글꼴을 넣는다
 include(${CMAKE_CURRENT_LIST_DIR}/ap/modules/ui/app/game/m42/m42.cmake)
 
-pico_add_extra_outputs(${PRJ_NAME})
+# pico_add_extra_outputs 대신 하나씩 — picotool 의 UF2 는 뺐다 (42).
+# 앱이 플래시 처음 (0x10000000) 이 아니면 picotool 이 .psram_bss (0x11000000, 파일 크기 0) 를 "장치 범위 밖" 으로 거부한다.
+# 굽는 UF2 는 아래 mkapp.py 가 .bin 으로 만든다
+pico_add_dis_output(${PRJ_NAME})
+pico_add_hex_output(${PRJ_NAME})
+pico_add_bin_output(${PRJ_NAME})
+pico_add_map_output(${PRJ_NAME})
+
+# 부트로더가 보는 TAG (크기 · CRC · 버전) 를 붙인 UF2 → mono42-fw-app.uf2 (42). pico_add_extra_outputs 의 .bin 뒤에 돈다
+# ★ 굽기는 이 파일로. mono42-fw.uf2 는 TAG 가 없어 부트로더가 앱으로 넘어가지 않는다
+add_custom_command(TARGET ${PRJ_NAME} POST_BUILD
+  COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/../tools/mkapp.py
+          $<TARGET_FILE_DIR:${PRJ_NAME}>/${PRJ_NAME}.bin ${CMAKE_CURRENT_LIST_DIR}/hw/hw_def.h
+          $<TARGET_FILE_DIR:${PRJ_NAME}>/${PRJ_NAME}-app.uf2
+  VERBATIM
+)

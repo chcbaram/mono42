@@ -34,8 +34,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_dma
   tinyusb_device
 
-  # RESET 두 번 → BOOTSEL (앱과 같다)
-  pico_bootsel_via_double_reset
+  # RESET 두 번 → BOOTSEL 은 앱에만 둔다 (42). 부트로더에도 두면 부팅마다 기다리는 시간 (200 ms) 이 두 번 든다
 )
 
 # 작게 — 부트로더는 크기가 먼저다 (xiao 41: -Og 60.6 KB → -Os 41 KB)

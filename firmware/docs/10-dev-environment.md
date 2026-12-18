@@ -47,7 +47,7 @@ python3 ../../firm-sdk/tools/flash.py build/lcd_probe.uf2
 cd firmware/mono42-fw
 cmake -S . -B build -G Ninja
 cmake --build build
-python3 ../firm-sdk/tools/flash.py build/src/mono42-fw.uf2
+python3 ../firm-sdk/tools/flash.py build/src/mono42-fw-app.uf2   # 42~: TAG 를 붙인 앱 (0x040000). mono42-fw.uf2 는 더 만들지 않는다
 ```
 
 VS Code: `firmware/mono42-fw` 폴더 (또는 `prj/mono42-fw.code-workspace`) 를 열면 `build-build` 가 기본 빌드 태스크 (⇧⌘B), `flash-download` 가 빌드 → 굽기 (baram-term 이 포트를 쥐고 있으면 잠시 놓게 했다가 다시 붙인다). → [20](20-skeleton.md) 4절
@@ -79,4 +79,4 @@ cmake -S . -B build -G Ninja && cmake --build build
 python3 ../firm-sdk/tools/flash.py build/src/mono42-boot.uf2     # 부트로더 (CAFE:4D43) 도 1200 bps 터치로
 ```
 
-42 전까지는 부트로더와 앱이 같은 0 번지를 쓴다 — 하나를 구우면 다른 것이 덮인다 ([41](41-boot-skeleton.md)).
+42 부터 부트로더 (0x000000) 와 앱 (0x040000) 은 자리가 다르다 — 어느 쪽을 구워도 다른 쪽은 그대로다 ([42](42-app-jump.md)). 새 보드는 부트로더 → 앱 → 자산 순서로 한 번씩.
