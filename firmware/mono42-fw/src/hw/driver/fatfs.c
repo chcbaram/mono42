@@ -10,6 +10,7 @@
  *   카드를 바꾼 뒤 예전에 열어 둔 파일은 FatFs 가 FR_INVALID_OBJECT 로 거른다.
  */
 #include "fatfs.h"
+#include "mem.h"
 
 
 #ifdef _USE_HW_FATFS
@@ -126,14 +127,18 @@ void ff_mutex_give(int vol)
   osMutexRelease(h_mutex[vol]);
 }
 
+// LFN 작업 버퍼 · dir_clear (f_mkdir) 의 지우기 버퍼. RTOS 힙이 아니라 PSRAM 힙 (mem, TLSF) 에서 받는다 (53).
+// dir_clear 는 클러스터 크기 (최대 32 KB) 부터 받아 보고 실패하면 반씩 줄인다 — 실패가 정상 흐름이다.
+// RTOS 힙 (44 KB, 55 에서 줄임) 에서 받으면 실패마다 MallocFailed 훅이 보드를 리셋한다 (f_mkdir = 리셋).
+// 쓰기는 PSRAM 에서 바로 보내도 되고 (sd.c), 읽기는 sd.c 가 SRAM 을 거친다.
 void *ff_memalloc(UINT msize)
 {
-  return pvPortMalloc(msize);
+  return memMalloc(msize);
 }
 
 void ff_memfree(void *mblock)
 {
-  vPortFree(mblock);
+  memFree(mblock);
 }
 
 

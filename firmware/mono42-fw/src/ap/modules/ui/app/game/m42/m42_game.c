@@ -8,6 +8,7 @@
 #include "ui/launcher/launcher.h"
 #include "service/vibrator/vibrator.h"
 #include "service/asset/asset.h"
+#include "service/storage/storage.h"
 #include "hardware/clocks.h"
 #include <malloc.h>
 #include <stdio.h>
@@ -36,7 +37,7 @@
 static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
 
 // 펌웨어에 박은 게임 — studio cart.json 의 "builtin": true (tools/builtin-games.py → tools/mkgames.py, 빌드 때 만든다).
-// extern 선언 · 게임마다 파일 표 (files[0] = entry) · carts[]. 53 에서 SD 의 카트가 이 뒤에 붙는다
+// extern 선언 · 게임마다 파일 표 (files[0] = entry) · carts[]. SD 의 카트는 m42_cart.c 가 이 뒤에 붙인다 (53)
 #include "m42_games.inc"
 #define CART_CNT  (int)(sizeof(carts) / sizeof(carts[0]))
 
@@ -91,17 +92,17 @@ volatile bool           m42_is_abort = false;
 static osSemaphoreId_t  h_req       = NULL;
 static volatile req_t   req         = REQ_NONE;
 static volatile bool    is_busy     = false;    // 요청부터 끝날 때까지
-static int              req_cart    = -1;
 static void            *p_sram_buf  = NULL;     // Lua 힙 SRAM 몫 (관리 구조 포함)
-static const m42_cart_t *cur_cart   = NULL;
+static volatile bool    rescan_req  = true;     // SD 를 다시 읽는다 (처음 한 번 + gameRescan)
+static char             req_id[M42_ENT_STR];    // 실행할 게임 — 번호는 다시 읽기로 바뀔 수 있어 id 로
 static play_t           play        = {.cart = -1};
 static uint32_t         stack_free  = 0;
 static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
 
-static volatile uint8_t cover_state[CART_CNT];
-static uint8_t         *p_cover[CART_CNT];      // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H
-static uint32_t         cover_ms[CART_CNT];     // 만드는 데 걸린 시간
-static bool             cover_pbm[CART_CNT];    // 카트의 cover.pbm 을 썼다 (아니면 찍은 것)
+static volatile uint8_t cover_state[M42_CART_MAX];
+static uint8_t         *p_cover[M42_CART_MAX];  // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H. 목록이 바뀌어도 다시 쓴다
+static uint32_t         cover_ms[M42_CART_MAX]; // 만드는 데 걸린 시간
+static uint8_t          cover_how[M42_CART_MAX];// 0 찍음 · 1 카트 표지 · 2 SD 에 찍어 둔 것
 
 
 
@@ -109,7 +110,7 @@ static bool             cover_pbm[CART_CNT];    // 카트의 cover.pbm 을 썼�
 bool m42GameModuleInit(void)
 {
   h_req = osSemaphoreNew(1, 0, NULL);
-  if (h_req == NULL)
+  if (h_req == NULL || !m42EntInit())
     return false;
 
 #if CLI_USE(HW_MPOOL)
@@ -130,21 +131,28 @@ void m42PoolFree(void *ptr)
   mpoolFree(&m42_pool, ptr);
 }
 
-// require 가 읽는 파일: 지금 카트의 files 에서
+// require · save.m42 읽기 / save.m42 쓰기 / 음성 파일: 열린 카트에서 (m42_cart.c, 53)
 static const char *reader(void *ctx, const char *path, size_t *len)
 {
   (void)ctx;
-  if (cur_cart == NULL)
-    return NULL;
-  for (const m42_file_t *f = cur_cart->files; f->name != NULL; f++)
-  {
-    if (strcmp(path, f->name) == 0)
-    {
-      *len = (size_t)(f->end - f->src);
-      return f->src;
-    }
-  }
-  return NULL;
+  return m42EntRead(path, len);
+}
+
+static int writer(void *ctx, const char *path, const char *data, size_t len)
+{
+  int e;
+
+  (void)ctx;
+  e = m42EntWrite(path, data, len);
+  if (e)
+    logPrintf("[E_] m42 save %s (sd %s)\n", path, storageIsReady() ? "ready" : "none");
+  return e;
+}
+
+static int stream(void *ctx, const char *path, uint32_t offset, void *buf, uint32_t len)
+{
+  (void)ctx;
+  return m42EntStream(path, offset, buf, len);
 }
 
 static int64_t onLimit(alarm_id_t id, void *ud)
@@ -155,6 +163,11 @@ static int64_t onLimit(alarm_id_t id, void *ud)
 }
 
 // ── m42_host.h ──
+
+int m42CartCount(void)
+{
+  return CART_CNT;
+}
 
 int m42CartFind(const char *id)
 {
@@ -173,7 +186,7 @@ const m42_cart_t *m42CartGet(int i)
 
 void m42UseCart(int i)
 {
-  cur_cart = m42CartGet(i);
+  m42EntOpen(i, false);
 }
 
 bool m42PoolOpen(uint32_t sram_kb, uint32_t psram_kb)
@@ -239,17 +252,45 @@ bool m42HostRequestBench(void)
 
 int gameCount(void)
 {
-  return CART_CNT;
+  return m42EntCount();
+}
+
+int gameCountWhere(game_where_t where)
+{
+  int bi = m42EntBuiltinCount();
+  return where == GAME_BUILTIN ? bi : m42EntCount() - bi;
+}
+
+uint32_t gameListGen(void)
+{
+  return m42EntGen();
+}
+
+void gameListLock(void)
+{
+  m42EntLock();
+}
+
+void gameListUnlock(void)
+{
+  m42EntUnlock();
+}
+
+void gameRescan(void)
+{
+  rescan_req = true;
+  osSemaphoreRelease(h_req);
 }
 
 const game_info_t *gameGetInfo(int i)
 {
-  return (i >= 0 && i < CART_CNT) ? (const game_info_t *)&carts[i] : NULL;   // 앞 네 칸이 game_info_t 와 같다
+  const m42_ent_t *e = m42EntGet(i);
+  return e != NULL ? &e->info : NULL;
 }
 
 int gameFind(const char *id)
 {
-  return m42CartFind(id);
+  return m42EntFind(id);
 }
 
 static game_synth_t *volatile synth_req = NULL;
@@ -303,9 +344,17 @@ static void synthRender(game_synth_t *p)
 
 bool gameRun(int i)
 {
-  if (i < 0 || i >= CART_CNT || is_busy)
+  const m42_ent_t *e;
+
+  m42EntLock();
+  e = m42EntGet(i);
+  if (e == NULL || is_busy)
+  {
+    m42EntUnlock();
     return false;
-  req_cart = i;
+  }
+  snprintf(req_id, sizeof(req_id), "%s", e->info.id);
+  m42EntUnlock();
   return request(REQ_PLAY);
 }
 
@@ -325,14 +374,14 @@ void gameStop(void)
 
 const uint8_t *gameGetCover(int i)
 {
-  if (i < 0 || i >= CART_CNT || cover_state[i] != COVER_OK)
+  if (i < 0 || i >= m42EntCount() || cover_state[i] != COVER_OK)
     return NULL;
   return p_cover[i];
 }
 
 void gameCoverRequest(int i)
 {
-  for (int k = 0; k < CART_CNT; k++)
+  for (int k = 0; k < m42EntCount(); k++)
   {
     if ((i < 0 || i == k) && cover_state[k] != COVER_OK)
       cover_state[k] = COVER_WANT;
@@ -340,7 +389,6 @@ void gameCoverRequest(int i)
   osSemaphoreRelease(h_req);                    // 놀고 있으면 깨운다 (req 는 NONE)
 }
 
-_Static_assert(offsetof(m42_cart_t, version) == offsetof(game_info_t, version), "m42_cart_t head must match game_info_t");
 
 // ── 실행 ──
 
@@ -357,10 +405,31 @@ static void playShowError(void)
   m42_text_ex(8, 276, "SELECT+START: menu", &opt);
 }
 
+// 카트 i 를 열고 진입 파일을 불러온다 (init 까지). 0 = 성공
+static int cartLoad(int i, bool can_save)
+{
+  const m42_ent_t *e = m42EntGet(i);
+  const char      *src;
+  size_t           len = 0;
+
+  m42EntOpen(i, can_save);
+  if (e == NULL)
+    return -1;
+  if ((src = m42EntRead(e->entry, &len)) == NULL)
+  {
+    snprintf(play.err, sizeof(play.err), "no %s (sd %s)", e->entry, storageIsReady() ? "ready" : "none");
+    return -1;
+  }
+  if (m42Load(src, len, e->info.id))
+  {
+    snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
+    return -1;
+  }
+  return 0;
+}
+
 static bool playOpen(int i)
 {
-  const m42_cart_t *c = &carts[i];
-
   play.is_error = false;
   if (!m42PoolOpen(m42_sram_kb, M42_PSRAM_KB_DEF))
   {
@@ -368,20 +437,20 @@ static bool playOpen(int i)
     play.is_error = true;
     return false;
   }
-  m42UseCart(i);
   hostOpen();
-  if (m42Load(c->files[0].src, (size_t)(c->files[0].end - c->files[0].src), c->id))
+  if (cartLoad(i, true))
   {
-    snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
     play.is_error = true;
     playShowError();
   }
   return true;
 }
 
+// 저장을 마저 쓰고 (m42_vm_close → writer) 읽어 둔 파일을 비운다
 static void playClose(void)
 {
   m42_vm_close();
+  m42EntClose();
   m42PoolClose();
 }
 
@@ -689,7 +758,9 @@ out:
 
 static bool coverWanted(void)
 {
-  for (int k = 0; k < CART_CNT; k++)
+  if (rescan_req)
+    return true;
+  for (int k = 0; k < m42EntCount(); k++)
   {
     if (cover_state[k] == COVER_WANT)
       return true;
@@ -697,68 +768,19 @@ static bool coverWanted(void)
   return false;
 }
 
-// PBM 머리의 숫자 하나. 빈칸 · 줄바꿈 · '#' 주석은 건너뛴다 (PBM 규칙)
-static int pbmNumber(const char **pp, const char *end)
-{
-  const char *p = *pp;
-  int         v = -1;
-
-  while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '#'))
-  {
-    if (*p == '#')
-      while (p < end && *p != '\n') p++;
-    else
-      p++;
-  }
-  while (p < end && *p >= '0' && *p <= '9' && v < 100000)
-    v = (v < 0 ? 0 : v * 10) + (*p++ - '0');
-  *pp = p;
-  return v;
-}
-
-// 카트 표지 cover.pbm (PBM P4, 200 × 150, 1 = 검정, MSB 왼쪽 — 기기 형식 그대로) 를 dst 에.
-// 크기가 다르거나 모자라면 false — 찍어서 만든다 (00-context 2026-12-18). 53 에서 SD 카트도 이것을 쓴다
-static bool coverFromPbm(uint8_t *dst, const char *src, const char *end)
-{
-  const char *p = src;
-  size_t      size = GAME_COVER_STRIDE * GAME_COVER_H;
-
-  if (end - p < 2 || p[0] != 'P' || p[1] != '4')
-    return false;
-  p += 2;
-  if (pbmNumber(&p, end) != GAME_COVER_W || pbmNumber(&p, end) != GAME_COVER_H)
-    return false;
-  if (p >= end)
-    return false;
-  p++;                                               // 머리 끝의 빈칸 하나
-  if ((size_t)(end - p) < size)
-    return false;
-  memcpy(dst, p, size);                              // 200 / 8 = 25 B 라 줄 끝 채움이 없다
-  return true;
-}
-
-static const m42_file_t *cartFile(const m42_cart_t *c, const char *name)
-{
-  for (const m42_file_t *f = c->files; f->name != NULL; f++)
-  {
-    if (strcmp(f->name, name) == 0)
-      return f;
-  }
-  return NULL;
-}
-
-// 하나 만든다. 요청 (게임 실행 · 측정) 이 오면 그만두고 WANT 로 남긴다
+// 하나 만든다: 카트 표지 → SD 에 찍어 둔 것 → 찍기 (SD 게임은 찍은 것을 남긴다).
+// 요청 (게임 실행 · 측정) 이 오면 그만두고 WANT 로 남긴다
 static void coverMakeOne(void)
 {
-  int               i;
-  const m42_cart_t *c;
-  uint32_t          t0 = millis();
-  bool              ok = false;
+  int              i, cnt = m42EntCount(), how = 0;
+  const m42_ent_t *e;
+  uint32_t         t0 = millis();
+  bool             ok = false;
 
-  for (i = 0; i < CART_CNT && cover_state[i] != COVER_WANT; i++) {}
-  if (i == CART_CNT)
+  for (i = 0; i < cnt && cover_state[i] != COVER_WANT; i++) {}
+  if (i == cnt)
     return;
-  c = &carts[i];
+  e = m42EntGet(i);
 
   if (p_cover[i] == NULL && (p_cover[i] = memMalloc(GAME_COVER_STRIDE * GAME_COVER_H)) == NULL)
   {
@@ -766,25 +788,22 @@ static void coverMakeOne(void)
     return;
   }
 
-  const m42_file_t *pbm = cartFile(c, "cover.pbm");
-  cover_pbm[i] = pbm != NULL && coverFromPbm(p_cover[i], pbm->src, pbm->end);
-  if (cover_pbm[i])
+  if (m42EntCoverLoad(i, p_cover[i], &how))
   {
-    cover_ms[i] = millis() - t0;
+    cover_how[i] = (uint8_t)how;
+    cover_ms[i]  = millis() - t0;
     __dmb();
     cover_state[i] = COVER_OK;
     return;
   }
-  if (pbm != NULL)
-    logPrintf("[W_] m42 cover %s: cover.pbm is not P4 %dx%d, taking one\n", c->id, GAME_COVER_W, GAME_COVER_H);
+  cover_how[i] = 0;
 
   if (!m42PoolOpen(m42_sram_kb, M42_PSRAM_KB_DEF))
   {
     cover_state[i] = COVER_FAIL;
     return;
   }
-  m42UseCart(i);
-  if (m42Load(c->files[0].src, (size_t)(c->files[0].end - c->files[0].src), c->id) == 0)
+  if (cartLoad(i, false) == 0)
   {
     int f;
 
@@ -804,11 +823,20 @@ static void coverMakeOne(void)
       gfxShrink2(p_cover[i], GAME_COVER_STRIDE, m42_fb());
   }
   playClose();
+  if (ok && e->builtin == NULL && !m42EntCoverSave(i, p_cover[i]))
+    logPrintf("[W_] m42 cover %s: not saved to sd\n", e->info.id);
   cover_ms[i] = millis() - t0;
   __dmb();
   cover_state[i] = ok ? COVER_OK : COVER_FAIL;
   if (!ok)
-    logPrintf("[E_] m42 cover %s\n", c->id);
+    logPrintf("[E_] m42 cover %s\n", e->info.id);
+}
+
+// 목록을 바꾸는 순간 (잠금 안) SD 칸의 표지를 처음부터
+static void onListSwap(void)
+{
+  for (int k = m42EntBuiltinCount(); k < M42_CART_MAX; k++)
+    cover_state[k] = k < m42EntCount() ? COVER_WANT : COVER_NONE;
 }
 
 // 게임 스레드 말고는 모두 코어 0 에 묶는다 (55). 묶지 않으면 메인 스레드 (런처 상단 바의 배터리 · RTC I2C 읽기) ·
@@ -857,6 +885,8 @@ void m42Thread(void const *arg)
   logPrintf("[%s] m42 sram heap %d KB\n", p_sram_buf ? "OK" : "E_", (int)m42_sram_kb);
 
   m42_vm_set_reader(reader, NULL);
+  m42_vm_set_writer(writer, NULL);
+  m42_snd_set_stream(stream, NULL);
   // 글꼴은 플래시 자산 영역에서 (service/asset, 40). 없으면 게임의 글자가 나오지 않는다
   for (int k = 0; k < (int)(sizeof(font_names) / sizeof(font_names[0])); k++)
   {
@@ -887,11 +917,19 @@ void m42Thread(void const *arg)
       pinOthers();
     if (req == REQ_PLAY)
     {
-      runPlay(req_cart);
+      int i = m42EntFind(req_id);
+      if (i >= 0)
+        runPlay(i);
     }
     else if (req == REQ_BENCH)
     {
       m42BenchRun();
+    }
+    else if (rescan_req)
+    {
+      rescan_req = false;
+      m42EntScan(onListSwap);
+      continue;
     }
     else
     {
@@ -931,7 +969,7 @@ void cliCmd(cli_args_t *args)
       cliPrintf("busy (m42 stop)\n");
       return;
     }
-    cliPrintf("run %s (menu: SELECT+START, or m42 stop)\n", carts[i].id);
+    cliPrintf("run %s (menu: SELECT+START, or m42 stop)\n", args->getStr(1));
     return;
   }
 
@@ -944,13 +982,35 @@ void cliCmd(cli_args_t *args)
 
   if (args->argc == 1 && args->isStr(0, "list"))
   {
-    cliPrintf("%-9s %-8s %-6s %s\n", "id", "version", "cover", "title");
-    for (int i = 0; i < CART_CNT; i++)
+    static const char *const st[]  = {"-", "wait", "shot", "FAIL"};
+    static const char *const how[] = {"shot", "cart", "sd"};
+    uint32_t ms;
+    int      skip;
+
+    m42EntScanInfo(&ms, &skip);
+    gameListLock();
+    cliPrintf("%d games (builtin %d, sd %d), list gen %d, scan %d ms, %d dirs skipped\n", gameCount(),
+              gameCountWhere(GAME_BUILTIN), gameCountWhere(GAME_SD), (int)gameListGen(), (int)ms, skip);
+    cliPrintf("%-3s %-10s %-4s %-8s %-11s %s\n", "#", "id", "at", "version", "cover", "title");
+    for (int i = 0; i < gameCount(); i++)
     {
-      static const char *const st[] = {"-", "wait", "OK", "FAIL"};
-      cliPrintf("%-9s %-8s %-4s %4d ms  %s\n", carts[i].id, carts[i].version, (cover_state[i] == COVER_OK && cover_pbm[i]) ? "pbm" : st[cover_state[i]],
-                (int)cover_ms[i], carts[i].title);
+      const m42_ent_t *e = m42EntGet(i);
+      cliPrintf("%-3d %-10s %-4s %-8s %-4s %4d ms  %s%s%s\n", i, e->info.id, e->builtin ? "fw" : "sd", e->info.version,
+                cover_state[i] == COVER_OK ? how[cover_how[i]] : st[cover_state[i]], (int)cover_ms[i], e->info.title,
+                e->builtin ? "" : "  /games/", e->builtin ? "" : e->dir);
     }
+    gameListUnlock();
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "scan"))
+  {
+    uint32_t gen = gameListGen(), t0 = millis();
+
+    gameRescan();
+    while (gameListGen() == gen && millis() - t0 < 5000)
+      delay(10);
+    cliPrintf("scan %s: %d sd games (m42 list)\n", gameListGen() != gen ? "OK" : "timeout (busy?)", gameCountWhere(GAME_SD));
     return;
   }
 
@@ -958,13 +1018,13 @@ void cliCmd(cli_args_t *args)
   {
     int i = args->argc >= 2 ? gameFind(args->getStr(1)) : -1;
 
-    for (int k = 0; k < CART_CNT; k++)
+    for (int k = 0; k < gameCount(); k++)
     {
       if (i < 0 || i == k)
         cover_state[k] = COVER_NONE;
     }
     gameCoverRequest(i);
-    cliPrintf("cover %s: requested\n", i < 0 ? "all" : carts[i].id);
+    cliPrintf("cover %s: requested\n", i < 0 ? "all" : args->getStr(1));
     return;
   }
 
@@ -993,7 +1053,8 @@ void cliCmd(cli_args_t *args)
     cliPrintf("state  : %s\n", !is_busy ? "idle" : req == REQ_PLAY ? (play.is_paused ? "pause" : "run") : "bench");
     if (play.cart >= 0)
     {
-      cliPrintf("game   : %s\n", carts[play.cart].id);
+      const game_info_t *gi = gameGetInfo(play.cart);
+      cliPrintf("game   : %s\n", gi != NULL ? gi->id : "?");
       uint32_t fps10 = ms ? (uint32_t)((uint64_t)play.frames * 10000 / ms) : 0;
       cliPrintf("frames : %d, %d.%d fps\n", (int)play.frames, (int)(fps10 / 10), (int)(fps10 % 10));
       cliPrintf("frame  : avg %d us, max %d us, late %d\n",
@@ -1036,7 +1097,7 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
-  cliPrintf("m42 info | list\n");
+  cliPrintf("m42 info | list | scan        : scan = read sd /games again\n");
   cliPrintf("m42 run id | stop | stat\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
   cliPrintf("m42 pin [on|off]         : other threads on core 0 (default on)\n");

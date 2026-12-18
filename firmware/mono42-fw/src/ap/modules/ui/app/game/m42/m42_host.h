@@ -9,6 +9,7 @@
 #include "m42.h"
 #include "mpool.h"
 #include "pico/time.h"
+#include "ui/app/game/game.h"
 
 
 #define M42_CORE          1                   // 게임은 코어 1. 화면 · SD · 소리 · USB 는 코어 0 (55)
@@ -30,9 +31,26 @@ typedef struct
   const char       *id;
   const char       *title;
   const char       *version;
-  const char       *author;                   // cart.json "author" — 앞 네 칸이 game_info_t 와 같다
-  const m42_file_t *files;                    // files[0] = main.lua, {NULL} 로 끝
+  const char       *author;                   // cart.json "author"
+  const m42_file_t *files;                    // files[0] = entry, {NULL} 로 끝
 } m42_cart_t;
+
+// 목록 한 칸 (m42_cart.c, 53). 내장은 builtin 의 글자를, SD 는 자기 안의 s_* 를 info 가 가리킨다
+#define M42_CART_MAX      64                  // 내장 + SD
+#define M42_ENT_STR       64
+
+typedef struct
+{
+  game_info_t       info;
+  const m42_cart_t *builtin;                  // NULL = SD
+  char              dir[M42_ENT_STR];         // SD /games/<dir>/ (내장은 id — 저장 자리)
+  char              entry[M42_ENT_STR];       // 진입 파일 (cart.json "entry", 없으면 main.lua)
+  char              cover[M42_ENT_STR];       // 카트 표지 (cart.json "cover", 내장은 cover.pbm)
+  char              s_id[M42_ENT_STR];
+  char              s_title[M42_ENT_STR];
+  char              s_version[16];
+  char              s_author[48];
+} m42_ent_t;
 
 
 extern mpool_t       m42_pool;
@@ -40,9 +58,32 @@ extern alarm_pool_t *m42_alarm;
 extern uint32_t      m42_sram_kb;             // 받아 둔 SRAM 몫
 extern volatile bool m42_is_abort;
 
-int     m42CartFind(const char *id);
+// m42_game.c — 내장 카트 표 (m42_games.inc)
+int     m42CartCount(void);
+int     m42CartFind(const char *id);          // 내장에서만
 const m42_cart_t *m42CartGet(int i);
-void    m42UseCart(int i);                    // require 가 이 카트의 파일을 읽는다
+void    m42UseCart(int i);                    // 측정: 내장 i 를 연다 (저장은 쓰지 않는다)
+
+// m42_cart.c — 목록 (내장 + SD) · 열린 카트의 파일 (53). 목록 순서 = 내장 먼저라 내장 i 는 목록 i 와 같다
+bool    m42EntInit(void);
+void    m42EntLock(void);
+void    m42EntUnlock(void);
+int     m42EntCount(void);
+int     m42EntBuiltinCount(void);
+uint32_t m42EntGen(void);
+const m42_ent_t *m42EntGet(int i);
+int     m42EntFind(const char *id);
+int     m42EntScan(void (*on_swap)(void));   // SD /games 를 다시 읽는다 (on_swap 은 목록을 바꾸는 잠금 안에서). SD 게임 수
+void    m42EntScanInfo(uint32_t *p_ms, int *p_skip);
+void    m42EntOpen(int i, bool can_save);     // reader · writer · stream 이 이 카트를 본다
+void    m42EntClose(void);                    // 읽어 둔 파일을 비운다 (m42_vm_close 뒤에)
+int     m42EntCurrent(void);
+const char *m42EntRead(const char *path, size_t *len);
+int     m42EntWrite(const char *path, const char *data, size_t len);
+int     m42EntStream(const char *path, uint32_t offset, void *buf, uint32_t len);
+bool    m42CoverFromPbm(uint8_t *dst, const char *src, const char *end);
+bool    m42EntCoverLoad(int i, uint8_t *dst, int *how);   // how 1 = 카트 표지, 2 = 찍어 둔 것
+bool    m42EntCoverSave(int i, const uint8_t *cover);
 bool    m42PoolOpen(uint32_t sram_kb, uint32_t psram_kb);
 void    m42PoolClose(void);
 int     m42Load(const char *src, size_t len, const char *name);   // 알람 걸고 m42_vm_load

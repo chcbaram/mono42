@@ -4,6 +4,9 @@
 
 #if defined(_USE_HW_SD) && defined(_USE_HW_FATFS)
 #include "ff.h"
+#include "mem.h"
+#include <stdlib.h>
+#include <string.h>
 
 
 /*
@@ -298,6 +301,99 @@ static void storageBench(void)
   storageTestClean();
 }
 
+// zlib crc32 (PC 쪽 zlib.crc32 와 같다). 시험 도구용이라 표 없이
+static uint32_t recvCrc32(const uint8_t *p, uint32_t len)
+{
+  uint32_t crc = 0xFFFFFFFF;
+
+  for (uint32_t i = 0; i < len; i++)
+  {
+    crc ^= p[i];
+    for (int k = 0; k < 8; k++)
+      crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1)));
+  }
+  return ~crc;
+}
+
+// CLI 포트에서 한 바이트 (1 초 안에 오지 않으면 false)
+static bool recvByte(uint8_t *p_b)
+{
+  uint32_t pre_ms = millis();
+
+  while (cliAvailable() == 0)
+  {
+    if (millis() - pre_ms >= 1000)
+      return false;
+    delay(1);
+  }
+  *p_b = cliRead();
+  return true;
+}
+
+// storage recv: CLI 포트로 바이트를 그대로 받아 파일로 (tools/sd_put.py, 53). 폴더는 만든다.
+// CLI 한 줄은 짧아 (cli.h) 경로는 명령에 넣지 않고 "ready" 뒤에 "<경로>\n" + len 바이트로 받는다.
+// 1 초 동안 안 오면 그만둔다. crc (내용만) 가 맞을 때만 storageSave (원자적)
+static void storageRecv(uint32_t len, uint32_t crc)
+{
+  uint8_t *buf;
+  uint32_t got = 0, pre_ms, t0 = millis();
+  char     p_path[STORAGE_PATH_MAX];
+  char     dir[STORAGE_PATH_MAX];
+  uint32_t pl = 0;
+  uint8_t  b;
+
+  if (len > 4 * 1024 * 1024 || (buf = memMalloc(len ? len : 1)) == NULL)
+  {
+    cliPrintf("recv fail : bad args or no memory\n");
+    return;
+  }
+  cliPrintf("ready\n");
+  while (recvByte(&b) && b != '\n' && pl < sizeof(p_path) - 1)
+    p_path[pl++] = (char)b;
+  p_path[pl] = 0;
+  if (b != '\n' || p_path[0] != '/')
+  {
+    cliPrintf("recv fail : path\n");
+    memFree(buf);
+    return;
+  }
+  pre_ms = millis();
+  while (got < len && millis() - pre_ms < 1000)
+  {
+    if (cliAvailable() > 0)
+    {
+      buf[got++] = cliRead();
+      pre_ms     = millis();
+    }
+    else
+    {
+      delay(1);
+    }
+  }
+  if (got != len)
+  {
+    cliPrintf("recv fail : timeout %d / %d\n", (int)got, (int)len);
+  }
+  else if (recvCrc32(buf, len) != crc)
+  {
+    cliPrintf("recv fail : crc %08X != %08X\n", (unsigned)recvCrc32(buf, len), (unsigned)crc);
+  }
+  else
+  {
+    for (const char *p = strchr(p_path + 1, '/'); p != NULL; p = strchr(p + 1, '/'))
+    {
+      memcpy(dir, p_path, (size_t)(p - p_path));
+      dir[p - p_path] = 0;
+      f_mkdir(dir);                                    // 있으면 FR_EXIST
+    }
+    if (storageSave(p_path, buf, len))
+      cliPrintf("recv OK : %s %d B, %d ms\n", p_path, (int)len, (int)(millis() - t0));
+    else
+      cliPrintf("recv fail : save %s\n", p_path);
+  }
+  memFree(buf);
+}
+
 void cliStorage(cli_args_t *args)
 {
   bool ret = false;
@@ -320,9 +416,27 @@ void cliStorage(cli_args_t *args)
     ret = true;
   }
 
+  if (args->argc == 3 && args->isStr(0, "recv"))
+  {
+    if (!is_ready)
+      cliPrintf("not ready\n");
+    else
+      storageRecv((uint32_t)strtoul(args->getStr(1), NULL, 0), (uint32_t)strtoul(args->getStr(2), NULL, 16));
+    ret = true;
+  }
+
+  if (args->argc == 2 && args->isStr(0, "rm"))
+  {
+    FRESULT fr = f_unlink(args->getStr(1));
+    cliPrintf("rm %s : %s (%d)\n", args->getStr(1), fr == FR_OK ? "OK" : "fail", (int)fr);
+    ret = true;
+  }
+
   if (!ret)
   {
     cliPrintf("storage info\n");
+    cliPrintf("storage recv len crc32hex : then \"/path\\n\" + raw bytes on this port -> file (tools/sd_put.py)\n");
+    cliPrintf("storage rm path           : file or empty dir\n");
     cliPrintf("storage test    (files in %s, removed at the end)\n", STORAGE_TEST_DIR);
     cliPrintf("storage bench   (4 MB file in %s, removed at the end)\n", STORAGE_TEST_DIR);
   }
