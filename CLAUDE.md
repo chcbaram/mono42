@@ -29,6 +29,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽: 전용 부트로더 `mono42
 - 핀 상수는 보드 헤더 (`src/bsp/board/mono42.h`) 에만 둔다. 드라이버에 숫자를 박지 않는다.
 - 플래시에 쓰는 코드는 `flash_safe_execute()` 를 거친다 (XIP 가 멈춘다).
 - 새 기능에는 확인용 CLI 명령을 같이 만든다. 디버거 없이 보는 눈이다.
+- 펌웨어를 고칠 때마다 버전을 올린다: 앱 `_DEF_FIRMWATRE_VERSION` (`V261219R49`) · 부트로더 (`B261219R8`), 각 `src/hw/hw_def.h`. 형식 V/B + YYMMDD + R + 번호. **날짜가 바뀌면 R 은 1 부터 다시**, 같은 날은 R + 1. 앱 · 부트로더는 따로 센다.
 - Lua 런타임 (`mono42-studio/runtime`) 은 이 저장소에서 고치지 않는다. studio 에서 고친다 (00-context).
 
 ## 보드와 주고받기
