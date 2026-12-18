@@ -95,6 +95,9 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-19 | **FatFs 버퍼 (`ff_memalloc`) 는 PSRAM 힙 (`memMalloc`)** — 전에는 RTOS 힙 | `dir_clear` (f_mkdir) 는 큰 버퍼부터 받아 보고 실패하면 줄이는데, RTOS 힙은 실패하면 MallocFailed 훅이 리셋한다. 55 에서 RTOS 힙을 44 KB 로 줄인 뒤 폴더 만들기 = 리셋이었다 ([53](53-cart-runner.md)) |
 | 2026-12-19 → **같은 날 바꿈** | ~~studio 연결 표시 = CDC 1 DTR~~ → **PING 을 3 초 안에 받았으면 연결** (studio 가 1 초마다) | DTR 은 download.py 처럼 잠깐 여는 도구에도 켜지고, studio 는 업데이트 · 찾기 때만 포트를 열어 표시가 들쭉날쭉했다. PING 은 studio 가 붙어 있겠다고 말하는 것이다 (사용자 결정, [60](60-device-protocol.md)) |
 | 2026-12-19 | **장치 프로토콜은 게임기용 최소판**: 0x01xx 에 DEV_INFO · PING · DEV_EVENT 만. 0x02xx 파일 (61) · 0x03xx 게임 (62). xiao 의 MOD_LIST · PARAM · STREAM 은 필요할 때 | 게임기는 모듈 파라미터를 PC 가 만질 일이 없다. studio 가 쓸 것만 둔다 (사용자 결정, [60](60-device-protocol.md)) |
+| 2026-12-19 | **파일 PUT 은 PSRAM 에 통째로 모았다가 END 에서 crc 가 맞을 때만 `storageSave` (원자적)** — 4 MB 까지 | SD 에 반쯤 쓴 파일 · 치울 임시 파일이 생기지 않고, 끊기면 버리기만 하면 된다 (studio 요청 「끊김 정리」). 게임 파일은 수 ~ 수백 KB 다. 더 큰 것이 필요해지면 SD 에 바로 쓰는 길을 더한다 ([61](61-file-transfer.md)) |
+| 2026-12-19 | **61 오류 코드는 `cmd_file.h` 의 0x0060 대역** (공용 `err_code.h` 를 바꾸지 않는다) | 이 보드만 쓰는 것이라 공용 헤더를 건드리지 않는 규칙대로. 공용은 0x0055 까지라 겹치지 않는다 ([61](61-file-transfer.md)) |
+| 2026-12-19 | **cmd 스레드 스택 2 → 3 KB**, 파일 명령의 큰 구조체는 정적 | FatFs + 게임 칸으로 2 KB 를 넘었다. FreeRTOS 힙이 빠듯해 (2.9 KB 남음) 4 KB 는 못 했다 ([61](61-file-transfer.md) 5절) |
 | 2026-12-19 | **이벤트는 cmd 스레드만 보낸다** — 모듈은 상태 (시작 · 끝 **횟수**) 만 내놓고, cmd 스레드가 20 ms 마다 견줘 보낸다 | `cmd_t` 보내기 버퍼를 두 스레드가 같이 쓰지 않는다. 게임 · storage 가 cmd 를 몰라도 된다. 횟수라 짧은 사이의 시작 · 끝도 놓치지 않는다 ([60](60-device-protocol.md)) |
 
 ## 4. 하지 않기로 한 것

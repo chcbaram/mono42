@@ -5,6 +5,7 @@
 #include "common/cmd/driver/drv_uart.h"
 #include "common/cmd/process/cmd_boot.h"
 #include "common/cmd/process/cmd_dev.h"
+#include "common/cmd/process/cmd_file.h"
 
 
 #define CMD_RX_PER_LOOP_MAX 32
@@ -91,10 +92,11 @@ void cmdThread(void const *arg)
         if (cmd[i].packet.err_code != OK)
           rx_err_cnt++;
 
-        if (!cmdDevProcess(&cmd[i]))
+        if (!cmdDevProcess(&cmd[i]) && !cmdFileProcess(&cmd[i]))
           cmdBootProcess(&cmd[i]);
       }
       cmdDevUpdate(&cmd[i]);
+      cmdFileUpdate();
     }
     delay(1); // CDC 받기는 폴링 (cmd 응답은 1 ms 늦어도 된다)
   }

@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261219R1"
+#define _DEF_FIRMWATRE_VERSION    "V261219R2"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 #define _DEF_DEV_MODE             HW_DEV_MODE_APP
@@ -24,7 +24,7 @@
 #define _HW_DEF_THREAD_LOG_PRI          osPriorityBelowNormal
 #define _HW_DEF_THREAD_LOG_STACK        (1536)
 #define _HW_DEF_THREAD_CMD_PRI          osPriorityNormal        // CDC 1 패킷 (43)
-#define _HW_DEF_THREAD_CMD_STACK        (2*1024)
+#define _HW_DEF_THREAD_CMD_STACK        (3*1024)               // 61 파일 명령 (FatFs) 때문에 2 → 3 KB
 #define _HW_DEF_THREAD_VIBRATOR_PRI     osPriorityAboveNormal   // 화면을 그리는 main 보다 먼저 — 진동 길이가 늘어나지 않게 (34)
 #define _HW_DEF_THREAD_VIBRATOR_STACK   (1*1024)
 #define _HW_DEF_THREAD_STORAGE_PRI      osPriorityBelowNormal   // 카드를 붙이고 떼기만 한다 (32)

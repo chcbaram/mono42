@@ -98,6 +98,7 @@ static volatile bool    rescan_req  = true;     // SD 를 다시 읽는다 (처�
 static char             req_id[M42_ENT_STR];    // 실행할 게임 — 번호는 다시 읽기로 바뀔 수 있어 id 로
 static game_status_t    status;                 // 장치 프로토콜 (60) 이 읽는다. 게임 스레드가 바꾸고 cmd 스레드가 읽어
 static critical_section_t status_cs;            // 짧게 잠근다 (두 코어 사이)
+_Static_assert(GAME_SAVE_MAX == M42_SAVE_MAX, "GAME_SAVE_MAX");
 static volatile bool    is_stop_req = false;    // gameStop 으로 끝났다
 static play_t           play        = {.cart = -1};
 static uint32_t         stack_free  = 0;
@@ -376,6 +377,26 @@ void gameStop(void)
   m42_is_abort = true;
   while (is_busy && millis() - t0 < 3000)
     delay(10);
+}
+
+bool gameItem(int i, game_item_t *p)
+{
+  return m42EntItem(i, p);
+}
+
+int32_t gameSaveGet(const char *id, uint8_t *buf, uint32_t max)
+{
+  return m42EntSaveGet(id, buf, max);
+}
+
+bool gameSavePut(const char *id, const uint8_t *data, uint32_t len)
+{
+  return m42EntSavePut(id, data, len);
+}
+
+bool gameSaveDel(const char *id)
+{
+  return m42EntSaveDel(id);
 }
 
 const game_runtime_t *gameGetRuntime(void)

@@ -1,4 +1,6 @@
 #include "cmd_dev.h"
+#include "cmd_file.h"
+#include "rtc.h"
 #include "ui/app/game/game.h"
 #include "service/storage/storage.h"
 #include "service/asset/asset.h"
@@ -23,6 +25,7 @@ static volatile bool     is_pinged = false;
 static uint32_t          ping_cnt  = 0;
 static uint32_t          event_seq = 0;
 static uint32_t          event_cnt[8];
+static uint32_t          time_set_cnt = 0;
 
 // 이벤트를 위해 지켜보는 것 (cmd 스레드만)
 static uint32_t watch_ms    = 0;
@@ -43,6 +46,7 @@ static uint32_t sd_free_us  = 0;
 
 void cmdDevInit(void)
 {
+  cmdFileInit();
   cliAdd("dev", cliDev);
 }
 
@@ -54,7 +58,7 @@ bool cmdDevIsHostAlive(void)
 static uint16_t devFlags(void)
 {
   game_status_t st;
-  uint16_t      f = DEV_FLAG_FW_UPDATE;
+  uint16_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES;
 
   gameGetStatus(&st);
   if (storageIsReady())                          f |= DEV_FLAG_SD_READY;
@@ -161,6 +165,29 @@ bool cmdDevProcess(cmd_t *p_cmd)
       ping.uptime_ms = millis();
       ping.event_seq = event_seq;
       cmdSendResp(p_cmd, DEV_CMD_PING, CMD_OK, (uint8_t *)&ping, sizeof(ping));
+      return true;
+    }
+
+    case DEV_CMD_TIME_SET:
+    {
+      uint32_t epoch;
+      int16_t  tz;
+      uint16_t err = CMD_OK;
+
+      if (p_cmd->packet.length < 6)
+      {
+        err = ERR_PARAM_RANGE;
+      }
+      else
+      {
+        memcpy(&epoch, &p_cmd->packet.data[0], 4);
+        memcpy(&tz, &p_cmd->packet.data[4], 2);
+        if (!rtcIsInit() || !rtcSetTimeZone(tz) || !rtcSetEpochTime(epoch))
+          err = ERR_PARAM_RANGE;
+        else
+          time_set_cnt++;
+      }
+      cmdSendResp(p_cmd, DEV_CMD_TIME_SET, err, NULL, 0);
       return true;
     }
 
@@ -282,11 +309,19 @@ void cliDev(cli_args_t *args)
               is_pinged ? (int)(millis() - ping_ms) : -1);
     cliPrintf("events   : seq %d (start %d, end %d, sd in %d, out %d, list %d)\n", (int)event_seq,
               (int)event_cnt[0], (int)event_cnt[1], (int)event_cnt[2], (int)event_cnt[3], (int)event_cnt[4]);
+    cliPrintf("time set : %d\n", (int)time_set_cnt);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "file"))
+  {
+    cmdFileCliInfo();
     return;
   }
 
   cliPrintf("dev info   : DEV_INFO content\n");
-  cliPrintf("dev host   : PING · events\n");
+  cliPrintf("dev host   : PING · events · TIME_SET\n");
+  cliPrintf("dev file   : file / game / save commands (61)\n");
 }
 
 #endif

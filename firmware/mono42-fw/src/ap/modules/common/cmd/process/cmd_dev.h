@@ -21,6 +21,7 @@
 //   0x0200 ~ 0x02FF 파일 (61) · 0x0300 ~ 0x03FF 게임 (62)
 #define DEV_CMD_INFO          0x0100
 #define DEV_CMD_PING          0x0101
+#define DEV_CMD_TIME_SET      0x0102          // [epoch u32 (UTC)][tz_min i16] — RTC 를 PC 시각으로 (61, studio 요청)
 #define DEV_CMD_EVENT         0x0130          // TYPE = EVENT
 
 #define DEV_FLAG_BOOTLOADER   (1 << 0)        // 부트로더가 답했다 (부트로더는 DEV_INFO 를 받지 않는다 — INFO 의 mode)

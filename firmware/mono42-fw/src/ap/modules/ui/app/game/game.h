@@ -79,6 +79,25 @@ typedef struct
   char       err[160];                                       // 마지막 Lua 오류 (없으면 "")
 } game_status_t;
 
+// 기기 게임 관리 (61) — 목록 한 칸을 자세히 (SD 폴더 크기를 세서 수 ms 걸릴 수 있다)
+typedef struct
+{
+  game_where_t where;
+  char         id[64];
+  char         title[64];
+  char         version[16];
+  char         dir[64];                                      // SD /games/<dir> (내장은 "")
+  uint32_t     size;                                         // 게임 파일 합 (점 파일 · save.m42 빼고)
+  int32_t      save_size;                                    // 저장 길이, 없으면 -1 (내장은 lfs 머리를 뺀 것)
+} game_item_t;
+
+#define GAME_SAVE_MAX       (16 * 1024)                      // M42_SAVE_MAX 와 같다
+
+bool    gameItem(int i, game_item_t *p);
+int32_t gameSaveGet(const char *id, uint8_t *buf, uint32_t max);   // 길이, 없으면 -1, 실패 -2
+bool    gameSavePut(const char *id, const uint8_t *data, uint32_t len);
+bool    gameSaveDel(const char *id);                                 // 없으면 true
+
 const game_runtime_t *gameGetRuntime(void);
 void               gameGetStatus(game_status_t *p_st);
 const uint8_t     *gameGetCover(int i);                      // NULL = 아직 · 실패

@@ -384,9 +384,53 @@ static char *sdReadAll(const char *full, size_t *p_len)
 
 // ── 내장 게임 저장 (lfs) ──
 
+static void savePathId(const char *id, char *out, size_t n)
+{
+  snprintf(out, n, SAVE_DIR "/%s.m42", id);
+}
+
 static void savePath(const m42_ent_t *e, char *out, size_t n)
 {
-  snprintf(out, n, SAVE_DIR "/%s.m42", e->info.id);
+  savePathId(e->info.id, out, n);
+}
+
+// lfs save/<id>.m42 에 머리 + 내용. 닫을 때 한꺼번에 바뀐다 (앞 저장은 남는다)
+static bool saveWriteLfs(const char *id, const void *data, uint32_t len)
+{
+  fs_t        file;
+  save_head_t head;
+  char        name[M42_ENT_STR + 16];
+  bool        ok;
+
+  savePathId(id, name, sizeof(name));
+  if (!fsIsDir(SAVE_DIR))
+    fsMakeDir(SAVE_DIR);
+  head.magic  = SAVE_MAGIC;
+  head.length = len;
+  head.crc    = lfs_crc(0xFFFFFFFF, data, len);
+  ok = fsFileOpen(&file, name);
+  if (ok)
+  {
+    ok = fsFileWrite(&file, (uint8_t *)&head, sizeof(head)) == sizeof(head) &&
+         fsFileWrite(&file, (uint8_t *)data, len) == (int32_t)len;
+    ok = fsFileClose(&file) && ok;
+  }
+  return ok;
+}
+
+// lfs 저장의 머리를 읽는다. 없거나 깨졌으면 false
+static bool saveHeadLfs(const char *id, save_head_t *p_head, fs_t *p_file)
+{
+  char name[M42_ENT_STR + 16];
+
+  savePathId(id, name, sizeof(name));
+  if (!fsIsExist(name) || !fsFileOpen(p_file, name))
+    return false;
+  if (fsFileRead(p_file, (uint8_t *)p_head, sizeof(*p_head)) == sizeof(*p_head) && p_head->magic == SAVE_MAGIC &&
+      p_head->length <= M42_SAVE_MAX)
+    return true;
+  fsFileClose(p_file);
+  return false;
 }
 
 // lfs 에서 읽어 save_buf 에 (한 번). 없거나 깨졌으면 NULL — 새 게임
@@ -430,8 +474,6 @@ static const char *saveLoad(const m42_ent_t *e, size_t *len)
 void m42EntSaveFlush(bool force)
 {
   const m42_ent_t *e = m42EntGet(cur);
-  fs_t             file;
-  save_head_t      head;
   char             name[M42_ENT_STR + 16];
   bool             ok;
   uint32_t         t0;
@@ -441,18 +483,7 @@ void m42EntSaveFlush(bool force)
   save_dirty = false;
   t0 = micros();
   savePath(e, name, sizeof(name));
-  if (!fsIsDir(SAVE_DIR))
-    fsMakeDir(SAVE_DIR);
-  head.magic  = SAVE_MAGIC;
-  head.length = save_len;
-  head.crc    = lfs_crc(0xFFFFFFFF, save_buf, save_len);
-  ok = fsFileOpen(&file, name);
-  if (ok)
-  {
-    ok = fsFileWrite(&file, (uint8_t *)&head, sizeof(head)) == sizeof(head) &&
-         fsFileWrite(&file, (uint8_t *)save_buf, save_len) == (int32_t)save_len;
-    ok = fsFileClose(&file) && ok;                 // 닫을 때 한꺼번에 바뀐다 (앞 저장은 남는다)
-  }
+  ok = saveWriteLfs(e->info.id, save_buf, save_len);
   save_us = micros() - t0;
   save_cnt++;
   logPrintf("[%s] m42 save %s %d B, %d us\n", ok ? "OK" : "E_", name, (int)save_len, (int)save_us);
@@ -684,4 +715,161 @@ bool m42EntCoverSave(int i, const uint8_t *cover)
   if (!sdPath(e, COVER_FILE, path_buf, sizeof(path_buf)))
     return false;
   return storageSave(path_buf, cover_buf, (uint32_t)(hl + size));
+}
+
+
+// ── 기기 게임 관리 (61) — cmd 스레드가 부른다. 도는 게임은 부르는 쪽이 막는다 ──
+
+// cmd 스레드만 쓴다. FILINFO 는 긴 이름이라 ~290 B — cmd 스레드 스택 (2 KB) 에 단계마다 올리지 않는다.
+// 재귀 전에 이름을 path 에 옮기므로 단계끼리 같이 써도 된다
+static FILINFO item_fi;
+static char    item_path[STORAGE_PATH_MAX];
+
+// SD 폴더 안 파일 크기 합 (점 파일 · save.m42 빼고 — 게임 크기). 깊이 4 까지
+static uint32_t sdDirSize(char *path, size_t n, int depth)
+{
+  DIR      dir;
+  FILINFO *p_fi = &item_fi;
+  uint32_t sum = 0;
+  size_t   l   = strlen(path);
+
+  if (depth > 4 || f_opendir(&dir, path) != FR_OK)
+    return 0;
+  while (f_readdir(&dir, p_fi) == FR_OK && p_fi->fname[0] != 0)
+  {
+    if (p_fi->fname[0] == '.' || strcmp(p_fi->fname, M42_SAVE_FILE) == 0)
+      continue;
+    if (p_fi->fattrib & AM_DIR)
+    {
+      if (snprintf(path + l, n - l, "/%s", p_fi->fname) < (int)(n - l))
+        sum += sdDirSize(path, n, depth + 1);
+      path[l] = 0;
+    }
+    else
+    {
+      sum += (uint32_t)p_fi->fsize;
+    }
+  }
+  f_closedir(&dir);
+  return sum;
+}
+
+bool m42EntItem(int i, game_item_t *p)
+{
+  const m42_ent_t *e;
+  char            *path = item_path;
+  const size_t     path_n = sizeof(item_path);
+  bool             builtin;
+
+  memset(p, 0, sizeof(*p));
+  m42EntLock();
+  e = m42EntGet(i);
+  if (e == NULL)
+  {
+    m42EntUnlock();
+    return false;
+  }
+  p->where = e->info.where;
+  snprintf(p->id,      sizeof(p->id),      "%s", e->info.id);
+  snprintf(p->title,   sizeof(p->title),   "%s", e->info.title);
+  snprintf(p->version, sizeof(p->version), "%s", e->info.version);
+  snprintf(p->dir,     sizeof(p->dir),     "%s", e->builtin != NULL ? "" : e->dir);
+  builtin = e->builtin != NULL;
+  if (builtin)
+  {
+    for (const m42_file_t *f = e->builtin->files; f->name != NULL; f++)
+      p->size += (uint32_t)(f->end - f->src);
+  }
+  m42EntUnlock();
+
+  p->save_size = -1;
+  if (builtin)
+  {
+    fs_t        file;
+    save_head_t head;
+    if (saveHeadLfs(p->id, &head, &file))
+    {
+      p->save_size = (int32_t)head.length;
+      fsFileClose(&file);
+    }
+  }
+  else if (storageIsReady())
+  {
+    snprintf(path, path_n, GAMES_DIR "/%s", p->dir);
+    p->size = sdDirSize(path, path_n, 0);
+    snprintf(path, path_n, GAMES_DIR "/%s/" M42_SAVE_FILE, p->dir);
+    if (f_stat(path, &item_fi) == FR_OK)
+      p->save_size = (int32_t)item_fi.fsize;
+  }
+  return true;
+}
+
+// 저장 내용 (내장 = lfs 머리를 뗀 것, SD = save.m42). 길이, 없으면 -1, 읽기 실패 -2
+int32_t m42EntSaveGet(const char *id, uint8_t *buf, uint32_t max)
+{
+  game_item_t it;
+  int         i = m42EntFind(id);
+
+  if (i < 0 || !m42EntItem(i, &it))
+    return -1;
+  if (it.where == GAME_BUILTIN)
+  {
+    fs_t        file;
+    save_head_t head;
+    int32_t     ret = -1;
+
+    if (!saveHeadLfs(id, &head, &file))
+      return -1;
+    if (head.length <= max && fsFileRead(&file, buf, head.length) == (int32_t)head.length &&
+        lfs_crc(0xFFFFFFFF, buf, head.length) == head.crc)
+      ret = (int32_t)head.length;
+    else
+      ret = -2;
+    fsFileClose(&file);
+    return ret;
+  }
+  else
+  {
+    char     path[STORAGE_PATH_MAX];
+    uint32_t len;
+
+    if (it.save_size < 0)
+      return -1;
+    snprintf(path, sizeof(path), GAMES_DIR "/%s/" M42_SAVE_FILE, it.dir);
+    return storageLoad(path, buf, max, &len) ? (int32_t)len : -2;
+  }
+}
+
+bool m42EntSavePut(const char *id, const uint8_t *data, uint32_t len)
+{
+  game_item_t it;
+  int         i = m42EntFind(id);
+
+  if (i < 0 || len > M42_SAVE_MAX || !m42EntItem(i, &it))
+    return false;
+  if (it.where == GAME_BUILTIN)
+    return saveWriteLfs(id, data, len);
+
+  char path[STORAGE_PATH_MAX];
+  snprintf(path, sizeof(path), GAMES_DIR "/%s/" M42_SAVE_FILE, it.dir);
+  return storageSave(path, data, len);
+}
+
+// 없으면 true (지울 것이 없다)
+bool m42EntSaveDel(const char *id)
+{
+  game_item_t it;
+  int         i = m42EntFind(id);
+  char        path[STORAGE_PATH_MAX];
+
+  if (i < 0 || !m42EntItem(i, &it))
+    return false;
+  if (it.where == GAME_BUILTIN)
+  {
+    savePathId(id, path, sizeof(path));
+    return !fsIsExist(path) || fsFileDel(path);
+  }
+  snprintf(path, sizeof(path), GAMES_DIR "/%s/" M42_SAVE_FILE, it.dir);
+  FRESULT fr = f_unlink(path);
+  return fr == FR_OK || fr == FR_NO_FILE;
 }

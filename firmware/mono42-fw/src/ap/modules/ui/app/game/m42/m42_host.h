@@ -86,6 +86,12 @@ int     m42EntStream(const char *path, uint32_t offset, void *buf, uint32_t len)
 bool    m42CoverFromPbm(uint8_t *dst, const char *src, const char *end);
 bool    m42EntCoverLoad(int i, uint8_t *dst, int *how);   // how 1 = 카트 표지, 2 = 찍어 둔 것
 bool    m42EntCoverSave(int i, const uint8_t *cover);
+
+// 기기 게임 관리 (61) — cmd 스레드
+bool    m42EntItem(int i, game_item_t *p);
+int32_t m42EntSaveGet(const char *id, uint8_t *buf, uint32_t max);
+bool    m42EntSavePut(const char *id, const uint8_t *data, uint32_t len);
+bool    m42EntSaveDel(const char *id);
 bool    m42PoolOpen(uint32_t sram_kb, uint32_t psram_kb);
 void    m42PoolClose(void);
 int     m42Load(const char *src, size_t len, const char *name);   // 알람 걸고 m42_vm_load

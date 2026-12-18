@@ -80,7 +80,7 @@ cmd 스레드 (cmd_m.c)
 |---|---|---|
 | 0 | BOOTLOADER | 부트로더 (앱은 0) |
 | 1 | FW_UPDATE | 부트 · 업데이트 명령을 받는다 |
-| 2 | FILES | 61 파일 명령 — 61 까지 0 |
+| 2 | FILES | 61 파일 명령 — V261219R2 (61) 부터 1 |
 | 3 | GAME | 62 게임 명령 — 62 까지 0 |
 | 4 | SD_READY | |
 | 5 | GAME_RUNNING | |
@@ -91,6 +91,10 @@ cmd 스레드 (cmd_m.c)
 
 `flags u16 · uptime_ms u32 · event_seq u32`. 받으면 3 초 동안 「연결됨」.
 studio 는 CDC 1 을 열어 둔 동안 1 초마다 보낸다. 포트를 열기만 하고 PING 이 없으면 (download.py 등) 아이콘은 켜지지 않는다.
+
+### TIME_SET 0x0102 (61 에서 더함)
+
+epoch u32 (UTC) · tz_min i16 → RTC. 형식 · 오류는 [61](61-file-transfer.md) 2절.
 
 ### DEV_EVENT 0x0130 — TYPE EVENT, DATA = code u8 + 내용
 
