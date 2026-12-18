@@ -13,9 +13,11 @@
  */
 
 // B<YYMMDD>R<n> — 앱 (V…) 과 구분한다 (xiao 와 같다)
-#define _DEF_FIRMWATRE_VERSION    "B261218R4"
+#define _DEF_FIRMWATRE_VERSION    "B261219R3"
 #define _DEF_BOARD_NAME           "MONO42-BOOT"
 #define _DEF_BOARD_MODEL          "MONO42"
+#define _DEF_DEV_MODE             HW_DEV_MODE_BOOT
+#define _DEF_UF2_FAMILY_ID        0xE48BFF57U         // RP2350 absolute (mkapp.py · mkasset.py)
 
 
 // 설정값 없는 기능 (한 줄)
@@ -34,7 +36,7 @@
 #define      HW_FLASH_SIZE          (16*1024*1024)
 #define      HW_FLASH_SECTOR_SIZE   4096
 #define      HW_FLASH_PAGE_SIZE     256
-#define      HW_FLASH_USER_BEGIN    0xFF0000          // 41 은 앱과 같게 둔다. 43 에서 쓰는 자리를 다시 정한다
+#define      HW_FLASH_USER_BEGIN    0xFF0000          // 앱과 같다. 부트로더는 앱 · 자산 자리도 쓴다 (flash.c, 43)
 #define      HW_FLASH_USER_SIZE     0x010000
 #define      HW_FLASH_TEST_ADDR     0xFFF000
 
@@ -63,6 +65,11 @@
 #define      HW_UART_MAX_CH         2
 #define      HW_UART_CH_CLI         _DEF_UART1
 #define      HW_UART_CH_DATA        _DEF_UART2
+
+//-- CMD — CDC 1 패킷 (43). 로그 (LOG 패킷) 와 같은 채널
+#define _USE_HW_CMD
+#define      HW_CMD_UART_CH         HW_UART_CH_DATA
+#define      HW_CMD_MAX_DATA_LENGTH (4096 + 4)        // FW_WRITE [offset 4][data 4096]
 
 //-- CLI
 #define _USE_HW_CLI

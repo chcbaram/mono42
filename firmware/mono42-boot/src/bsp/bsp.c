@@ -2,10 +2,15 @@
 #include "hw_def.h"
 
 
+extern void cliLoopIdle(void);    // common/hw/src/cli.c (weak) · ap.c
+
+
 /*
  * bsp — 시간 · 1ms 틱 · delay
  *
- * 부트로더 (41): RTOS 가 없다. delay() 는 바쁜 대기 — 루프 안에서 길게 기다리지 않는다.
+ * 부트로더 (41): RTOS 가 없다. delay() 는 기다리는 동안 cliLoopIdle() (ap.c → moduleUpdate) 을 돌린다 (43).
+ *   그래야 기다리는 동안에도 USB (tud_task) · cmd · 화면이 멈추지 않는다 (qmk-link 와 같다).
+ *   delay() 를 부르는 쪽은 그 사이 다른 모듈의 update() 가 돈다는 것을 전제해야 한다.
  *
  * 1ms 틱 : SDK repeating timer 로 swtimerISR() 를 부른다 (인터럽트 문맥 — swtimer 콜백은 짧게).
  *          버튼 스캔 (22) 이 쓴다.
@@ -40,7 +45,14 @@ bool bspInit(void)
 
 void delay(uint32_t time_ms)
 {
-  busy_wait_ms(time_ms);
+  uint32_t pre_time = millis();
+
+  while (millis() - pre_time < time_ms)
+  {
+#ifdef _USE_HW_CLI
+    cliLoopIdle();
+#endif
+  }
 }
 
 uint32_t millis(void)

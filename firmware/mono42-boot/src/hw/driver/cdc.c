@@ -14,6 +14,20 @@ static volatile uint32_t cdc_open_cnt[CDC_MAX_CH];
 
 static uart_driver_t cdc_uart_driver[CDC_MAX_CH];
 
+// 받기 캐시 (43). tud_cdc_n_read() 는 부를 때마다 OUT 엔드포인트를 다시 걸지 보느라 잠금을 잡는다.
+// 1 바이트씩 읽으면 바이트당 ~5 µs — 4 KB 패킷을 받는 데 21 ms 가 들었다. 64 B 씩 몰아 읽어 둔다.
+// 채널마다 읽는 쪽은 하나다 (CDC 0 = cli, CDC 1 = cmd). 여럿이 같은 채널을 읽지 않는다.
+#define CDC_RX_CACHE_SIZE   64
+
+typedef struct
+{
+  uint8_t  buf[CDC_RX_CACHE_SIZE];
+  uint16_t head;
+  uint16_t tail;
+} cdc_rx_cache_t;
+
+static cdc_rx_cache_t rx_cache[CDC_MAX_CH];
+
 
 //-- uart 가상 채널로 꽂기 (cli · log 는 uart 함수만 쓴다)
 //
@@ -65,22 +79,39 @@ bool cdcIsConnect(uint8_t ch)
 uint32_t cdcAvailable(uint8_t ch)
 {
   if (ch >= CDC_MAX_CH) return 0;
-  return tud_cdc_n_available(ch);
+  return (rx_cache[ch].tail - rx_cache[ch].head) + tud_cdc_n_available(ch);
 }
 
 uint8_t cdcRead(uint8_t ch)
 {
-  uint8_t data = 0;
+  cdc_rx_cache_t *p = &rx_cache[ch];
+
 
   if (ch >= CDC_MAX_CH) return 0;
-  tud_cdc_n_read(ch, &data, 1);
-  return data;
+  if (p->head >= p->tail)
+  {
+    p->head = 0;
+    p->tail = (uint16_t)tud_cdc_n_read(ch, p->buf, CDC_RX_CACHE_SIZE);
+    if (p->tail == 0)
+      return 0;
+  }
+  return p->buf[p->head++];
 }
 
 uint32_t cdcReadBuf(uint8_t ch, uint8_t *p_data, uint32_t length)
 {
+  cdc_rx_cache_t *p = &rx_cache[ch];
+  uint32_t        n = 0;
+
+
   if (ch >= CDC_MAX_CH) return 0;
-  return tud_cdc_n_read(ch, p_data, length);
+
+  // 캐시에 남은 것부터 (순서를 지킨다)
+  while (n < length && p->head < p->tail)
+    p_data[n++] = p->buf[p->head++];
+  if (n < length)
+    n += tud_cdc_n_read(ch, &p_data[n], length - n);
+  return n;
 }
 
 /*

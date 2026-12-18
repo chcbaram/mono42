@@ -38,6 +38,7 @@
 #include "sd.h"
 #include "fatfs.h"
 #include "qbuffer.h"
+#include "cmd.h"
 
 
 bool hwInit(void);

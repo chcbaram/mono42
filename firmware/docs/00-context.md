@@ -82,6 +82,10 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-18 | **Lua 핵심 · 런타임 바인딩 · iso 코드 (약 80 KB) 는 SRAM 에서 실행한다** (`bsp/ldscript/default_text_excludes.incl`), Lua 힙 SRAM 몫은 그 나머지 (160 KB). 런타임 log · 스프라이트 표는 PSRAM, screen_save · fog 는 SRAM. CUBE GC 는 120 400 그대로 | 플래시 코드와 PSRAM 힙이 XIP 캐시 16 KB 를 같이 써서, 코드를 옮기면 SRAM 몫이 80 KB 줄어도 약 40 % 빨라졌다. 더 옮기면 효과가 작다. GC pause 를 낮추면 GC 일이 더 커서 손해 ([55](55-performance.md)) |
 | 2026-12-18 | **플래시 배치 A안**: 부트로더 128 KB · 앱 3 MB · 업데이트 슬롯 3 MB · 자산 2 MB (`0x620000`) · 게임 약 7.8 MB · nvs 64 KB. **자산은 글꼴만**, 다를 때만 굽는다. **부트로더는 독립 프로젝트** (드라이버를 복사해 가진다). **순서: 자산 → 41 ~ 43 부트로더 → 53** | 굽기가 43.5 초라 시험이 느렸다 (사용자). 글꼴이 펌웨어의 70 % 였다. 박은 게임은 studio 판을 자주 올려 펌웨어에 둔다. 사용자 결정 ([02](02-memory-map.md)) |
 | 2026-12-18 | **부트로더 자리 128 → 256 KB**, 앱 `0x040000` (2944 KB). 뒤 자리는 그대로. 부트로더 USB PID `0x4D43` (앱 `0x4D42`, VID 같음) | 부트로더에 LCD 진행 표시 · BLE 복구 · SD 업데이트까지 넣으면 128 KB 가 빠듯 (어림 80 ~ 130 KB). 나중에 바꾸면 앱 시작 주소가 바뀌어 나간 기기와 맞지 않는다. 앱은 700 KB 라 2.9 MB 로 넉넉. PID 를 나눠 PC 도구가 부트로더 · 앱을 USB 만으로 가른다 (사용자 결정, [41](41-boot-skeleton.md)) |
+| 2026-12-18 | **`boot_cmd.h` 는 공용 헤더** (`common/hw/include`), xiao 판에 FW_CRC (0x0A) · FW_ERASE 범위 · TARGET_ASSET (3) 를 더했다 | 앱 · 부트로더 · PC 도구 · studio 가 같은 명령 표를 본다. 다른 baram 프로젝트도 같은 자리 (사용자 결정, [43](43-usb-download.md)) |
+| 2026-12-19 | **USB 다운로드는 64 KB 블록 CRC 를 먼저 견줘 바뀐 블록만** 쓴다. 앱이 돌면 앱이 FW_CRC 에 답해 같으면 리셋하지 않는다. FW 는 TAG 섹터를 BEGIN 에서 지우고 맨 마지막에 쓴다 | 같은 것을 다시 굽는 일이 잦다 (시험). 끊겨도 TAG 가 없어 부트로더에 머문다 ([43](43-usb-download.md)) |
+| 2026-12-19 | **RTOS 없는 부트로더의 `delay()` · `cliKeepLoop()` 은 `cliLoopIdle()` → `moduleUpdate()` 를 돌린다**. 공용 `cli` 에 weak `cliLoopIdle()`, 공용 `module.c` 는 모듈마다 재진입을 막는다 | 바쁜 대기 동안 USB · 화면 · cmd 가 멈췄다. qmk-link 에서 같은 문제를 푼 방식 (목록 한 군데 · is_busy). 앱은 osDelay 라 그대로 (사용자 확인, [43](43-usb-download.md) 4절) |
+| 2026-12-19 | **CDC 받기는 `cdc.c` 에서 64 B 씩 몰아 읽는다** (공용 API 그대로) | 1 바이트씩 `tud_cdc_n_read` 가 바이트당 ~5 µs, 4 KB 패킷 21.5 → 9.3 ms ([43](43-usb-download.md) 5절) |
 
 ## 4. 하지 않기로 한 것
 

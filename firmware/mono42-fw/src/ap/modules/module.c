@@ -16,6 +16,8 @@ static void cliCmd(cli_args_t *args);
 
 static module_info_t info;
 static bool          mod_result[MODULE_MAX];
+static bool          mod_busy[MODULE_MAX];   // update() 실행 중 (재진입 막기)
+static bool          is_init = false;        // 모든 init() 이 끝났다
 
 extern uint32_t _smodule;
 extern uint32_t _emodule;
@@ -31,6 +33,7 @@ bool moduleInit(void)
   info.p_module = (const module_t *)&_smodule;
 
   ret = moduleBegin();
+  is_init = true;
 
   // 결과를 먼저 찍고 모듈별 결과를 들여 쓴다 (다른 드라이버 init 로그와 같은 형식)
   logPrintf("[%s] moduleInit()\n", ret ? "OK" : "E_");
@@ -45,14 +48,31 @@ bool moduleInit(void)
   return ret;
 }
 
+/*
+ * 등록된 update() 를 차례로 부른다.
+ *
+ * ★ 재진입을 막는다. RTOS 없는 부트로더는 delay() · cliKeepLoop() 이 cliLoopIdle() → moduleUpdate() 를
+ *   부른다. 그래서 update() 안에서 delay() 를 부르면 여기로 되돌아온다 —
+ *
+ *     moduleUpdate() → cli update → 명령 → delay() → cliLoopIdle() → moduleUpdate()
+ *
+ *   이미 돌고 있는 모듈은 건너뛰고 나머지 (usb · cmd · 화면) 만 돈다 (qmk-link 이슈 001 B-3 의 is_busy 를 모듈마다).
+ *   init 이 끝나기 전에는 돌지 않는다 (init 안의 delay() 가 아직 안 연 모듈을 부르지 않게).
+ *   같은 자원 (플래시 등) 을 두 모듈이 번갈아 쓰는 것은 막지 못한다.
+ */
 bool moduleUpdate(void)
 {
-  for (int i = 0; i < info.count; i++)
+  if (is_init != true)
+    return false;
+
+  for (int i = 0; i < info.count && i < MODULE_MAX; i++)
   {
-    if (info.p_module[i].update != NULL)
-    {
-      info.p_module[i].update(info.p_module[i].arg);
-    }
+    if (info.p_module[i].update == NULL || mod_busy[i] == true)
+      continue;
+
+    mod_busy[i] = true;
+    info.p_module[i].update(info.p_module[i].arg);
+    mod_busy[i] = false;
   }
 
   return true;

@@ -9,7 +9,8 @@
 #endif
 
 #include "pico/stdlib.h"
-#include "pico/bootrom.h"
+#include "hardware/sync.h"
+// pico/bootrom.h 는 쓰는 곳 (reset.c) 에서만 — SDK 의 boot_info_t 가 공용 boot_cmd.h 와 이름이 겹친다 (43)
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
 #include "hardware/watchdog.h"

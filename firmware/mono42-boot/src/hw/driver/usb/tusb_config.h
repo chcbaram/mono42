@@ -53,7 +53,7 @@
 #define CFG_TUD_VENDOR            0
 
 // 채널마다. DATA 채널은 studio 가 파일을 보내므로 넉넉히 둔다.
-#define CFG_TUD_CDC_RX_BUFSIZE    1024
+#define CFG_TUD_CDC_RX_BUFSIZE    (8*1024)    // 부트로더 (43): FW_WRITE 4 KB 패킷 하나가 통째로 들어가게
 #define CFG_TUD_CDC_TX_BUFSIZE    1024
 #define CFG_TUD_CDC_EP_BUFSIZE    64
 

@@ -2,7 +2,7 @@
 """
 mkapp.py — 앱 이미지에 부트로더가 보는 TAG 를 붙여 UF2 를 만든다 (42)
 
-  mkapp.py <mono42-fw.bin> <hw_def.h> <out.uf2>
+  mkapp.py <mono42-fw.bin> <hw_def.h> <out.uf2>     (out.bin 도 만든다 — download.py 용)
 
 플래시 0x040000 (4 KB) 에 TAG, 0x041000 부터 이미지. TAG 는 부트로더 boot.h 의 app_tag_t 와 같다:
 
@@ -11,6 +11,7 @@ mkapp.py — 앱 이미지에 부트로더가 보는 TAG 를 붙여 UF2 를 만�
 UF2 는 RP2350 absolute 가족 — 파티션과 상관없이 그 주소에 쓴다 (mkasset.py 와 같다).
 TAG 섹터의 나머지는 0xFF (지운 상태) 로 채운다.
 """
+import os
 import re
 import struct
 import sys
@@ -52,6 +53,8 @@ def main():
     blob = tag.ljust(TAG_SECTOR, b'\xff') + img
 
     open(sys.argv[3], 'wb').write(to_uf2(blob, XIP_BASE + APP_OFS))
+    # 같은 묶음 (TAG 섹터 + 이미지) 을 .bin 으로도 — download.py 가 부트로더로 보낸다 (43)
+    open(os.path.splitext(sys.argv[3])[0] + '.bin', 'wb').write(blob)
     print('mkapp: %s, %d B, crc %08X -> %s' % (ver, len(img), zlib.crc32(img) & 0xFFFFFFFF, sys.argv[3]))
 
 

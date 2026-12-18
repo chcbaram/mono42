@@ -19,6 +19,7 @@ extern "C" {
 #include "flash.h"
 #include "lcd/st7305.h"
 #include "qbuffer.h"
+#include "cmd.h"
 
 
 bool hwInit(void);

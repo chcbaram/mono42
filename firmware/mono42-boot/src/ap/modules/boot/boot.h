@@ -42,7 +42,11 @@ typedef enum
 } boot_result_t;
 
 
-void bootUp(void);                                      // main() 처음 — 머물 까닭이 없으면 돌아오지 않는다
+void          bootUp(void);                             // main() 처음 — 머물 까닭이 없으면 돌아오지 않는다
+boot_result_t bootGetResult(void);                      // 부팅 때 머문 까닭
+boot_result_t bootCheckApp(void);                       // 지금 앱을 다시 본다 (TAG · CRC · 벡터 표)
+const char   *bootResultStr(boot_result_t result);
+uint32_t      bootCrc32(const uint8_t *p_data, uint32_t length);   // CRC32 (zlib)
 
 
 #endif

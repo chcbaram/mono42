@@ -45,6 +45,7 @@ bool cliMain(void);
 void cliPrintf(const char *fmt, ...);
 bool cliAdd(const char *cmd_str, void (*p_func)(cli_args_t *));
 bool cliKeepLoop(void);
+void cliLoopIdle(void);       // 기다리는 동안 돌 것 (weak). delay() · cliKeepLoop() 이 부른다 — RTOS 없는 부트로더용
 void cliPutch(uint8_t data);
 uint8_t  cliGetPort(void);
 uint32_t cliAvailable(void);

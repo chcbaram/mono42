@@ -722,6 +722,9 @@ bool cliKeepLoop(void)
   cli_t *p_cli = &cli_node;
 
 
+  // 오래 도는 명령 (button show · log …) 안에서도 USB · 다른 모듈이 멈추지 않게 (qmk-link 와 같다)
+  cliLoopIdle();
+
   if (uartAvailable(p_cli->ch) == 0)
   {
     return true;
@@ -730,6 +733,11 @@ bool cliKeepLoop(void)
   {
     return false;
   }
+}
+
+// 기본은 아무것도 하지 않는다. RTOS 없이 한 루프로 도는 쪽 (부트로더 ap.c) 이 다시 정의한다
+__attribute__((weak)) void cliLoopIdle(void)
+{
 }
 
 bool cliAdd(const char *cmd_str, void (*p_func)(cli_args_t *))

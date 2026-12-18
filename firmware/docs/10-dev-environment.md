@@ -71,6 +71,17 @@ python3 tools/asset_sync.py        # 기기 crc 와 다를 때만 build/asset/as
 ```
 
 
+## USB 다운로드 (부트로더로) — 2026-12-19
+
+부트로더 (41 ~) 가 있으면 UF2 대신 이것이 빠르다. 앱 · 자산을 바뀐 64 KB 블록만 쓴다 ([43](43-usb-download.md)).
+
+```bash
+cd firmware/mono42-fw
+python3 tools/download.py            # 앱 + 자산. --app · --asset · --info · --full · --no-jump · -v
+```
+
+VS Code `usb-download` (빌드 → 다운로드). CDC 1 만 쓰므로 baram-term 은 그대로 둔다. 부트로더 자체를 바꿀 때는 아래 UF2 로 굽는다.
+
 ## 부트로더 빌드 · 굽기 — 2026-12-18
 
 ```bash

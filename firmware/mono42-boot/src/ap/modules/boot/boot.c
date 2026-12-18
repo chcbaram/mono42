@@ -85,7 +85,7 @@ static const char *result_str[] =
 
 //-- 앱 검사 · 점프 (42)
 //
-static uint32_t crc32Calc(const uint8_t *p, uint32_t len)
+uint32_t bootCrc32(const uint8_t *p, uint32_t len)
 {
   uint32_t crc = 0xFFFFFFFF;
 
@@ -104,19 +104,19 @@ static uint32_t crc32Calc(const uint8_t *p, uint32_t len)
   return ~crc;
 }
 
-static boot_result_t bootCheckApp(void)
+boot_result_t bootCheckApp(void)
 {
   const app_tag_t *p_tag = (const app_tag_t *)BOOT_APP_TAG_ADDR;
 
   if (p_tag->magic == 0xFFFFFFFF)
     return BOOT_STAY_NO_APP;
   if (p_tag->magic != BOOT_TAG_MAGIC || p_tag->fmt != BOOT_TAG_FMT ||
-      crc32Calc((const uint8_t *)p_tag, offsetof(app_tag_t, tag_crc)) != p_tag->tag_crc ||
+      bootCrc32((const uint8_t *)p_tag, offsetof(app_tag_t, tag_crc)) != p_tag->tag_crc ||
       p_tag->addr != BOOT_APP_IMG_ADDR || p_tag->size == 0 || p_tag->size > BOOT_APP_IMG_MAX)
     return BOOT_STAY_BAD_TAG;
 
   uint32_t t0 = time_us_32();
-  uint32_t crc = crc32Calc((const uint8_t *)p_tag->addr, p_tag->size);
+  uint32_t crc = bootCrc32((const uint8_t *)p_tag->addr, p_tag->size);
   crc_us = time_us_32() - t0;
   if (crc != p_tag->crc)
     return BOOT_STAY_BAD_CRC;
@@ -169,6 +169,16 @@ static void __attribute__((noreturn)) bootJump(uint32_t addr)
     "bx  %1\n"
     :: "r"(p_vec[0]), "r"(p_vec[1]), "r"(0) : "memory");
   __builtin_unreachable();
+}
+
+boot_result_t bootGetResult(void)
+{
+  return boot_result;
+}
+
+const char *bootResultStr(boot_result_t result)
+{
+  return (uint32_t)result < count_of(result_str) ? result_str[result] : "?";
 }
 
 void bootUp(void)
@@ -307,7 +317,9 @@ static void bootDraw(void)
   memset(fb, 0x00, sizeof(fb));
 
   const app_tag_t *p_tag = (const app_tag_t *)BOOT_APP_TAG_ADDR;
-  bool             is_app = boot_result != BOOT_STAY_NO_APP && boot_result != BOOT_STAY_BAD_TAG;
+  // 부팅 때 판정 (boot_result) 이 아니라 지금 TAG 를 본다. 다운로드 (43) 가 FW_BEGIN 으로 TAG 를 지우면
+  // 버전 자리가 0xFF 라 '?' 로 찍혔다
+  bool             is_app = p_tag->magic == BOOT_TAG_MAGIC;
 
   fbTextScale(22, &font_11x18, 2, "MONO42");
   fbTextCenter(72, &font_11x18, "BOOTLOADER");
@@ -381,7 +393,7 @@ void cliCmd(cli_args_t *args)
     if (p_tag->magic == BOOT_TAG_MAGIC)
     {
       uint32_t t0  = micros();
-      uint32_t crc = p_tag->size <= BOOT_APP_IMG_MAX ? crc32Calc((const uint8_t *)p_tag->addr, p_tag->size) : 0;
+      uint32_t crc = p_tag->size <= BOOT_APP_IMG_MAX ? bootCrc32((const uint8_t *)p_tag->addr, p_tag->size) : 0;
       uint32_t us  = micros() - t0;
 
       cliPrintf("app      : %.31s, 0x%08X, %d B\n", p_tag->ver, (unsigned)p_tag->addr, (int)p_tag->size);

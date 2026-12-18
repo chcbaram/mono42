@@ -34,7 +34,7 @@
 
 #define FLASH_LOCKOUT_TIMEOUT_MS    1000
 
-#define FLASH_TBL_MAX               1
+#define FLASH_TBL_MAX               3
 
 
 typedef struct
@@ -55,6 +55,9 @@ typedef struct
 static const flash_tbl_t flash_tbl[FLASH_TBL_MAX] =
 {
   { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 64 KB)
+  // 부트로더만 (43): 앱 (TAG + 이미지) · 자산. 부트로더 자리 (0 ~ 256 KB) 는 쓰지 않는다
+  { MONO42_FLASH_APP_OFS,   MONO42_FLASH_SLOT_OFS - MONO42_FLASH_APP_OFS, "app" },
+  { MONO42_FLASH_ASSET_OFS, MONO42_FLASH_ASSET_SIZE,                      "asset" },
 };
 
 extern char __flash_binary_start;

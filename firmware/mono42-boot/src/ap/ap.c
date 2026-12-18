@@ -24,6 +24,13 @@ void apInit(void)
   logBoot(false);
 }
 
+// bsp 의 delay() 와 cliKeepLoop() 이 부른다. 계속 돌아야 하는 것은 모두 모듈 update() 에 있다
+// → moduleUpdate() 하나. 재진입은 moduleUpdate() 가 모듈마다 막는다 (43)
+void cliLoopIdle(void)
+{
+  moduleUpdate();
+}
+
 void apMain(void)
 {
   uint32_t pre_time = millis();
