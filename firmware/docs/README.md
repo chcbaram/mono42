@@ -14,6 +14,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
+> 2026-12-19. **62 게임 명령** — CDC 1 패킷 0x03xx: RUN · STOP · SHOT (지금 화면을 m42_fb 형식 15000 B 로, 52 ms — CLI 캡처의 10 배) · KEY (누르기 · 누르고 있기 · 떼기) · STAT (68 B) · STAT_EVENT (주기 통계 이벤트 6), 게임의 print · log · 오류를 DEV_EVENT 5 GAME_LOG 로 (PING 이 있을 때만). 이벤트 순서 GAME_START → 로그 → GAME_END. KEY 로 60 에서 남긴 GAME_END reason exit · error 확인. PC 도구는 CDC 1 을 독점으로 연다 (studio 와 겹쳐 응답이 사라졌다). `tools/game.py`. V261219R5 ([62](62-game-commands.md)).
 > 2026-12-19. **RTOS 힙 여유** — 힙을 52 KB 로 키우는 안은 재 보고 버렸다 (Lua SRAM 몫 −8 KB → CUBE 7 ~ 11 % 느림). 대신 남는 스택을 줄였다 (타이머 4 → 1 KB, usb 2 → 1, cli 4 → 3, storage 2 → 1.5): 힙 여유 2.9 → 8.5 KB, CUBE 그대로. V261219R3 ([61](61-file-transfer.md) 5절).
 > 2026-12-19. **61 파일 주고받기** — CDC 1 패킷 0x02xx: SD 파일 LS · CRC · PUT (PSRAM 에 모았다가 crc 가 맞으면 원자적 저장) · GET · RM · MKDIR, 게임 GAME_LIST · GAME_RM (내장 막음, 저장 남기기) · GAME_SCAN, 저장 SAVE_GET / PUT / DEL (내장 lfs · SD), 장치 TIME_SET 0x0102. 도는 게임은 GAME_RUNNING, ABORT · 10 초 · 포트 닫힘이면 버림, /games 를 바꾸면 1 초 뒤 다시 읽기 → LIST_CHANGED. `tools/files.py install` 11.8 MB 39 s (~300 KB/s, sd_put 의 15 배), 같으면 CRC 만 3.9 s. 고침: cmd 스레드 스택 넘침 → 3 KB · 큰 구조체 정적. V261219R2 ([61](61-file-transfer.md)).
 > 2026-12-19. **버전 번호 규칙** — 날짜가 바뀌면 R 은 1 부터 (사용자 규칙, CLAUDE.md). 오늘 것부터 맞춰 앱 V261219R49 → **V261219R1**, 부트로더 B261219R8 → **B261219R1** (소스). 앞 문서의 R 번호는 그때 그대로 둔다.
@@ -25,8 +26,8 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 > 2026-12-19. **43 USB 다운로드** — `tools/download.py` 가 CDC 1 cmd 패킷으로 부트로더에 앱 · 자산을 보낸다. 64 KB 블록 CRC 를 먼저 견줘 바뀐 블록만, 앱이 돌면 앱에서 견줘 같으면 리셋 없이 끝. 앱 굽기 14.9 → 9.3 초, 바뀐 것 없으면 0.25 초. CDC 받기 캐시 (4 KB 받기 21.5 → 9.3 ms). 부트로더 `delay()` · `cliKeepLoop()` 이 `cliLoopIdle()` → `moduleUpdate()` (모듈마다 재진입 막기) 를 돌려 기다리는 동안에도 USB · 화면 · cmd 가 돈다 (qmk-link 방식). VS Code `usb-download`. B261219R3 · V261219R44 ([43](43-usb-download.md)).
 > 2026-12-18. **42 앱 점프** — 앱 `0x041000` + TAG (`mono42-fw-app.uf2`), 부트로더가 TAG · CRC (132 ms) 를 보고 점프, `reset boot` · SELECT · 앱 없음이면 머문다 ([42](42-app-jump.md)). **41 부트로더 골격** — `mono42-boot` (RTOS 없이 한 루프, CDC × 2 · CLI · LCD · 버튼), 70 KB / 256 KB. 부트로더 자리를 256 KB 로 늘리고 앱을 `0x040000` 으로 정했다 ([41](41-boot-skeleton.md)). 정보 화면 FLASH 탭 (자리마다 쓴 양). 그 전에 글꼴을 플래시 자산 영역으로 떼어 펌웨어 0.71 MB, 굽기 43.5 → 14.9 초 ([02](02-memory-map.md)). 그 전에 55 성능을 마쳤다 — CUBE 스크롤 32.3 / 47.7 → 12.2 / 20.2 ms, 방 돌리기 최대 56 → 27.6 ms. 뜨거운 코드 SRAM 실행이 가장 컸다 ([55](55-performance.md)). V261218R34, 런타임 `dbebbc2`. 앞서 54 호스트 함수를 마쳤다 — 게임 소리 · 진동 · 기울기 · 터치 · 시각이 모두 이어졌다. 첫 보드 (SER 4FA650B94175F3E0) 에 V261218R29. 런타임 mono42-studio `3cc37c8` (짧은 진동 고침, blocks A/B 바꿈, CUBE HUD · 진동 · 표지 `cover.pbm`). 다음은 실제 게임을 하면서 최적화 (사용자 결정). 추천 순서 55 → 53 (53 은 studio 와 파일을 주고받는 60 번대와 묶으면 손이 덜 간다).
 
-1. **62 게임 명령** — RUN / STOP / SHOT / KEY / LOG · STAT (studio 제안, [60](60-device-protocol.md) 4절). 그 뒤 63 studio 쪽 연결
-2. **확인 남은 것 (60 · 61)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘, `GAME_END` reason exit · error ([60](60-device-protocol.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
+1. **63 studio 쪽 연결** — studio 세션이 Device ▸ Connect · Device games 를 만들고 있다 (61 까지 실기기 시험함). 62 가 되었으니 Push & run. 펌웨어 쪽은 studio 가 부탁하는 것을 받는다. 그 다음 TOUCH · TILT 명령 ([62](62-game-commands.md) 끝)
+2. **확인 남은 것 (60 · 61 · 62)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘 ([60](60-device-protocol.md) 끝). 62: 로그가 많은 게임, SHOT 이 프레임을 늦추는지 ([62](62-game-commands.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
 3. **확인 남은 것 (손으로)** — 53: SD 꽂고 빼기 · 게임 중 SD 빼기 · 보기 거르기 · 구역 접기, RESET 버튼 뒤 폴트 기록 ([53](53-cart-runner.md) 끝). 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
 4. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
 5. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
@@ -67,6 +68,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | [53-cart-runner.md](53-cart-runner.md) | SD 카드 게임 · 저장 · 표지 캐시 · 런처 머리줄 · 보기 거르기 · studio 아이콘 · f_mkdir 리셋 고침 |
 | [60-device-protocol.md](60-device-protocol.md) | 장치 프로토콜: DEV_INFO · PING (studio 연결) · 이벤트 · 번호 대역 · 61 / 62 예약 · 상단 바 SD 아이콘 |
 | [61-file-transfer.md](61-file-transfer.md) | 파일 주고받기: SD 파일 · 게임 목록 · 지우기 · 저장 · TIME_SET · install 흐름 · 오류 0x006x |
+| [62-game-commands.md](62-game-commands.md) | 게임 명령: RUN · STOP · SHOT · KEY · STAT · GAME_LOG · 이벤트 순서 · 독점 열기 |
 | [54-host.md](54-host.md) | 호스트 함수: 소리 · 진동 · 기울기 · 터치 · 시각 |
 | [55-performance.md](55-performance.md) | 성능: PC 표본 프로파일러 · 코어 묶기 · Lua 힙 SRAM 몫 · 부팅음 |
 
@@ -100,7 +102,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 56 | GB 에뮬레이터 | 11_game `emul/gb` (Walnut-CGB · minigb_apu) 이식, 대기 루프 건너뛰기 · 사운드 반복 상한. **ROM 은 SD → PSRAM 에 로드** (8 MB, 플래시 복사 · 수명 걱정 없음), 뱅크 0 (16 KB) 은 SRAM, 코어는 SRAM 실행 ([30](30-psram.md)) | |
 | 60 | 장치 프로토콜 | CDC 1 `02 FD`, `DEV_INFO` · LOG | ✅ **완료** 2026-12-19 ([60](60-device-protocol.md)) — 게임기용 최소판: DEV_INFO · PING · 이벤트, 61 / 62 번호 예약 |
 | 61 | 파일 주고받기 | studio 가 CDC 1 로 게임을 보낸다: `ls` · `put` (CRC32, 임시 파일 → 이름 바꾸기) · `get`. 게임이 도는 중에도 된다. **평소 게임 내려받기는 이 길**. **기기 게임 관리** (studio Device games… 창, 2026-12-19 사용자 요청): `rm` 게임 폴더 지우기 (안의 파일까지, `save.m42` 를 남길지 고름) · 게임 목록 응답 (폴더마다 cart.json id · title · version, 전체 크기, 저장 있음, 내장 여부 — 내장 게임도 저장 상태) · 내장 게임은 폴더 지우기를 막고 저장만 지움 (내장 저장은 lfs `save/<id>.m42`) · 저장 받기. 형식은 61 때 studio 와 정한다 | ✅ **완료** 2026-12-19 ([61](61-file-transfer.md)) — studio 추가 요청 (ABORT · 설치 중 감추기 · TIME_SET) 포함, ~300 KB/s |
-| 62 | RUN / STOP / SHOT / LOG | studio 에서 실행 · 멈춤 · 화면 캡처 | |
+| 62 | RUN / STOP / SHOT / LOG | studio 에서 실행 · 멈춤 · 화면 캡처 | ✅ **완료** 2026-12-19 ([62](62-game-commands.md)) — KEY · STAT · STAT_EVENT 더함 |
 | 63 | studio 쪽 연결 | `crates/proto` 를 패킷으로 (studio 에서 보류 중 — 꺼내기 전에 묻는다) | |
 | 64 | USB 드라이브 모드 (MSC) | 설정에서 켜면 SD 카드가 PC 에 드라이브로 뜬다. 큰 파일을 한꺼번에 넣을 때. ★ PC 와 기기가 같이 쓰면 파일 시스템이 깨진다 → 켜는 동안 게임 · 저장을 멈추고 FatFs 를 뗀다, 끝나면 다시 붙인다. 컴포짓에 MSC 를 더하는 방식 (늘 있고 "카드 없음" 으로 답하기 / 모드에 들어갈 때 다시 열거) 은 그때 정한다. 풀 스피드 USB 라 1 MB/s 안팎. 설정 화면 (52) 뒤 (2026-12-16 사용자 결정) | |
 

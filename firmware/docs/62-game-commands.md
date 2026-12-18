@@ -77,6 +77,9 @@ update · draw 를 나눈 시간과 Lua 명령 수 (ops) 는 없다 — 기기�
 | KEY 로 일시정지 → 나가기 (timer · m42log 오류 화면) | GAME_END reason **exit** · **error** — 60 에서 남긴 확인 |
 | 이벤트 순서 (R5) | GAME_START → `m42log init` → … → 오류 줄 → GAME_END |
 | 오류 순간 PING (100 ms 마다) | 최악 1 ms |
+| 리셋 직후 RUN · 로그 (포트를 혼자 쓸 때) ×2 | GAME_START · 로그 · 오류 · STOP 모두 정상 |
+
+시험 게임 `/games/m42log` 는 지웠다.
 
 화면: ![](images/62-pause.png)
 
