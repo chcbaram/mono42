@@ -40,6 +40,21 @@ B안 (예비 슬롯 없이 게임 영역 11 MB) 도 검토했다. 앱이 도는 
 | `tools/mkasset.py` | 묶음 만들기. UF2 는 RP2350 absolute 가족 (`0xE48BFF57`) — 파티션과 상관없이 그 주소에 쓴다 |
 | `tools/asset_sync.py` | 기기 `asset info` 의 crc 와 `asset.txt` 를 견줘 **다를 때만** 굽는다. baram-term 이 있으면 baram-ctl, 없으면 CDC 0 직접 |
 
+### 기기에서 보기 (V261218R38)
+
+런처 START 메뉴 → 정보 → **FLASH 탭** (SELECT 로 탭 넘기기): 16 MB 를 한 줄 막대로, 자리마다 크기 · 쓴 양 · 메모. A = 자산 CRC 검사.
+CLI `info flash` 가 같은 표를 찍는다. SLOT · GAME 은 아직 쓰는 것이 없어 앞 256 B 가 비었는지 (`empty` / `data`) 만 본다.
+
+```
+area   offset    size      used        note
+BOOT   0x000000   128 KB        -        app here
+APP    0x020000  3072 KB   700 KB  22%  @0x000000
+SLOT   0x320000  3072 KB        -        empty
+ASSET  0x620000  2048 KB  1557 KB  76%  fonts v1
+GAME   0x820000  8000 KB        -        empty
+NVS    0xFF0000    64 KB     8 KB  12%  lfs 60 KB
+```
+
 ## 4. 결과
 
 | | 펌웨어 | UF2 | 굽기 |

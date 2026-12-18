@@ -3,6 +3,7 @@
 #include "ui/app/info/info.h"
 #include "service/vibrator/vibrator.h"
 #include "service/storage/storage.h"
+#include "service/asset/asset.h"
 #include "lcd/lcd_fonts.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@
  *   INFO : 기기 정보 · 버튼 · 터치. 기능이 늘면 info_items[] 에 줄을 더한다 (이름 + 값을 쓰는 함수)
  *   CHIP : 칩마다 한 줄 (chip_items[]), 0.2 초마다. OK 는 부팅 때 결과가 아니라 지금 값이 오는지로 정한다.
  *          스스로 확인할 길이 없는 것은 '-'.
+ *   FLASH: 플래시 배치 (02-memory-map) 와 자리마다 쓴 양. A = 자산 CRC 검사 (약 0.15 초)
  *          소리: B = 짧은 삑, 위아래 = 음량 (5 씩, 바꾸면 삑. 3 초 조용하면 저장)
  *          진동 모터: A 또는 MOTOR 줄 터치 = 돌리기, 좌우 = 세기 (약한 세기에서 도는지 본다)
  *
@@ -47,6 +49,7 @@ typedef enum
 {
   TAB_INFO,
   TAB_CHIP,
+  TAB_FLASH,
 
   TAB_MAX
 } info_tab_t;
@@ -138,11 +141,11 @@ static const chip_item_t chip_items[] =
 _Static_assert(CHIP_ITEM_Y + CHIP_ITEM_CNT * CHIP_ITEM_H <= CHIP_FOOT_Y - 8, "chip_items overlap the footer");
 
 // 탭 (제목 줄 가운데)
-#define TAB_X           122
+#define TAB_X           116
 #define TAB_Y           12
-#define TAB_W           60
+#define TAB_W           46
 #define TAB_H           24
-#define TAB_GAP         6
+#define TAB_GAP         4
 
 // 배치 (y). 정보 줄이 늘어 버튼 영역을 침범하면 빌드가 멈춘다
 #define INFO_ITEM_CNT   (sizeof(info_items) / sizeof(info_items[0]))
@@ -174,6 +177,8 @@ static info_tab_t tab      = TAB_INFO;
 static int      motor_power = 255;            // CHIP 탭의 진동 시험 세기
 static bool     is_volume_dirty = false;      // 음량을 바꾸고 아직 저장하지 않았다
 static uint32_t sound_ms   = 0;               // 마지막으로 삑 소리를 낸 때
+static int8_t   asset_ok   = -1;              // FLASH 탭 A: -1 아직, 0 FAIL, 1 OK
+static uint32_t asset_crc  = 0;
 
 
 
@@ -324,6 +329,8 @@ static void infoUpdate(void)
     if (pressed & (1 << BTN_UP))    volumeAdjust(+5);
     if (pressed & (1 << BTN_DOWN))  volumeAdjust(-5);
   }
+  if (tab == TAB_FLASH && (pressed & (1 << BTN_A)))
+    asset_ok = assetCheck(&asset_crc) ? 1 : 0;
   volumeSave();
 
   if (btn == pre_btn && !redraw && millis() - pre_ms < (tab == TAB_CHIP ? 200 : 1000))
@@ -439,7 +446,7 @@ static void drawStatus(void)
 
 static void drawTabs(void)
 {
-  static const char *tab_name[TAB_MAX] = {"INFO", "CHIP"};
+  static const char *tab_name[TAB_MAX] = {"INFO", "CHIP", "FLASH"};
 
   for (int i = 0; i < TAB_MAX; i++)
   {
@@ -449,13 +456,14 @@ static void drawTabs(void)
       fbFill(x, TAB_Y, TAB_W, TAB_H, true);
     else
       fbRect(x, TAB_Y, TAB_W, TAB_H);
-    fbText(x + (TAB_W - 4 * font_07x10.width) / 2, TAB_Y + (TAB_H - font_07x10.height) / 2 + 1, &font_07x10,
+    fbText(x + (TAB_W - (int)strlen(tab_name[i]) * font_07x10.width) / 2, TAB_Y + (TAB_H - font_07x10.height) / 2 + 1, &font_07x10,
            i != (int)tab, "%s", tab_name[i]);
   }
 }
 
 static void drawInfo(void);
 static void drawChip(void);
+static void drawFlash(void);
 
 void infoDraw(void)
 {
@@ -470,6 +478,8 @@ void infoDraw(void)
 
   if (tab == TAB_CHIP)
     drawChip();
+  else if (tab == TAB_FLASH)
+    drawFlash();
   else
     drawInfo();
 
@@ -541,6 +551,138 @@ static void drawInfo(void)
 
   drawButton(160, dy + 2 * s + 4, 56, 22, BTN_SELECT, "SELECT");
   drawButton(224, dy + 2 * s + 4, 56, 22, BTN_START,  "START");
+}
+
+
+//-- 플래시 배치 (02-memory-map)
+//
+// 자리마다 쓴 양. 부트로더가 생기기 전까지 앱은 0x000000 에서 시작한다 (BOOT 자리를 앱이 덮는다).
+// 빈 자리인지는 앞 256 B 가 모두 0xFF 인지로 본다.
+//
+extern char __flash_binary_start;
+extern char __flash_binary_end;
+
+typedef struct
+{
+  const char *name;
+  uint32_t    ofs;
+  uint32_t    size;
+  int32_t     used;                           // B, -1 = 모른다 (빈 자리인지만 안다)
+  char        note[16];
+} flash_part_t;
+
+enum { PART_BOOT, PART_APP, PART_SLOT, PART_ASSET, PART_GAME, PART_NVS, PART_MAX };
+
+static bool flashIsBlank(uint32_t ofs)
+{
+  const uint32_t *p = (const uint32_t *)(XIP_BASE + ofs);
+
+  for (int i = 0; i < 64; i++)
+    if (p[i] != 0xFFFFFFFF)
+      return false;
+  return true;
+}
+
+static void flashGetParts(flash_part_t *p)
+{
+  uint32_t fw_ofs  = (uint32_t)&__flash_binary_start - XIP_BASE;
+  uint32_t fw_size = (uint32_t)(&__flash_binary_end - &__flash_binary_start);
+  bool     no_boot = fw_ofs == MONO42_FLASH_BOOT_OFS;
+
+  p[PART_BOOT]  = (flash_part_t){"BOOT",  MONO42_FLASH_BOOT_OFS,  MONO42_FLASH_APP_OFS - MONO42_FLASH_BOOT_OFS,   -1, ""};
+  p[PART_APP]   = (flash_part_t){"APP",   MONO42_FLASH_APP_OFS,   MONO42_FLASH_SLOT_OFS - MONO42_FLASH_APP_OFS,   (int32_t)fw_size, ""};
+  p[PART_SLOT]  = (flash_part_t){"SLOT",  MONO42_FLASH_SLOT_OFS,  MONO42_FLASH_ASSET_OFS - MONO42_FLASH_SLOT_OFS, -1, ""};
+  p[PART_ASSET] = (flash_part_t){"ASSET", MONO42_FLASH_ASSET_OFS, MONO42_FLASH_ASSET_SIZE,                        0, ""};
+  p[PART_GAME]  = (flash_part_t){"GAME",  MONO42_FLASH_GAME_OFS,  MONO42_FLASH_NVS_OFS - MONO42_FLASH_GAME_OFS,   -1, ""};
+  p[PART_NVS]   = (flash_part_t){"NVS",   MONO42_FLASH_NVS_OFS,   HW_FLASH_SIZE - MONO42_FLASH_NVS_OFS,           0, ""};
+
+  snprintf(p[PART_BOOT].note, sizeof(p[0].note), "%s", no_boot ? "app here" : "boot");
+  snprintf(p[PART_APP].note,  sizeof(p[0].note), "@0x%06X", (unsigned)fw_ofs);
+  snprintf(p[PART_SLOT].note, sizeof(p[0].note), "%s", flashIsBlank(MONO42_FLASH_SLOT_OFS) ? "empty" : "data");
+  snprintf(p[PART_GAME].note, sizeof(p[0].note), "%s", flashIsBlank(MONO42_FLASH_GAME_OFS) ? "empty" : "data");
+
+  const asset_head_t *p_head = assetGetHead();
+  if (p_head != NULL)
+  {
+    p[PART_ASSET].used = (int32_t)p_head->size;
+    snprintf(p[PART_ASSET].note, sizeof(p[0].note), "%.8s v%u", p_head->tag, (unsigned)p_head->ver);
+  }
+  else
+  {
+    snprintf(p[PART_ASSET].note, sizeof(p[0].note), "none");
+  }
+
+  // 설정 littlefs (36) — 플래시 맨 끝 64 KB 중 앞 60 KB
+  p[PART_NVS].used = fsGetSize() - fsGetFree();
+  snprintf(p[PART_NVS].note, sizeof(p[0].note), "lfs %d KB", (int)(fsGetSize() / 1024));
+}
+
+static void drawFlash(void)
+{
+  flash_part_t part[PART_MAX];
+  const int    bx = 16, bw = ST7305_WIDTH - 32, by = 72, bh = 18;
+
+  flashGetParts(part);
+
+  uint32_t fw_ofs = (uint32_t)&__flash_binary_start - XIP_BASE;
+  fbText(16, 54, &font_07x10, true, "W25Q128 %d MB   firmware %d KB @0x%06X", HW_FLASH_SIZE / 1024 / 1024,
+         (int)(part[PART_APP].used / 1024), (unsigned)fw_ofs);
+
+  // 16 MB 를 한 줄 막대로. 쓴 곳을 채운다
+  #define FLASH_X(o)  (bx + (int)((uint64_t)(o) * bw / HW_FLASH_SIZE))
+  fbRect(bx, by, bw, bh);
+  fbFill(FLASH_X(fw_ofs), by, cmax(FLASH_X(fw_ofs + part[PART_APP].used) - FLASH_X(fw_ofs), 1), bh, true);
+  for (int i = PART_SLOT; i < PART_MAX; i++)
+  {
+    int32_t used = part[i].used;
+    if (used < 0)
+      used = strcmp(part[i].note, "data") == 0 ? 4096 : 0;
+    if (used > 0)
+      fbFill(FLASH_X(part[i].ofs), by, cmax(FLASH_X(part[i].ofs + used) - FLASH_X(part[i].ofs), 1), bh, true);
+  }
+  for (int i = 1; i < PART_MAX; i++)                // 경계 — 막대 위아래로 튀어나온 눈금
+  {
+    int x = FLASH_X(part[i].ofs);
+    fbFill(x, by - 4, 1, 4, true);
+    fbFill(x, by + bh, 1, 4, true);
+    fbFill(x, by + 1, 1, bh - 2, false);
+  }
+
+  // 자리마다 한 줄
+  int y = by + bh + 14;
+  fbText(16,  y, &font_07x10, true, "AREA  OFFSET     SIZE   USE          USED");
+  y += 16;
+  for (int i = 0; i < PART_MAX; i++)
+  {
+    flash_part_t *p = &part[i];
+
+    fbText(16,  y, &font_07x10, true, "%s", p->name);
+    fbText(58,  y, &font_07x10, true, "%06X", (unsigned)p->ofs);
+    fbText(108, y, &font_07x10, true, "%5d K", (int)(p->size / 1024));
+    fbRect(160, y - 1, 82, 10);
+    if (p->used >= 0)
+    {
+      int w = (int)((uint64_t)cmin((uint32_t)p->used, p->size) * 80 / p->size);
+      fbFill(161, y, cmax(w, p->used > 0 ? 1 : 0), 8, true);
+      fbText(248, y, &font_07x10, true, "%4d K %2d%%", (int)((p->used + 1023) / 1024),
+             (int)((uint64_t)p->used * 100 / p->size));
+    }
+    else
+    {
+      fbText(248, y, &font_07x10, true, "   -");
+    }
+    fbText(322, y, &font_07x10, true, "%.9s", p->note);
+    y += 16;
+  }
+
+  y += 4;
+  if (asset_ok < 0)
+    fbText(16, y, &font_07x10, true, "asset crc : press A");
+  else
+    fbText(16, y, &font_07x10, true, "asset crc : %08X %s", (unsigned)asset_crc, asset_ok ? "OK" : "FAIL");
+
+  fbFill(12, CHIP_FOOT_Y - 8, ST7305_WIDTH - 24, 1, true);
+  fbText(16, CHIP_FOOT_Y, &font_07x10, true, "SEL: tab  A: asset crc check");
 }
 
 
@@ -863,16 +1005,40 @@ void cliCmd(cli_args_t *args)
 
   if (args->argc == 2 && args->isStr(0, "tab"))
   {
-    tab     = args->isStr(1, "chip") ? TAB_CHIP : TAB_INFO;
+    static const char *name[TAB_MAX] = {"info", "chip", "flash"};
+
+    tab = TAB_INFO;
+    for (int i = 0; i < TAB_MAX; i++)
+      if (args->isStr(1, name[i]))
+        tab = (info_tab_t)i;
     pre_btn = 0xFFFFFFFF;
-    cliPrintf("info tab %s\n", tab == TAB_CHIP ? "chip" : "info");
+    cliPrintf("info tab %s\n", name[tab]);
+    ret = true;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "flash"))
+  {
+    flash_part_t part[PART_MAX];
+
+    flashGetParts(part);
+    cliPrintf("area   offset    size      used        note\n");
+    for (int i = 0; i < PART_MAX; i++)
+    {
+      if (part[i].used >= 0)
+        cliPrintf("%-6s 0x%06X %5d KB %5d KB %3d%%  %s\n", part[i].name, (unsigned)part[i].ofs, (int)(part[i].size / 1024),
+                  (int)((part[i].used + 1023) / 1024), (int)((uint64_t)part[i].used * 100 / part[i].size), part[i].note);
+      else
+        cliPrintf("%-6s 0x%06X %5d KB        -        %s\n", part[i].name, (unsigned)part[i].ofs, (int)(part[i].size / 1024),
+                  part[i].note);
+    }
     ret = true;
   }
 
   if (!ret)
   {
     cliPrintf("info info\n");
-    cliPrintf("info tab info|chip\n");
+    cliPrintf("info tab info|chip|flash\n");
+    cliPrintf("info flash\n");
     cliPrintf("info on|off\n");
   }
 }
