@@ -281,8 +281,9 @@ static int scanRoms(const char *dir, m42_ent_t *tbl, int n, int max)
       continue;
     memset(e, 0, sizeof(*e));
     snprintf(e->dir, sizeof(e->dir), "%s/%s", dir, fno.fname);
-    snprintf(e->s_id, sizeof(e->s_id), "%.*s", (int)(strrchr(fno.fname, '.') - fno.fname), fno.fname);
-    snprintf(e->s_title, sizeof(e->s_title), "%s", e->s_id);
+    // id 는 31 자까지 (game_status_t · game_stat_t 의 id[32]), 이름은 확장자만 뺀 전체
+    snprintf(e->s_title, sizeof(e->s_title), "%.*s", (int)(strrchr(fno.fname, '.') - fno.fname), fno.fname);
+    snprintf(e->s_id, sizeof(e->s_id), "%.31s", e->s_title);
     snprintf(e->s_version, sizeof(e->s_version), "%s", cgb ? "GBC" : "GB");
     e->info.kind = GAME_KIND_GB;
     for (int k = 0; k < n && !dup; k++)

@@ -44,8 +44,7 @@
 #define FILTER_NVS_NAME "ui_filter"
 #define FOLD_NVS_NAME   "ui_fold"
 #define VIS_MAX         64                    // 보이는 게임 (game m42 의 M42_CART_MAX 와 같게)
-#define ROW_HEAD_FW     -1                    // 목록 보기 머리줄
-#define ROW_HEAD_SD     -2
+#define ROW_HEAD(sec)   (-1 - (int)(sec))     // 목록 보기 머리줄 (구역마다 음수 하나)
 #define VOLUME_SAVE_MS  3000                  // 볼륨은 조용해진 뒤 한 번만 저장 (33)
 
 #define CARD_W          GAME_COVER_W
@@ -79,16 +78,27 @@ typedef enum
   FILTER_ALL = 0,
   FILTER_BUILTIN,
   FILTER_SD,
-  FILTER_CNT,
+  FILTER_GB,
+  FILTER_CNT,                                 // FILTER_x - 1 = 구역 (sec_t)
 } filter_t;
+
+// 목록 구역 (56): 내장 · SD 카드 (Lua 카트) · 게임보이 (롬). 목록 순서도 이 순서라 구역이 이어져 있다
+typedef enum
+{
+  SEC_FW = 0,
+  SEC_SD,
+  SEC_GB,
+  SEC_CNT,
+} sec_t;
 
 enum { MENU_FILTER = 0, MENU_SETTINGS, MENU_INFO, MENU_CNT };
 enum { SET_VOLUME = 0, SET_VIEW, SET_CNT };
 
 
 static bool launcherModuleInit(void);
-static game_where_t headWhere(int k);
-static bool foldIs(game_where_t w);
+static sec_t headSec(int k);
+static bool foldIs(sec_t sec);
+static sec_t secOf(const game_info_t *g);
 static void launcherModuleUpdate(void const *arg);
 #if CLI_USE(HW_ST7305)
 static void cliCmd(cli_args_t *args);
@@ -118,7 +128,7 @@ static char     sel_id[64];                   // 고른 게임 id — 목록이 
 static bool     pre_sd      = false;          // SD 가 붙어 있었다
 static int      sel         = 0;              // 고른 게임 (vis 자리)
 static int8_t   head_sel    = 0;              // 목록 보기 커서가 머리줄에 있으면 ROW_HEAD_*, 게임이면 0
-static uint8_t  fold_bits   = 0;              // 접은 구역 (1 << game_where_t)
+static uint8_t  fold_bits   = 0;              // 접은 구역 (1 << sec_t)
 static int      list_top    = 0;              // 목록 보기 맨 윗줄 (rows 자리)
 static int      menu_sel    = 0;
 static int      set_sel     = 0;
@@ -144,7 +154,7 @@ bool launcherModuleInit(void)
   if (nvsGet(FILTER_NVS_NAME, &v, sizeof(v)) && v < FILTER_CNT)
     filter = (filter_t)v;
   if (nvsGet(FOLD_NVS_NAME, &v, sizeof(v)))
-    fold_bits = v & 3;
+    fold_bits = v & ((1 << SEC_CNT) - 1);
 #if CLI_USE(HW_ST7305)
   cliAdd("launcher", cliCmd);
 #endif
@@ -371,18 +381,51 @@ static void drawAuthor(const game_info_t *g, int x, int y, int max_w)
   gfxText(p_fb, x, y, GFX_FONT_TEXT, GFX_BLACK, buf);
 }
 
-// SD 게임 표 — 이름 오른쪽 (표지 위에 두면 게임 제목을 가린다). 돌려주는 값 = 폭
+// 구역 표 — 이름 오른쪽 (표지 위에 두면 게임 제목을 가린다). SD 게임 = "SD", 게임보이 = "GB" · "GBC", 내장 = 없음
 #define SD_BADGE_GAP    6
 
-static int sdBadgeWidth(void)
+static const char *const sec_name[SEC_CNT] = {"내장", "SD 카드", "게임보이"};
+
+static sec_t secOf(const game_info_t *g)
 {
-  return gfxTextWidth(GFX_FONT_TEXT, "SD") + 8;
+  return g->where == GAME_BUILTIN ? SEC_FW : g->kind == GAME_KIND_GB ? SEC_GB : SEC_SD;
 }
 
-static void drawSdBadge(int x, int y)
+static int secCount(sec_t sec)
 {
-  gfxRoundFill(p_fb, x, y - 1, sdBadgeWidth(), 19, GFX_BLACK);
-  gfxText(p_fb, x + 4, y, GFX_FONT_TEXT, GFX_WHITE, "SD");
+  int n = 0;
+
+  for (int i = 0; i < gameCount(); i++)
+  {
+    const game_info_t *g = gameGetInfo(i);
+    if (g != NULL && secOf(g) == sec)
+      n++;
+  }
+  return n;
+}
+
+static const char *badgeText(const game_info_t *g)
+{
+  sec_t sec = secOf(g);
+
+  return sec == SEC_SD ? "SD" : sec == SEC_GB ? g->version : NULL;
+}
+
+static int badgeWidth(const game_info_t *g)
+{
+  const char *t = badgeText(g);
+
+  return t != NULL ? SD_BADGE_GAP + gfxTextWidth(GFX_FONT_TEXT, t) + 8 : 0;
+}
+
+static void drawBadge(const game_info_t *g, int x, int y)
+{
+  const char *t = badgeText(g);
+
+  if (t == NULL)
+    return;
+  gfxRoundFill(p_fb, x, y - 1, gfxTextWidth(GFX_FONT_TEXT, t) + 8, 19, GFX_BLACK);
+  gfxText(p_fb, x + 4, y, GFX_FONT_TEXT, GFX_WHITE, t);
 }
 
 // 보이는 게임이 없을 때
@@ -390,13 +433,16 @@ static void drawEmpty(void)
 {
   const char *msg, *sub;
 
-  if (filter == FILTER_SD && !storageIsReady())
+  if ((filter == FILTER_SD || filter == FILTER_GB) && !storageIsReady())
     msg = "SD 카드가 없습니다";
   else if (filter == FILTER_SD)
     msg = "SD 카드에 게임이 없습니다";
+  else if (filter == FILTER_GB)
+    msg = "게임보이 롬이 없습니다";
   else
     msg = "게임이 없습니다";
-  sub = filter == FILTER_ALL ? "SD 카드의 /games/<이름>/cart.json" : "START 메뉴 > 보기 에서 바꿉니다";
+  sub = filter == FILTER_ALL ? "SD 카드의 /games/<이름>/cart.json" :
+        filter == FILTER_GB  ? "SD 카드의 /roms/gb/*.gb, *.gbc" : "START 메뉴 > 보기 에서 바꿉니다";
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, msg)) / 2, 120, GFX_FONT_TEXT, GFX_BLACK, msg);
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, sub)) / 2, 148, GFX_FONT_TEXT, GFX_BLACK, sub);
 
@@ -426,12 +472,11 @@ static void drawCardView(void)
 
   drawCover(vis[sel], CARD_X, CARD_Y, CARD_W, CARD_H);
   gfxRoundFrame(p_fb, CARD_X - 4, CARD_Y - 4, CARD_W + 8, CARD_H + 8, 3, 10, GFX_BLACK, GFX_WHITE);
-  int bw = g->where == GAME_SD ? SD_BADGE_GAP + sdBadgeWidth() : 0;
+  int bw = badgeWidth(g);
   title = fitText(g->title, GFX_W - 40 - bw, buf, sizeof(buf));
   tw    = gfxTextWidth(GFX_FONT_TEXT, title);
   int tx = gfxText(p_fb, (GFX_W - tw - bw) / 2, CARD_Y + CARD_H + 10, GFX_FONT_TEXT, GFX_BLACK, title);
-  if (bw > 0)
-    drawSdBadge(tx + SD_BADGE_GAP, CARD_Y + CARD_H + 10);
+  drawBadge(g, tx + SD_BADGE_GAP, CARD_Y + CARD_H + 10);
   drawAuthor(g, -1, CARD_Y + CARD_H + 30, GFX_W - 40);
 
   // 쪽 점. 많으면 숫자
@@ -469,15 +514,15 @@ static void drawListView(void)
 
     if (k < 0)                                        // 머리줄: ▼/▶ 이름 (접혔으면 게임 수) + 가는 줄
     {
-      game_where_t w   = headWhere(k);
+      sec_t        w   = headSec(k);
       bool         hs  = k == head_sel;
       gfx_color_t  c   = hs ? GFX_WHITE : GFX_BLACK;
       char         hb[32];
 
       if (foldIs(w))
-        snprintf(hb, sizeof(hb), "▶ %s (%d)", w == GAME_BUILTIN ? "내장" : "SD 카드", gameCountWhere(w));
+        snprintf(hb, sizeof(hb), "▶ %s (%d)", sec_name[w], secCount(w));
       else
-        snprintf(hb, sizeof(hb), "▼ %s", w == GAME_BUILTIN ? "내장" : "SD 카드");
+        snprintf(hb, sizeof(hb), "▼ %s", sec_name[w]);
       if (hs)
         gfxFill(p_fb, 4, y, LIST_W - 14, LIST_ROW_H - 2, GFX_BLACK);
       int x = gfxText(p_fb, 6, y + 2, GFX_FONT_TEXT, c, hb);
@@ -514,10 +559,10 @@ static void drawListView(void)
   int y = 30;
   if (head_sel != 0)
   {
-    game_where_t w = headWhere(head_sel);
-    char         hb[48];
+    sec_t w = headSec(head_sel);
+    char  hb[48];
 
-    snprintf(hb, sizeof(hb), "%s 게임 %d 개", w == GAME_BUILTIN ? "내장" : "SD 카드", gameCountWhere(w));
+    snprintf(hb, sizeof(hb), "%s 게임 %d 개", sec_name[w], secCount(w));
     gfxText(p_fb, x, 120, GFX_FONT_TEXT, GFX_BLACK, hb);
     gfxText(p_fb, x, 146, GFX_FONT_TEXT, GFX_BLACK, foldIs(w) ? "A 로 펼칩니다" : "A 로 접습니다");
     static const char *const hh[] = {"▲▼", "고르기", "A", "접기/펴기", "START", "메뉴", "SELECT", "카드", NULL};
@@ -527,10 +572,9 @@ static void drawListView(void)
   g = visInfo(sel);
   drawCover(vis[sel], x, y, CARD_W, CARD_H);
   gfxRoundFrame(p_fb, x - 2, y - 2, CARD_W + 4, CARD_H + 4, 2, 8, GFX_BLACK, GFX_WHITE);
-  int bw = g->where == GAME_SD ? SD_BADGE_GAP + sdBadgeWidth() : 0;
+  int bw = badgeWidth(g);
   int tx = gfxText(p_fb, x, y + CARD_H + 10, GFX_FONT_TEXT, GFX_BLACK, fitText(g->title, GFX_W - x - 4 - bw, buf, sizeof(buf)));
-  if (bw > 0)
-    drawSdBadge(tx + SD_BADGE_GAP, y + CARD_H + 10);
+  drawBadge(g, tx + SD_BADGE_GAP, y + CARD_H + 10);
   drawAuthor(g, x, y + CARD_H + 32, GFX_W - x - 4);
   char info[96];
   snprintf(info, sizeof(info), "%s  ·  v%s", g->id, g->version);
@@ -612,16 +656,19 @@ static void drawLoading(const char *str)
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, msg)) / 2, y + 36, GFX_FONT_TEXT, GFX_BLACK, msg);
 }
 
-static const char *const filter_name[FILTER_CNT] = {"전체", "내장", "SD"};
+static const char *const filter_name[FILTER_CNT] = {"전체", "내장", "SD 카드", "게임보이"};
 
 static void draw(void)
 {
   char        filter_item[32];
   const char *menu_items[MENU_CNT] = {filter_item, "설정", "정보"};
 
+  char        title[32];
+
   snprintf(filter_item, sizeof(filter_item), "보기  ◀ %s ▶", filter_name[filter]);
+  snprintf(title, sizeof(title), filter == FILTER_ALL ? "MONO42" : "MONO42 · %s", filter_name[filter]);   // 거르면 어느 구역인지
   gfxClear(p_fb, GFX_WHITE);
-  drawStatus("MONO42");
+  drawStatus(title);
   if (page == PAGE_SETTINGS)
   {
     drawSettings();
@@ -703,14 +750,14 @@ static void soundStart(void)
     i2sWrite(ch, p_buf, frames * 2);
 }
 
-static game_where_t headWhere(int k)
+static sec_t headSec(int k)
 {
-  return k == ROW_HEAD_FW ? GAME_BUILTIN : GAME_SD;
+  return (sec_t)(-1 - k);
 }
 
-static bool foldIs(game_where_t w)
+static bool foldIs(sec_t sec)
 {
-  return (fold_bits >> w) & 1;
+  return (fold_bits >> sec) & 1;
 }
 
 // 목록 보기 커서가 선 줄 (머리줄 또는 고른 게임)
@@ -731,8 +778,8 @@ static void cursorFix(void)
 
   if (!is_head)
     head_sel = 0;
-  else if (head_sel == 0 && vis_cnt > 0 && foldIs(visInfo(sel)->where))
-    head_sel = visInfo(sel)->where == GAME_BUILTIN ? ROW_HEAD_FW : ROW_HEAD_SD;
+  else if (head_sel == 0 && vis_cnt > 0 && foldIs(secOf(visInfo(sel))))
+    head_sel = ROW_HEAD(secOf(visInfo(sel)));
 }
 
 // 고른 줄이 보이게 (구역 첫 게임이면 위의 머리줄까지)
@@ -791,7 +838,7 @@ static void listMove(int d)
 static void visBuild(void)
 {
   int  n       = gameCount();
-  bool is_head = filter == FILTER_ALL && gameCountWhere(GAME_SD) > 0;
+  bool is_head = filter == FILTER_ALL && gameCountWhere(GAME_SD) > 0;   // SD 게임 · 롬이 있을 때만 구역을 나눈다
   int  pre_w   = -1;
   int  found   = -1;
 
@@ -801,14 +848,16 @@ static void visBuild(void)
   {
     const game_info_t *g = gameGetInfo(i);
 
-    if ((filter == FILTER_BUILTIN && g->where != GAME_BUILTIN) || (filter == FILTER_SD && g->where != GAME_SD))
+    sec_t sec = secOf(g);
+
+    if (filter != FILTER_ALL && (int)sec != (int)filter - 1)
       continue;
-    if (is_head && (int)g->where != pre_w)
-      rows[row_cnt++] = g->where == GAME_BUILTIN ? ROW_HEAD_FW : ROW_HEAD_SD;
-    pre_w = g->where;
+    if (is_head && (int)sec != pre_w)
+      rows[row_cnt++] = (int8_t)ROW_HEAD(sec);
+    pre_w = sec;
     if (strcmp(g->id, sel_id) == 0)
       found = vis_cnt;
-    if (!is_head || !foldIs(g->where))                 // 접은 구역은 목록 보기 줄에서만 뺀다
+    if (!is_head || !foldIs(sec))                      // 접은 구역은 목록 보기 줄에서만 뺀다
       rows[row_cnt++] = (int8_t)vis_cnt;
     vis[vis_cnt++]  = i;
   }
@@ -822,7 +871,7 @@ static void visBuild(void)
   list_gen = gameListGen();
 }
 
-static void foldToggle(game_where_t w)
+static void foldToggle(sec_t w)
 {
   uint8_t b;
 
@@ -884,7 +933,7 @@ static void handleKeys(uint32_t key)
         break;
       if (view == VIEW_LIST && head_sel != 0 && (key & (1 << BTN_A)))
       {
-        foldToggle(headWhere(head_sel));
+        foldToggle(headSec(head_sel));
         break;
       }
       if (key & (1 << BTN_A))
@@ -1076,7 +1125,7 @@ void cliCmd(cli_args_t *args)
   {
     cliPrintf("enable   : %s\n", is_enable ? "on" : "off");
     cliPrintf("page     : %s, view %s, filter %s\n", page_name[page], view == VIEW_CARD ? "card" : "list",
-              filter == FILTER_ALL ? "all" : filter == FILTER_BUILTIN ? "fw" : "sd");
+              filter == FILTER_ALL ? "all" : filter == FILTER_BUILTIN ? "fw" : filter == FILTER_SD ? "sd" : "gb");
     gameListLock();
     cliPrintf("game     : %d / %d %s (all %d, list gen %d)\n", sel + 1, vis_cnt, vis_cnt ? visInfo(sel)->id : "-",
               gameCount(), (int)list_gen);
@@ -1095,14 +1144,14 @@ void cliCmd(cli_args_t *args)
   }
   if (args->argc == 2 && args->isStr(0, "filter"))
   {
-    filterSet(args->isStr(1, "fw") ? FILTER_BUILTIN : args->isStr(1, "sd") ? FILTER_SD : FILTER_ALL);
+    filterSet(args->isStr(1, "fw") ? FILTER_BUILTIN : args->isStr(1, "sd") ? FILTER_SD : args->isStr(1, "gb") ? FILTER_GB : FILTER_ALL);
     is_dirty = true;
-    cliPrintf("filter %s\n", filter == FILTER_SD ? "sd" : filter == FILTER_BUILTIN ? "fw" : "all");
+    cliPrintf("filter %s\n", filter_name[filter]);
     return;
   }
   cliPrintf("launcher info\n");
   cliPrintf("launcher view card|list\n");
-  cliPrintf("launcher filter all|fw|sd\n");
+  cliPrintf("launcher filter all|fw|sd|gb\n");
 }
 #endif
 
