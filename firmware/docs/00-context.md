@@ -111,6 +111,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-19 | **실행 위치는 `where` 바이트** (RUN · GAME_RM 의 id 뒤, 0 내장 · 1 SD · 2 FLASH · 3 RAM), 없으면 내장 → 플래시 → SD 순. 런처에서는 같은 id 를 한 줄로 합치고 팝업으로 고르게 한다 (TODO 로 보류) | 사용자 「SD 실행, FLASH 실행, RAM 실행」 · 「기기에서 실행할 때 팝업으로 고르면」. 같은 id 의 SD 게임을 고르면 내장이 돌던 문제도 같이 고쳤다 ([64](64-flash-ram-games.md)) |
 | 2026-12-19 | **DEV_INFO · PING flags 를 u32 로 제자리에서 넓히고 proto 2** (DEV_INFO 174 B, PING 12 B) | 16 비트 중 12 개를 썼다. 뒤에 칸을 더하는 안 (호환) 대신 studio 도 배포 전이라 같이 바꾸기로 (사용자 결정). studio 는 proto 1 · 2 를 둘 다 읽는다 ([60](60-device-protocol.md)) |
 | 2026-12-19 | **`flashExecute()` 는 RTOS 힙이 6 KB 아래면 idle 에 양보** | SDK 가 쓸 때마다 만드는 lockout 태스크 메모리를 idle 이 거둬야 돌아온다. 연속 쓰기에서 MallocFailed 리셋이 났다 ([64](64-flash-ram-games.md) 5절) |
+| 2026-12-19 | **런처 게임 관리 상자는 카드 보기 B · 목록 보기 ▶ · B. 지우기는 cmd 스레드에 맡긴다** | 사용자 결정 (▶ 는 써 보고 남길지 정함). 카드 보기의 ◀▶ 는 게임 넘기기라 두 보기에 같은 키 B. 지우기를 studio GAME_RM 과 같은 함수 · 같은 스레드로 모아 정적 버퍼와 동시 지우기가 겹치지 않는다 ([64](64-flash-ram-games.md) 7-1절) |
 
 ## 4. 하지 않기로 한 것
 

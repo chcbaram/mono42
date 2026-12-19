@@ -96,6 +96,7 @@ bool    m42EntItem(int i, game_item_t *p);
 int32_t m42EntSaveGet(const char *id, uint8_t *buf, uint32_t max);
 bool    m42EntSavePut(const char *id, const uint8_t *data, uint32_t len);
 bool    m42EntSaveDel(const char *id);
+bool    m42EntSaveDelItem(const game_item_t *it);
 bool    m42PoolOpen(uint32_t sram_kb, uint32_t psram_kb);
 void    m42PoolClose(void);
 int     m42Load(const char *src, size_t len, const char *name);   // 알람 걸고 m42_vm_load

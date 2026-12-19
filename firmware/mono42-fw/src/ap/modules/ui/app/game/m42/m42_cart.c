@@ -1060,16 +1060,28 @@ bool m42EntSaveDel(const char *id)
 {
   game_item_t it;
   int         i = m42EntFind(id);
-  char        path[STORAGE_PATH_MAX];
 
   if (i < 0 || !m42EntItem(i, &it))
     return false;
-  if (it.where == GAME_BUILTIN || it.where == GAME_FLASH)
+  return m42EntSaveDelItem(&it);
+}
+
+// 칸 그대로 (같은 id 가 내장 · FLASH · SD 에 있어도 그 칸의 저장만, 64 런처 관리 메뉴)
+bool m42EntSaveDelItem(const game_item_t *it)
+{
+  char path[STORAGE_PATH_MAX];
+
+  if (it->where == GAME_RAM)
   {
-    savePathId(id, path, sizeof(path));
+    storeRamSaveSet(NULL, 0);
+    return true;
+  }
+  if (it->where == GAME_BUILTIN || it->where == GAME_FLASH)
+  {
+    savePathId(it->id, path, sizeof(path));
     return !fsIsExist(path) || fsFileDel(path);
   }
-  itemSavePath(&it, path, sizeof(path));
+  itemSavePath(it, path, sizeof(path));
   FRESULT fr = f_unlink(path);
   return fr == FR_OK || fr == FR_NO_FILE;
 }

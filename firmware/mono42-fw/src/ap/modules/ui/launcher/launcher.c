@@ -8,6 +8,7 @@
 #include "ui/logo/logo.h"
 #include "service/storage/storage.h"
 #include "common/cmd/process/cmd_dev.h"
+#include "common/cmd/process/cmd_file.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -29,6 +30,8 @@
  *              목록 보기의 머리줄에도 커서가 선다 — A 로 그 구역을 접고 편다 (nvs). 카드 보기는 접기와 상관없이 모두.
  *   설정       볼륨 · 보기
  *   정보       info 화면 (31 ~ 36 의 보드 정보). B 로 돌아온다
+ *   관리       게임에서 B (목록 보기는 ▶ 도) — 오른쪽 상자: 게임 정보 · 저장 지우기 · 게임 지우기 (64).
+ *              지우기는 확인을 한 번 더 받고, cmd 스레드에 맡긴다 (studio 의 GAME_RM 과 같은 길 · 같은 스레드)
  *
  * moduleUpdate (main 스레드, 코어 0) 에서 돈다. 바뀐 것이 있을 때만 그린다 (st7305Write 는 TE 를 기다린다).
  * 버튼은 input (실제 | CLI key · hold) — PC 에서도 조작한다. 방향키는 400 ms 뒤 120 ms 마다 되풀이.
@@ -71,6 +74,11 @@ typedef enum
   PAGE_MENU,                                  // START 메뉴 (홈 위에 덮는다)
   PAGE_SETTINGS,
   PAGE_INFO,
+  PAGE_MANAGE,                                // 게임 관리 상자 (64)
+  PAGE_GAMEINFO,                              // 게임 정보
+  PAGE_CONFIRM,                               // 지우기 확인
+  PAGE_BUSY,                                  // 지우는 중 (cmd 스레드를 기다린다)
+  PAGE_RESULT,                                // 지우지 못했을 때 알림
 } page_t;
 
 typedef enum
@@ -95,6 +103,8 @@ typedef enum
 
 enum { MENU_FILTER = 0, MENU_SETTINGS, MENU_INFO, MENU_CNT };
 enum { SET_VOLUME = 0, SET_VIEW, SET_CNT };
+typedef enum { MG_INFO = 0, MG_SAVE_DEL, MG_GAME_DEL, MG_CLOSE } mg_act_t;            // 관리 상자 항목 (있는 것만 보인다)
+typedef enum { CF_ALL = 0, CF_KEEP_SAVE, CF_SAVE, CF_CANCEL } cf_act_t;              // 확인 상자 항목
 
 
 static bool launcherModuleInit(void);
@@ -133,6 +143,15 @@ static int8_t   head_sel    = 0;              // 목록 보기 커서가 머리�
 static uint8_t  fold_bits   = 0;              // 접은 구역 (1 << sec_t)
 static int      list_top    = 0;              // 목록 보기 맨 윗줄 (rows 자리)
 static int      menu_sel    = 0;
+static game_item_t mg_item PSRAM_BSS;         // 관리하는 게임 (연 순간의 칸). 정적 SRAM 은 Lua 몫을 줄인다
+static mg_act_t mg_acts[4];
+static int      mg_cnt      = 0;
+static int      mg_sel      = 0;
+static cf_act_t cf_acts[3];
+static int      cf_cnt      = 0;
+static int      cf_sel      = 0;
+static bool     cf_save     = false;          // 확인 상자가 저장 지우기용
+static char     result_msg[64];
 static int      set_sel     = 0;
 static uint32_t pre_mask    = 0xFFFFFFFF;     // 처음 / 돌아온 직후: 눌려 있던 것은 엣지로 보지 않는다
 static uint32_t rep_ms[BUTTON_PIN_MAX];       // 다음 되풀이 시각
@@ -505,7 +524,7 @@ static void drawCardView(void)
     gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, buf)) / 2, y, GFX_FONT_TEXT, GFX_BLACK, buf);
   }
 
-  static const char *const hints[] = {"◀▶", "고르기", "A", "시작", "START", "메뉴", "SELECT", "목록", NULL};
+  static const char *const hints[] = {"◀▶", "고르기", "A", "시작", "B", "관리", "START", "메뉴", "SELECT", "목록", NULL};
   drawHints(hints);
 }
 
@@ -588,7 +607,7 @@ static void drawListView(void)
   snprintf(info, sizeof(info), "%s  ·  v%s", g->id, g->version);
   gfxText(p_fb, x, y + CARD_H + 54, GFX_FONT_TEXT, GFX_BLACK, fitText(info, GFX_W - x - 4, buf, sizeof(buf)));
 
-  static const char *const hints[] = {"▲▼", "고르기", "A", "시작", "START", "메뉴", "SELECT", "카드", NULL};
+  static const char *const hints[] = {"▲▼", "고르기", "A", "시작", "B", "관리", "START", "메뉴", "SELECT", "카드", NULL};
   drawHints(hints);
 }
 
@@ -664,6 +683,144 @@ static void drawLoading(const char *str)
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, msg)) / 2, y + 36, GFX_FONT_TEXT, GFX_BLACK, msg);
 }
 
+// ── 게임 관리 (64) ──
+
+#define SIDE_X          (LIST_W + 10)         // 오른쪽 상자 (목록 보기의 정보 칸 자리)
+#define SIDE_W          (GFX_W - SIDE_X - 8)
+
+static const char *whereName(const game_item_t *it)
+{
+  switch (it->where)
+  {
+    case GAME_BUILTIN: return "내장";
+    case GAME_FLASH:   return "FLASH";
+    case GAME_RAM:     return "RAM";
+    default:           return it->kind == GAME_KIND_GB ? "게임보이 (SD)" : "SD 카드";
+  }
+}
+
+// 오른쪽 상자 틀 (그림자 · 흰 바탕 · 제목 · 밑줄). 안쪽 첫 줄 y 를 돌려준다
+static int drawSideFrame(const char *title, int h)
+{
+  const int x = SIDE_X, y = cmax(BAR_H + 6, (HINT_Y - h) / 2 + 8);
+  char      buf[80];
+
+  gfxFill(p_fb, x + 4, y + 4, SIDE_W, h, GFX_BLACK);
+  gfxFill(p_fb, x, y, SIDE_W, h, GFX_WHITE);
+  gfxRect(p_fb, x, y, SIDE_W, h, 2, GFX_BLACK);
+  gfxText(p_fb, x + 12, y + 8, GFX_FONT_TEXT, GFX_BLACK, fitText(title, SIDE_W - 24, buf, sizeof(buf)));
+  gfxFill(p_fb, x + 8, y + 30, SIDE_W - 16, 1, GFX_BLACK);
+  return y + 36;
+}
+
+static void drawSideMenu(const char *title, const char *const *items, int cnt, int cur)
+{
+  const int ih = 24;
+  int       y  = drawSideFrame(title, 40 + cnt * ih + 6);
+
+  for (int k = 0; k < cnt; k++, y += ih)
+  {
+    if (k == cur)
+    {
+      gfxRoundFill(p_fb, SIDE_X + 6, y, SIDE_W - 12, ih - 2, GFX_BLACK);
+      gfxText(p_fb, SIDE_X + 16, y + 3, GFX_FONT_TEXT, GFX_WHITE, items[k]);
+    }
+    else
+    {
+      gfxText(p_fb, SIDE_X + 16, y + 3, GFX_FONT_TEXT, GFX_BLACK, items[k]);
+    }
+  }
+}
+
+// 안내줄만 새로 (아래 보기의 안내를 지운다)
+static void drawHintsOver(const char *const *items)
+{
+  gfxFill(p_fb, 0, HINT_Y, GFX_W, GFX_H - HINT_Y, GFX_WHITE);
+  drawHints(items);
+}
+
+static void drawManage(void)
+{
+  static const char *const names[] = {"게임 정보", "저장 지우기", "게임 지우기", "닫기"};
+  const char *items[4];
+
+  for (int k = 0; k < mg_cnt; k++)
+    items[k] = names[mg_acts[k]];
+  drawSideMenu(mg_item.title, items, mg_cnt, mg_sel);
+
+  static const char *const hints[] = {"▲▼", "고르기", "A", "확인", "B", "닫기", NULL};
+  drawHintsOver(hints);
+}
+
+static void drawGameInfo(void)
+{
+  const game_info_t *g = visInfo(sel);
+  char               line[8][96], buf[96];
+  int                n = 0, y;
+
+  snprintf(line[n++], sizeof(line[0]), "id  %s  ·  v%s", mg_item.id, mg_item.version);
+  if (mg_item.kind == GAME_KIND_GB)
+    snprintf(line[n++], sizeof(line[0]), "종류  %s", mg_item.version);                // GB · GBC (56 은 version 칸에)
+  if (g != NULL && g->author != NULL && g->author[0] != 0)
+    snprintf(line[n++], sizeof(line[0]), "제작  %s", g->author);
+  snprintf(line[n++], sizeof(line[0]), "위치  %s", whereName(&mg_item));
+  if (mg_item.where == GAME_SD)
+    snprintf(line[n++], sizeof(line[0]), "%s%s", mg_item.kind == GAME_KIND_GB ? "" : "/games/", mg_item.dir);
+  else if (mg_item.where == GAME_FLASH)
+    snprintf(line[n++], sizeof(line[0]), "/flash/games/%s", mg_item.dir);
+  if (mg_item.size >= 10 * 1024)
+    snprintf(line[n++], sizeof(line[0]), "크기  %d KB", (int)(mg_item.size / 1024));
+  else
+    snprintf(line[n++], sizeof(line[0]), "크기  %d B", (int)mg_item.size);
+  if (mg_item.save_size >= 0)
+    snprintf(line[n++], sizeof(line[0]), "저장  %d B", (int)mg_item.save_size);
+  else
+    snprintf(line[n++], sizeof(line[0]), "저장  없음");
+
+  y = drawSideFrame(mg_item.title, 40 + n * 22 + 6);
+  for (int k = 0; k < n; k++, y += 22)
+    gfxText(p_fb, SIDE_X + 12, y + 2, GFX_FONT_TEXT, GFX_BLACK, fitText(line[k], SIDE_W - 24, buf, sizeof(buf)));
+
+  static const char *const hints[] = {"B", "뒤로", NULL};
+  drawHintsOver(hints);
+}
+
+static void drawConfirm(void)
+{
+  static const char *const names[] = {"지우기", "게임만 (저장 남김)", "지우기", "취소"};
+  const char *items[3];
+  char        title[96];
+
+  for (int k = 0; k < cf_cnt; k++)
+    items[k] = names[cf_acts[k]];
+  if (cf_save)
+    snprintf(title, sizeof(title), "저장을 지울까요?");
+  else
+    snprintf(title, sizeof(title), "게임을 지울까요?%s", mg_item.save_size >= 0 ? " (저장도)" : "");
+  drawSideMenu(title, items, cf_cnt, cf_sel);
+
+  static const char *const hints[] = {"▲▼", "고르기", "A", "확인", "B", "뒤로", NULL};
+  drawHintsOver(hints);
+}
+
+static void drawSideMessage(const char *title, const char *msg, bool can_close)
+{
+  int  y = drawSideFrame(title, 40 + 28 + 6);
+  char buf[96];
+
+  gfxText(p_fb, SIDE_X + 12, y + 4, GFX_FONT_TEXT, GFX_BLACK, fitText(msg, SIDE_W - 24, buf, sizeof(buf)));
+  if (can_close)
+  {
+    static const char *const hints[] = {"A", "확인", NULL};
+    drawHintsOver(hints);
+  }
+  else
+  {
+    static const char *const hints[] = {NULL};
+    drawHintsOver(hints);
+  }
+}
+
 static const char *const filter_name[FILTER_CNT] = {"전체", "내장", "FLASH", "SD 카드", "게임보이"};
 
 static void draw(void)
@@ -689,6 +846,11 @@ static void draw(void)
     else                     drawListView();
     if (page == PAGE_MENU)
       drawMenuBox("메뉴", menu_items, MENU_CNT, menu_sel);
+    else if (page == PAGE_MANAGE)   drawManage();
+    else if (page == PAGE_GAMEINFO) drawGameInfo();
+    else if (page == PAGE_CONFIRM)  drawConfirm();
+    else if (page == PAGE_BUSY)     drawSideMessage(mg_item.title, "지우는 중...", false);
+    else if (page == PAGE_RESULT)   drawSideMessage(mg_item.title, result_msg, true);
   }
 }
 
@@ -927,6 +1089,69 @@ static void volumeSave(void)
     logPrintf("[E_] launcher volume save\n");
 }
 
+// 관리 상자를 연다: 지금 고른 게임의 칸을 읽고 (SD 폴더 크기를 세서 수 ms), 할 수 있는 항목만 (64)
+static void manageOpen(void)
+{
+  if (vis_cnt == 0 || head_sel != 0 || !gameItem(vis[sel], &mg_item))
+    return;
+  mg_cnt = 0;
+  mg_acts[mg_cnt++] = MG_INFO;
+  if (mg_item.save_size >= 0)
+    mg_acts[mg_cnt++] = MG_SAVE_DEL;
+  if (mg_item.where != GAME_BUILTIN)
+    mg_acts[mg_cnt++] = MG_GAME_DEL;
+  mg_acts[mg_cnt++] = MG_CLOSE;
+  mg_sel = 0;
+  page   = PAGE_MANAGE;
+}
+
+static void confirmOpen(bool save)
+{
+  cf_save = save;
+  cf_cnt  = 0;
+  if (save)
+    cf_acts[cf_cnt++] = CF_SAVE;
+  else
+  {
+    cf_acts[cf_cnt++] = CF_ALL;
+    if (mg_item.save_size >= 0 && mg_item.where != GAME_RAM)
+      cf_acts[cf_cnt++] = CF_KEEP_SAVE;
+  }
+  cf_acts[cf_cnt++] = CF_CANCEL;
+  cf_sel = cf_cnt - 1;                                 // 처음 자리는 「취소」 — 잘못 눌러 지우지 않게
+  page   = PAGE_CONFIRM;
+}
+
+static void removeStart(cf_act_t act)
+{
+  if (!cmdFileRemoveStart(&mg_item, act == CF_SAVE, act == CF_KEEP_SAVE))
+  {
+    snprintf(result_msg, sizeof(result_msg), "다른 지우기가 진행 중입니다");
+    page = PAGE_RESULT;
+    return;
+  }
+  page = PAGE_BUSY;
+}
+
+// 지우기가 끝났는지 (launcherUpdate 가 부른다)
+static void removePoll(void)
+{
+  uint16_t err;
+
+  if (page != PAGE_BUSY || !cmdFileRemoveDone(&err))
+    return;
+  is_dirty = true;
+  if (err == CMD_OK)
+  {
+    page = PAGE_HOME;                                  // 목록은 다시 읽혀 gen 이 바뀌면 visBuild 가 맞춘다
+    return;
+  }
+  snprintf(result_msg, sizeof(result_msg), "%s (0x%04X)",
+           err == ERR_FILE_NO_SD ? "SD 카드가 없습니다" : err == ERR_FILE_GAME_RUNNING ? "게임이 도는 중입니다" :
+           err == ERR_FILE_BUILTIN ? "내장 게임은 지울 수 없습니다" : "지우지 못했습니다", err);
+  page = PAGE_RESULT;
+}
+
 static void handleKeys(uint32_t key)
 {
   if (key == 0)
@@ -940,6 +1165,11 @@ static void handleKeys(uint32_t key)
       if (key & (1 << BTN_SELECT)) { viewSet(view == VIEW_CARD ? VIEW_LIST : VIEW_CARD); break; }
       if (vis_cnt == 0)
         break;
+      if ((key & (1 << BTN_B)) || (view == VIEW_LIST && head_sel == 0 && (key & (1 << BTN_RIGHT))))
+      {
+        manageOpen();                                  // 게임 관리 (64) — 카드 B, 목록 ▶ · B
+        break;
+      }
       if (view == VIEW_LIST && head_sel != 0 && (key & (1 << BTN_A)))
       {
         foldToggle(headSec(head_sel));
@@ -997,6 +1227,45 @@ static void handleKeys(uint32_t key)
           is_dirty = false;
         }
       }
+      break;
+
+    case PAGE_MANAGE:
+      if (key & ((1 << BTN_B) | (1 << BTN_LEFT))) { page = PAGE_HOME; break; }
+      if (key & (1 << BTN_UP))   mg_sel = (mg_sel + mg_cnt - 1) % mg_cnt;
+      if (key & (1 << BTN_DOWN)) mg_sel = (mg_sel + 1) % mg_cnt;
+      if (key & (1 << BTN_A))
+      {
+        switch (mg_acts[mg_sel])
+        {
+          case MG_INFO:     page = PAGE_GAMEINFO; break;
+          case MG_SAVE_DEL: confirmOpen(true);    break;
+          case MG_GAME_DEL: confirmOpen(false);   break;
+          default:          page = PAGE_HOME;     break;
+        }
+      }
+      break;
+
+    case PAGE_GAMEINFO:
+      if (key & ((1 << BTN_B) | (1 << BTN_A) | (1 << BTN_LEFT))) page = PAGE_MANAGE;
+      break;
+
+    case PAGE_CONFIRM:
+      if (key & (1 << BTN_B))    { page = PAGE_MANAGE; break; }
+      if (key & (1 << BTN_UP))   cf_sel = (cf_sel + cf_cnt - 1) % cf_cnt;
+      if (key & (1 << BTN_DOWN)) cf_sel = (cf_sel + 1) % cf_cnt;
+      if (key & (1 << BTN_A))
+      {
+        if (cf_acts[cf_sel] == CF_CANCEL) page = PAGE_MANAGE;
+        else                              removeStart(cf_acts[cf_sel]);
+      }
+      break;
+
+    case PAGE_BUSY:
+      is_dirty = false;                                // 끝날 때까지 키는 받지 않는다
+      break;
+
+    case PAGE_RESULT:
+      if (key & ((1 << BTN_A) | (1 << BTN_B))) page = PAGE_HOME;
       break;
 
     case PAGE_SETTINGS:
@@ -1077,6 +1346,7 @@ static void launcherUpdate(void)
   }
 
   handleKeys(readKeys());
+  removePoll();
   volumeSave();
   if (page == PAGE_INFO || gameIsRunning())
     return;
@@ -1128,7 +1398,7 @@ void launcherModuleUpdate(void const *arg)
 #if CLI_USE(HW_ST7305)
 void cliCmd(cli_args_t *args)
 {
-  static const char *const page_name[] = {"home", "menu", "settings", "info"};
+  static const char *const page_name[] = {"home", "menu", "settings", "info", "manage", "gameinfo", "confirm", "busy", "result"};
 
   if (args->argc == 1 && args->isStr(0, "info"))
   {

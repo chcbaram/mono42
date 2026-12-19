@@ -16,6 +16,7 @@
 #define GAMES_DIR         "/games"
 #define ROMS_DIR          "/roms"
 #define RESCAN_QUIET_MS   1000                // /games 를 바꾼 뒤 이만큼 조용하면 목록을 다시 읽는다
+#define SCAN_WAIT_MS      5000                // GAME_LIST · GAME_RM 이 진행 중인 다시 읽기를 기다리는 최대 시간 (64)
 #define CRC_CHUNK         4096
 
 
@@ -58,6 +59,16 @@ static uint8_t  resp[CMD_MAX_DATA_LENGTH];
 // 큰 구조체는 cmd 스레드 스택 (3 KB, RTOS 힙이 빠듯하다) 에 올리지 않는다 — cmd 스레드만 쓴다
 static game_item_t   g_item;                   // GAME_LIST · GAME_RM
 static game_item_t   g_run_item;               // runningDir
+
+typedef enum { RM_REQ_IDLE = 0, RM_REQ_BUSY, RM_REQ_DONE } rm_state_t;
+static struct
+{
+  volatile rm_state_t state;
+  game_item_t         item;
+  bool                save_only;
+  bool                keep_save;
+  uint16_t            err;
+} rm_req PSRAM_BSS;                             // 런처 관리 메뉴의 지우기 요청 (64). PSRAM — 정적 SRAM 은 Lua 몫을 줄인다
 static game_status_t g_st;
 
 
@@ -148,6 +159,13 @@ static void rescanNow(void)
   rescan_req = false;
   rescan_cnt++;
   gameRescan();
+}
+
+// 다시 읽기가 걸려 있으면 끝날 때까지 (설치 확정 바로 뒤의 GAME_LIST · GAME_RM 이 옛 목록을 보지 않게, 64)
+static void scanWait(void)
+{
+  for (uint32_t t0 = millis(); gameRescanBusy() && millis() - t0 < SCAN_WAIT_MS;)
+    delay(5);
 }
 
 // 도는 게임의 SD 폴더 ("/games/<dir>"). 없거나 내장이면 false
@@ -788,6 +806,8 @@ static void gameList(cmd_t *p_cmd)
   if (p_cmd->packet.length < 2)
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
   start = rd16(&p_cmd->packet.data[0]);
+  if (start == 0)
+    scanWait();                                     // 첫 쪽만 — 쪽 사이에 바뀌면 gen 으로 안다
   int run;
 
   gameListLock();                                   // 쪽 사이에 목록이 바뀌면 gen 이 달라진다 — PC 가 처음부터
@@ -836,10 +856,47 @@ static bool findItemWhere(const char *id, game_where_t where, game_item_t *p_it)
 {
   int i;
 
+  scanWait();
   gameListLock();
   i = gameFindWhere(id, where);
   gameListUnlock();
   return i >= 0 && gameItem(i, p_it) && strcmp(p_it->id, id) == 0;
+}
+
+// 게임 하나를 지운다 (칸 그대로). GAME_RM 과 런처 관리 메뉴 (64) 가 같이 쓴다 — 둘 다 cmd 스레드에서
+static uint16_t gameRemove(const game_item_t *p_it, bool keep_save)
+{
+  char    path[STORAGE_PATH_MAX];
+  FRESULT fr;
+
+  if (p_it->where == GAME_BUILTIN)
+    return ERR_FILE_BUILTIN;
+  if (p_it->where == GAME_FLASH || p_it->where == GAME_RAM)
+  {
+    uint16_t err = storeRemove(p_it->where, p_it->dir);
+    if (err == CMD_OK && p_it->where == GAME_FLASH && !keep_save)
+      gameSaveDelItem(p_it);                        // lfs save/<id>.m42 (같은 id 의 내장 게임과 같이 쓰는 자리)
+    rescanNow();
+    return err;
+  }
+  if (gameRunningAt(p_it->where, p_it->dir))
+    return ERR_FILE_GAME_RUNNING;
+  if (sdCheck() != CMD_OK)
+    return ERR_FILE_NO_SD;
+  if (p_it->kind == GAME_KIND_GB)                   // 롬 파일 하나 + 저장 <이름>.sav (56)
+  {
+    fr = f_unlink(p_it->dir);
+    gbGameSavePath(p_it->dir, path, sizeof(path));
+    if (fr == FR_OK && !keep_save && f_unlink(path) == FR_NO_FILE)
+      fr = FR_OK;
+  }
+  else
+  {
+    snprintf(path, sizeof(path), GAMES_DIR "/%s", p_it->dir);
+    fr = rmTree(path, sizeof(path), 0, keep_save);
+  }
+  rescanNow();                                      // 바로 다시 읽는다
+  return frErr(fr);
 }
 
 // GAME_RM: [flags u8 (b0 저장 남김)][id][0][where u8 (있으면, 64)]
@@ -848,9 +905,6 @@ static void gameRm(cmd_t *p_cmd)
   cmd_packet_t *pkt = &p_cmd->packet;
   game_item_t  *p_it = &g_item;
   char          id[64];
-  char          path[STORAGE_PATH_MAX];
-  FRESULT       fr;
-
   game_where_t  where = GAME_WHERE_ANY;
   uint32_t      il;
 
@@ -861,35 +915,54 @@ static void gameRm(cmd_t *p_cmd)
     where = (game_where_t)pkt->data[il];
   if (!findItemWhere(id, where, p_it))
     return sendResp(p_cmd, ERR_FILE_NOT_FOUND, NULL, 0);
-  if (p_it->where == GAME_BUILTIN)
-    return sendResp(p_cmd, ERR_FILE_BUILTIN, NULL, 0);
-  if (p_it->where == GAME_FLASH || p_it->where == GAME_RAM)
+  sendResp(p_cmd, gameRemove(p_it, (pkt->data[0] & 1) != 0), NULL, 0);
+}
+
+// ── 런처 관리 메뉴 (64): main 스레드가 요청하고 cmd 스레드가 지운다 ──
+//   지우기는 정적 버퍼 (rmTree 의 FILINFO 등) 를 쓰고 studio 의 GAME_RM 과 겹치면 안 돼서 한 스레드로 모은다.
+
+bool cmdFileRemoveStart(const game_item_t *p_it, bool save_only, bool keep_save)
+{
+  if (rm_req.state == RM_REQ_BUSY)
+    return false;
+  rm_req.item      = *p_it;
+  rm_req.save_only = save_only;
+  rm_req.keep_save = keep_save;
+  rm_req.err       = CMD_OK;
+  rm_req.state     = RM_REQ_BUSY;
+  return true;
+}
+
+bool cmdFileRemoveDone(uint16_t *p_err)
+{
+  if (rm_req.state != RM_REQ_DONE)
+    return false;
+  if (p_err != NULL)
+    *p_err = rm_req.err;
+  rm_req.state = RM_REQ_IDLE;
+  return true;
+}
+
+static void removeUpdate(void)
+{
+  if (rm_req.state != RM_REQ_BUSY)
+    return;
+  if (rm_req.save_only)
   {
-    uint16_t err = storeRemove(p_it->where, p_it->dir);
-    if (err == CMD_OK && p_it->where == GAME_FLASH && !(pkt->data[0] & 1))
-      gameSaveDel(id);                              // lfs save/<id>.m42 (같은 id 의 내장 게임과 같이 쓰는 자리)
-    rescanNow();
-    return sendResp(p_cmd, err, NULL, 0);
-  }
-  if (gameRunningAt(p_it->where, p_it->dir))
-    return sendResp(p_cmd, ERR_FILE_GAME_RUNNING, NULL, 0);
-  if (sdCheck() != CMD_OK)
-    return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
-  if (p_it->kind == GAME_KIND_GB)                   // 롬 파일 하나 + 저장 <이름>.sav (56)
-  {
-    fr = f_unlink(p_it->dir);
-    gbGameSavePath(p_it->dir, path, sizeof(path));
-    if (fr == FR_OK && !(pkt->data[0] & 1) && f_unlink(path) == FR_NO_FILE)
-      fr = FR_OK;
+    if (gameRunningAt(rm_req.item.where, rm_req.item.dir))
+      rm_req.err = ERR_FILE_GAME_RUNNING;
+    else
+      rm_req.err = gameSaveDelItem(&rm_req.item) ? CMD_OK : ERR_FILE_IO;
+    rescanNow();                                    // 저장 크기가 바뀐다
   }
   else
   {
-    snprintf(path, sizeof(path), GAMES_DIR "/%s", p_it->dir);
-    fr = rmTree(path, sizeof(path), 0, (pkt->data[0] & 1) != 0);
+    rm_req.err = gameRemove(&rm_req.item, rm_req.keep_save);
   }
-  rescan_req = true;                                // 바로 다시 읽는다
-  rescan_ms  = millis() - RESCAN_QUIET_MS;
-  sendResp(p_cmd, frErr(fr), NULL, 0);
+  logPrintf("[%s] launcher rm %s %s (where %d)%s: 0x%04X\n", rm_req.err == CMD_OK ? "OK" : "E_",
+            rm_req.save_only ? "save" : "game", rm_req.item.id, rm_req.item.where, rm_req.keep_save ? " keep save" : "",
+            rm_req.err);
+  rm_req.state = RM_REQ_DONE;
 }
 
 static void gameScan(cmd_t *p_cmd)
@@ -1036,6 +1109,7 @@ void cmdFileUpdate(void)
     xferDrop(&get);
   pre_dtr = dtr;
   storeStageUpdate();
+  removeUpdate();
 
   if (rescan_req && millis() - rescan_ms >= RESCAN_QUIET_MS && !put.is_open)
   {

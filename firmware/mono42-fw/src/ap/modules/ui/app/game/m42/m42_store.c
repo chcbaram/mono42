@@ -839,11 +839,20 @@ const char *storeRamSave(size_t *p_len)
   return ram_save;
 }
 
-bool storeRamSaveSet(const char *data, size_t len)
+bool storeRamSaveSet(const char *data, size_t len)   // data NULL = 지운다
 {
-  char *p = memMalloc(len + 1);
+  char *p = NULL;
 
-  if (p == NULL)
+  if (data == NULL)
+  {
+    storeLock();
+    memFree(ram_save);
+    ram_save     = NULL;
+    ram_save_len = 0;
+    storeUnlock();
+    return true;
+  }
+  if ((p = memMalloc(len + 1)) == NULL)
     return false;
   memcpy(p, data, len);
   p[len] = 0;

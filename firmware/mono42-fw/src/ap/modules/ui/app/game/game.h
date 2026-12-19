@@ -114,6 +114,7 @@ bool    gameItem(int i, game_item_t *p);
 int32_t gameSaveGet(const char *id, uint8_t *buf, uint32_t max);   // 길이, 없으면 -1, 실패 -2
 bool    gameSavePut(const char *id, const uint8_t *data, uint32_t len);
 bool    gameSaveDel(const char *id);                                 // 없으면 true
+bool    gameSaveDelItem(const game_item_t *it);                      // 그 칸의 저장만 (같은 id 가 여러 곳이어도, 64)
 
 // 게임 명령 (62) — 도는 게임의 통계 · 로그
 typedef enum

@@ -64,6 +64,7 @@ m42_game.c                     ◀─  #include "m42_games.inc"
 - 순서는 폴더 이름순이다 (blocks · bricks · bugtap · cube · **piano · tiltball** · timer). 앞서 손으로 적은 순서에서 piano 가 tiltball 앞으로 왔다. 런처 · `m42 list` 순서가 이것이다.
 - `m42 bench` 의 게임 측정 (cube · blocks · … · scroll7) 은 카트 id 로 찾는다. builtin 이 꺼진 게임은 `ERROR … is not builtin` 으로 건너뛴다. 측정 lua (pico-bench) 는 `m42_assets.S.in` 그대로.
 - 이 도구가 들어간 studio `82b1d2d` 로 upstream 을 올렸다 (`firm-sdk/upstream.json`, sparse 에 `tools/builtin-games.py`). 런타임 변화는 `87ce642` (CUBE 스테이지 3 안내 문구) 뿐.
+- 2026-12-19 (64): studio `3dd761f` 로 올렸다 — `m42_line` 이 먼 끝점을 점마다 따라가던 것 (molly 「frame too long」) 고침. `m42_fb.c` 는 SRAM 실행이라 정적 SRAM +2 KB, Lua 몫 144 KB 그대로 ([64](64-flash-ram-games.md) 7-1절).
 - 확인 (V261219R46): `m42 list` 7 개 · 표지, `m42 run cube` 26.3 fps, `m42 bench 0 2048 blocks` 평균 4.03 ms, `lua` 7.43 ms.
 
 ### 게임 스레드

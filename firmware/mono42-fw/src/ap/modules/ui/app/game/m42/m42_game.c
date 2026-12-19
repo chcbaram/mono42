@@ -519,6 +519,11 @@ bool gameSaveDel(const char *id)
   return m42EntSaveDel(id);
 }
 
+bool gameSaveDelItem(const game_item_t *it)
+{
+  return m42EntSaveDelItem(it);
+}
+
 const game_runtime_t *gameGetRuntime(void)
 {
   static game_runtime_t rt;
