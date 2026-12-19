@@ -1531,6 +1531,12 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  if (args->argc == 2 && args->isStr(0, "gbopt"))       // GB 코어 시험 옵션 (56): 도는 중에도 바로
+  {
+    gbGameSetOption(args->argv[1]);
+    cliPrintf("gbopt %s\n", args->argv[1]);
+    return;
+  }
   if (args->argc >= 1 && args->isStr(0, "gbthr"))       // GBC 밝기 → 5 단계 경계 (56). 다음 화면부터 (팔레트를 다시 셀 때)
   {
     uint8_t thr[4];
@@ -1781,6 +1787,7 @@ void cliCmd(cli_args_t *args)
 
   cliPrintf("m42 info | list | scan        : scan = read sd /games again\n");
   cliPrintf("m42 run id|# | stop | stat\n");
+  cliPrintf("m42 gbopt idle|noidle|single|dual : gb core test options\n");
   cliPrintf("m42 gbthr [w l m d]      : gbc luma (0~255) edges for white/25/50/75%% (default %s)\n", "200 150 100 50");
   cliPrintf("m42 touch x y [ms] | off    : put a touch (ms 0 = until off, default 100)\n");
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");

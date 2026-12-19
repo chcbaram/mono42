@@ -47,6 +47,7 @@ bool           gbGameSaveFlush(void);                    // 바뀌었으면 쓴�
 void           gbGameGetInfo(gb_game_info_t *p);
 void           gbGameSavePath(const char *rom_path, char *out, uint32_t n);
 uint32_t       gbGameStateSize(void);
+void           gbGameSetOption(const char *p_opt);        // 코어 시험 옵션: idle · noidle (대기 루프 건너뛰기) · single · dual
 void           gbGameSetCgbThr(const uint8_t thr[4]);    // GBC 밝기 (0 ~ 255) → 5 단계 경계, 내림차순
 void           gbGameGetCgbThr(uint8_t thr[4]);
 bool           gbGameCgbPal(uint8_t luma[64], uint16_t rgb[64]);   // 컬러로 돌 때만

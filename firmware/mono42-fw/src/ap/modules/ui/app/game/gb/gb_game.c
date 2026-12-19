@@ -264,6 +264,11 @@ const uint8_t *gbGameFb(void)
   return p_fb;
 }
 
+void gbGameSetOption(const char *p_opt)
+{
+  gbCoreSetOption(p_opt);
+}
+
 void gbGameSetCgbThr(const uint8_t thr[4])
 {
   gbCoreSetCgbThr(thr);

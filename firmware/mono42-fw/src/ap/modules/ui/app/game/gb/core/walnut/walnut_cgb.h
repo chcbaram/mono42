@@ -3470,6 +3470,11 @@ static void __gb_tick(struct gb_s *gb, uint_fast16_t inst_cycles)
 		/* New Scanline. HBlank -> VBlank or OAM Scan */
 		if(gb->counter.lcd_count >= LCD_LINE_CYCLES)
 		{
+#if ENABLE_LCD
+			/* mode 3 끝을 거치지 않고 줄이 끝난 경우 (한 단계가 둘을 넘음): 여기서 그린다 */
+			if((gb->hram_io[IO_STAT] & STAT_MODE) == IO_STAT_MODE_LCD_DRAW && !gb->lcd_blank)
+				__gb_draw_line(gb);
+#endif
 			gb->counter.lcd_count -= LCD_LINE_CYCLES;
 
 			/* Next line */
@@ -3597,6 +3602,11 @@ static void __gb_tick(struct gb_s *gb, uint_fast16_t inst_cycles)
 				gb->counter.lcd_count >= LCD_MODE3_LCD_DRAW_END)
 		{
 			gb->hram_io[IO_STAT] = (gb->hram_io[IO_STAT] & ~STAT_MODE) | IO_STAT_MODE_HBLANK;
+#if ENABLE_LCD
+			/* 줄은 mode 3 끝에서 그린다: mode 3 중간의 SCX/SCY 쓰기를 반영 (SML HUD 깜빡임) */
+			if(!gb->lcd_blank)
+				__gb_draw_line(gb);
+#endif
 
 			if(gb->hram_io[IO_STAT] & STAT_MODE_0_INTR)
 				gb->hram_io[IO_IF] |= LCDC_INTR;
@@ -3610,10 +3620,6 @@ static void __gb_tick(struct gb_s *gb, uint_fast16_t inst_cycles)
 				gb->counter.lcd_count >= LCD_MODE2_OAM_SCAN_END)
 		{
 			gb->hram_io[IO_STAT] = (gb->hram_io[IO_STAT] & ~STAT_MODE) | IO_STAT_MODE_LCD_DRAW;
-#if ENABLE_LCD
-			if(!gb->lcd_blank)
-				__gb_draw_line(gb);
-#endif
 			/* If halted immediately jump to next LCD mode. */
 			if (gb->counter.lcd_count < LCD_MODE3_LCD_DRAW_MIN_DURATION)
 				inst_cycles = LCD_MODE3_LCD_DRAW_MIN_DURATION - gb->counter.lcd_count;
@@ -9785,6 +9791,11 @@ WGB_HOT void __gb_step_cpu_x(struct gb_s *gb)
 		/* New Scanline. HBlank -> VBlank or OAM Scan */
 		if(gb->counter.lcd_count >= LCD_LINE_CYCLES)
 		{
+#if ENABLE_LCD
+			/* mode 3 끝을 거치지 않고 줄이 끝난 경우 (한 단계가 둘을 넘음): 여기서 그린다 */
+			if((gb->hram_io[IO_STAT] & STAT_MODE) == IO_STAT_MODE_LCD_DRAW && !gb->lcd_blank)
+				__gb_draw_line(gb);
+#endif
 			gb->counter.lcd_count -= LCD_LINE_CYCLES;
 
 			/* Next line */
@@ -9909,6 +9920,11 @@ WGB_HOT void __gb_step_cpu_x(struct gb_s *gb)
 				gb->counter.lcd_count >= LCD_MODE3_LCD_DRAW_END)
 		{
 			gb->hram_io[IO_STAT] = (gb->hram_io[IO_STAT] & ~STAT_MODE) | IO_STAT_MODE_HBLANK;
+#if ENABLE_LCD
+			/* 줄은 mode 3 끝에서 그린다: mode 3 중간의 SCX/SCY 쓰기를 반영 (SML HUD 깜빡임) */
+			if(!gb->lcd_blank)
+				__gb_draw_line(gb);
+#endif
 
 			if(gb->hram_io[IO_STAT] & STAT_MODE_0_INTR)
 				gb->hram_io[IO_IF] |= LCDC_INTR;
@@ -9922,10 +9938,6 @@ WGB_HOT void __gb_step_cpu_x(struct gb_s *gb)
 				gb->counter.lcd_count >= LCD_MODE2_OAM_SCAN_END)
 		{
 			gb->hram_io[IO_STAT] = (gb->hram_io[IO_STAT] & ~STAT_MODE) | IO_STAT_MODE_LCD_DRAW;
-#if ENABLE_LCD
-			if(!gb->lcd_blank)
-				__gb_draw_line(gb);
-#endif
 			/* If halted immediately jump to next LCD mode. */
 			if (gb->counter.lcd_count < LCD_MODE3_LCD_DRAW_MIN_DURATION)
 				inst_cycles = LCD_MODE3_LCD_DRAW_MIN_DURATION - gb->counter.lcd_count;
