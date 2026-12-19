@@ -138,6 +138,54 @@ CLI: `input` (한 번 읽기 · 읽는 시간), `game info` 의 `input` 줄 (주
 
 확인 필요: GRAB 중 실제 버튼을 손으로 눌러 런처가 움직이지 않는지 (손으로 볼 것), studio 쪽 사용.
 
+## 3-2. 화면 미러 MIRROR (2026-12-19, V261219R13 ~ R17)
+
+studio 요청 (원격 플레이): SHOT 을 매번 묻지 않고, 화면이 그려질 때 기기가 바뀐 줄만 밀어 보낸다. 런처 화면도.
+
+| 명령 | 번호 | 요청 | 응답 |
+|---|---|---|---|
+| MIRROR | 0x030A | `[mode u8 (0 끔 · 1 켬)][max_fps u8 (0 = 30)]` | — (짧으면 BAD_ARG, 버퍼를 못 받으면 NO_MEM) |
+| MIRROR_STAT | 0x030B | — | `mirror_stat` 28 B |
+
+- 이벤트: `DEV_EVENT` code 8 **MIRROR** = `mirror_head` 6 B + 줄 자료. DEV_INFO flags b9 **MIRROR**.
+- `mirror_head`: `[frame u16][y u16][n u8][flags u8]` — 줄 y 부터 n 줄. flags b0 FULL (켠 뒤 첫 장 · 전체), b1 **END** (이 프레임의 마지막 조각 — 받으면 그린다).
+- 줄 자료: n × 50 B 를 **PackBits** 로 줄인 것. 풀면 SHOT 과 같은 형식 (한 줄 50 B, MSB 왼쪽, 1 = 검정, 반전 반영). `c < 0x80` → 뒤 c+1 B 그대로, `c ≥ 0x80` → 뒤 1 B 를 c − 0x7E 번. 줄마다 따로 줄여 이어 붙였다 (최악 한 줄 51 B). 한 이벤트에 들어가는 만큼 (최대 255 줄).
+- 켜면 지금 화면 전체 한 장 (FULL) 부터. 켬을 다시 보내면 다시 전체. 그 뒤는 그려질 때 이전에 보낸 것과 해시가 다른 줄만, max_fps 까지.
+- 꺼지는 때: mode 0 · PING 3 초 끊김 (켠 뒤 3 초는 기다림) · CDC 1 닫힘.
+- 밀리면: 한 조각 보내기가 50 ms 넘게 걸리면 그 프레임은 그만둔다 (`drops`). 못 보낸 줄은 해시가 그대로라 다음 프레임에 간다 — 전체를 다시 보낼 필요가 없다. 보내는 동안 새로 그려진 프레임은 복사하지 않고 건너뛴다 (`skips`, 게임은 기다리지 않는다).
+- `mirror_stat`: `[mode u8][max_fps u8][fps u16][frames u32][rows u32][bytes u32][drops u32][skips u32][copy_us u16][send_ms u16]`.
+
+구조:
+- `st7305Write` (그리는 쪽) 가 fb 를 미러 버퍼 (PSRAM 15 KB) 로 복사한다. 게임 fb (SRAM) 는 **DMA 로, 캐시를 거치지 않는 PSRAM 주소** (`XIP_NOCACHE_NOALLOC`) 에 — 게임 스레드는 시작만 하고 (2 µs), SPI 를 시작한 뒤 끝났는지만 본다. 런처 fb (PSRAM) 는 memcpy.
+- cmd 스레드 (코어 0) 가 잠그고 (그동안 복사는 건너뜀) 캐시 없이 줄을 읽어 해시 · 압축 · 이벤트.
+- 줄 해시 · 작업 버퍼 (4.5 KB) 는 켤 때 malloc — 정적으로 두면 부팅 때 Lua SRAM 몫이 8 KB 준다 (R16 에서 136 KB 가 되어 R17 에서 고침).
+
+CLI: `dev game` 의 `mirror` 줄. 도구: `tools/game.py mirror [-t 10] [--fps 30] [--out m.png]` — 받은 줄로 화면을 맞추고 끝에 SHOT 과 견준다.
+
+검증 (V261219R17):
+- 런처 (그리지 않는 화면): 켜자 전체 한 장 7 KB (압축 전 15 KB), 받은 화면 = SHOT (`same`).
+- 게임 중 (끔 · 켬 · 끔 6 초 구간마다 평균 프레임 ms, 미러 30 fps 요청):
+
+| 게임 | 끔 | 켬 | 받은 fps | 보낸 양 |
+|---|---|---|---|---|
+| molly (눈 — 화면 전체가 바뀜) | 17.5 | 21.7 | 21 | 107 KB/s |
+| cube | 11.3 | 13.8 | 21 | 47 KB/s |
+
+  게임 fps 는 26.6 그대로 (화면 박자 37 ms 안). 끝에 SHOT 과 다른 것은 그사이 게임 화면이 바뀐 것.
+- PING 도 읽기도 없이 켜 두기 → 꺼짐.
+
+막혔던 곳 · 알게 된 것:
+- **미러를 켜면 게임이 느려진다 — 원인은 코어 0 이 USB 로 보내는 코드 (플래시) 가 XIP 캐시 16 KB 를 밀어내는 것** (55 와 같은 현상). 차례로 잰 것:
+  - 처음 (R13, 게임 스레드가 PSRAM 으로 memcpy 0.7 ~ 2 ms) molly +5.4 ms. 1 fps 로 거의 안 보내도 +3.4 ms → 복사가 캐시를 밀어냄.
+  - 버퍼를 SRAM 에 두는 시험 — 복사 30 µs 가 됐지만 여전히 느림, 게다가 Lua 힙 19 KB 가 PSRAM 으로 밀려 끈 상태도 느려짐 → 버림.
+  - DMA + 캐시 없는 주소 (R14) — 복사 비용 0, 그래도 molly +5.3 · cube +2.4 ms.
+  - **미러 없이 SHOT 을 계속 받아도 똑같이 느려진다** (Super Mario Land 4.4 → 8.2 ms, 252 KB/s) — USB 로 많이 보내는 일 자체가 원인.
+  - USB 경로 (TinyUSB · cdc · uart · cmd, 약 15 KB) 를 SRAM 실행으로 (R15) — molly +5.3 → +3.0 ms. 하지만 Lua SRAM 몫이 144 → 128 KB. **미러는 보조 기능이라 Lua RAM 을 줄이지 않는다 (사용자 결정)** → 되돌림.
+  - PackBits 압축 (R16) — 보내는 양 35 % 줄었지만 부담은 비슷 (이벤트 수가 거의 같아서).
+- 도구가 켜기를 PING 보다 먼저 보내면 바로 꺼졌다 (INPUT 과 같은 것) — 켠 뒤 3 초 기다림.
+
+확인 필요: studio 쪽 사용 (원격 플레이에서 받은 fps · 지연), 로그가 많을 때 미러 · 로그 이벤트가 같이 갈 때.
+
 ## 4. 막혔던 곳
 
 - **PING 응답이 사라짐** (오류 순간 · 리셋 직후 시험에서 몇 번) — 펌웨어가 아니라 **studio 가 같은 CDC 1 을 열고 있었다** (lsof). macOS 는 두 쪽이 데이터를 나눠 가진다. studio (Rust serialport) 는 독점 열기지만 PC 도구 (pyserial) 는 아니어서, 도구가 먼저 열면 studio 가 뒤에 열 수 있었다 → `dev.py` (files · game 이 씀) · `download.py` 를 `exclusive=True` 로. 이제 겹치면 바로 Resource busy (「studio 가 쥐고 있을 수 있음」).
@@ -147,6 +195,6 @@ CLI: `input` (한 번 읽기 · 읽는 시간), `game info` 의 `input` 줄 (주
 ## 5. 확인 필요
 
 - 로그가 많은 게임 (매 프레임 print) 에서 고리 4 KB · 이벤트 크기로 버려지는 줄 (`log_drop`).
-- SHOT 이 게임 프레임을 늦추는지 (패널 버퍼 복사 37 KB · 되돌리기 — cmd 스레드는 코어 0, 게임은 코어 1).
+- ~~SHOT 이 게임 프레임을 늦추는지~~ → 늦춘다 (3-2: 계속 받으면 Super Mario Land 4.4 → 8.2 ms). 가끔 찍는 것은 상관없다.
 - studio 쪽 TOUCH · TILT 사용 (시뮬레이터 패드 · 마우스를 기기로).
 - studio Push & run (63).

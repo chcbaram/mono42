@@ -33,6 +33,7 @@
 #define DEV_FLAG_CHARGING     (1 << 6)
 #define DEV_FLAG_HOST         (1 << 7)        // PING 을 3 초 안에 받았다
 #define DEV_FLAG_INPUT        (1 << 8)        // 컨트롤러 입력 INPUT · INPUT_EVENT · GRAB (63)
+#define DEV_FLAG_MIRROR       (1 << 9)        // 화면 미러 MIRROR · DEV_EVENT MIRROR (62)
 
 typedef enum
 {
@@ -44,6 +45,7 @@ typedef enum
   DEV_EVT_GAME_LOG     = 5,                   // 게임의 print · log · 오류 줄 ('\n' 끝, 여러 줄) (62)
   DEV_EVT_GAME_STAT    = 6,                   // game_stat (cmd_game.h) — GAME_STAT_EVENT 로 켠다 (62)
   DEV_EVT_INPUT        = 7,                   // input_wire (cmd_game.h) — GAME_INPUT_EVENT 로 켠다 (63)
+  DEV_EVT_MIRROR       = 8,                   // mirror_head + 줄 n × 50 B (cmd_game.h) — GAME_MIRROR 로 켠다 (62)
 } dev_evt_t;
 
 typedef struct __attribute__((packed))

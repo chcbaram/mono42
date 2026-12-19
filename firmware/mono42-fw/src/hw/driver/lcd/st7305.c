@@ -39,6 +39,7 @@
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/clocks.h"
+#include "hardware/xip_cache.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -78,6 +79,15 @@ static uint32_t fps_cnt    = 0;               // 지금 1 초 창에서 센 프�
 static uint32_t fps_ms     = 0;
 
 static uint8_t  pnl_buf[PNL_BYTES] __attribute__((aligned(4)));
+
+static uint8_t *volatile mir_buf     = NULL;  // 미러 복사 자리 (받는 쪽이 준다)
+static volatile bool     mir_lock    = false;
+static volatile uint32_t mir_seq     = 0;     // 홀수 = 복사 중
+static volatile uint32_t mir_frames  = 0;     // 복사한 프레임 수
+static uint32_t          mir_skip    = 0;     // 잠겨 있어 건너뛴 수
+static uint32_t          mir_copy_us = 0;
+static int               mir_dma     = -1;    // SRAM fb → PSRAM (캐시를 거치지 않는 주소) 복사
+static bool              mir_dma_on  = false;
 
 static void st7305Cmd(uint8_t cmd, const uint8_t *p_data, uint32_t len);
 static void st7305Pack(const uint8_t *p_fb, uint8_t *p_out);
@@ -218,6 +228,43 @@ bool st7305Write(const uint8_t *p_fb)
     __dmb();
     pack_seq++;
     pack_us = time_us_32() - t0;
+
+    uint8_t *p_mir = mir_buf;
+    if (p_mir != NULL)                      // 미러: Lock 과 서로 보는 순서 (seq 를 먼저 올리고 lock 을 본다)
+    {
+      mir_seq++;
+      __dmb();
+      if (!mir_lock)
+      {
+        uintptr_t a = (uintptr_t)p_fb;
+
+        t0 = time_us_32();
+        if (mir_dma >= 0 && a >= SRAM_BASE && a < SRAM_END && (a & 3) == 0)
+        {
+          // 게임 fb (SRAM): DMA 로. 게임 스레드도 XIP 캐시도 쓰지 않는다 — 아래 끝에서 기다린다 (보통 이미 끝)
+          dma_channel_config c = dma_channel_get_default_config(mir_dma);
+          channel_config_set_transfer_data_size(&c, DMA_SIZE_32);
+          channel_config_set_read_increment(&c, true);
+          channel_config_set_write_increment(&c, true);
+          dma_channel_configure(mir_dma, &c, p_mir, p_fb, ST7305_FB_SIZE / 4, true);
+          mir_dma_on = true;
+        }
+        else
+        {
+          memcpy(p_mir, p_fb, ST7305_FB_SIZE);    // 런처 fb (PSRAM) — 느리지만 런처는 바쁘지 않다
+          mir_copy_us = time_us_32() - t0;
+          mir_frames++;
+          __dmb();
+          mir_seq++;
+        }
+      }
+      else
+      {
+        mir_skip++;
+        __dmb();
+        mir_seq++;
+      }
+    }
   }
 
   st7305ApplySpeed();
@@ -251,6 +298,16 @@ bool st7305Write(const uint8_t *p_fb)
   tx_begin = time_us_32();
   dma_channel_transfer_from_buffer_now(dma_ch, pnl_buf, PNL_BYTES);
   frame_cnt++;
+
+  if (mir_dma_on)                             // fb 를 돌려주기 전에 미러 복사가 끝나야 한다
+  {
+    dma_channel_wait_for_finish_blocking(mir_dma);
+    mir_dma_on  = false;
+    mir_copy_us = time_us_32() - tx_begin;      // SPI 시작부터 잰 것 (TE 기다림 뒤) — 보통 0 가까이
+    mir_frames++;
+    __dmb();
+    mir_seq++;
+  }
 
   uint32_t now = millis();
   fps_cnt++;
@@ -309,6 +366,63 @@ void st7305SetInvert(bool enable)
   st7305WaitDone(100);
   is_invert = enable;
   CMD0(enable ? 0x21 : 0x20);
+}
+
+bool st7305GetInvert(void)
+{
+  return is_invert;
+}
+
+uint8_t *st7305MirrorSet(uint8_t *p_buf)
+{
+  uint8_t  *p_nc = NULL;
+  uintptr_t a    = (uintptr_t)p_buf;
+
+  if (mir_dma < 0)
+    mir_dma = dma_claim_unused_channel(false);
+  if (p_buf != NULL && a >= XIP_BASE && a < XIP_NOCACHE_NOALLOC_BASE)
+  {
+    // PSRAM 은 캐시를 거치지 않는 주소로만 쓴다 — 미러 복사가 게임이 쓰는 XIP 캐시 (16 KB) 를 밀어내지 않게.
+    // 앞서 캐시에 남은 줄이 나중에 덮어쓰지 않게 먼저 내보내고 비운다 (줄 8 B 단위)
+    uintptr_t off = (a - XIP_BASE) & ~(uintptr_t)(XIP_CACHE_LINE_SIZE - 1);
+    uintptr_t len = ((a - XIP_BASE + ST7305_FB_SIZE + XIP_CACHE_LINE_SIZE - 1) & ~(uintptr_t)(XIP_CACHE_LINE_SIZE - 1)) - off;
+    xip_cache_clean_range(off, len);
+    xip_cache_invalidate_range(off, len);
+    p_nc = (uint8_t *)(a - XIP_BASE + XIP_NOCACHE_NOALLOC_BASE);
+  }
+  else
+  {
+    p_nc = p_buf;
+  }
+  st7305MirrorLock();                         // 복사 중이 아닐 때 바꾼다
+  mir_buf = p_nc;
+  st7305MirrorUnlock();
+  return p_nc;
+}
+
+uint32_t st7305MirrorLock(void)
+{
+  uint32_t t0 = millis();
+
+  mir_lock = true;
+  __dmb();
+  while ((mir_seq & 1) && !(mir_dma_on && !dma_channel_is_busy(mir_dma)) && millis() - t0 < 10)   // 복사는 1 ms 안팎
+  {
+  }
+  __dmb();
+  return mir_frames;
+}
+
+void st7305MirrorUnlock(void)
+{
+  __dmb();
+  mir_lock = false;
+}
+
+void st7305MirrorInfo(uint32_t *p_skip, uint32_t *p_copy_us)
+{
+  *p_skip    = mir_skip;
+  *p_copy_us = mir_copy_us;
 }
 
 void st7305DisplayOn(bool enable)

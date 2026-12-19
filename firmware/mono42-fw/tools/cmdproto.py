@@ -44,8 +44,8 @@ DEV_CMD_INFO  = 0x0100
 DEV_CMD_PING  = 0x0101
 DEV_CMD_EVENT = 0x0130
 
-DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST")
-DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT", 7: "INPUT"}
+DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST", "INPUT", "MIRROR")
+DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT", 7: "INPUT", 8: "MIRROR"}
 GAME_END_REASON = ("exit", "error", "stop")
 DEV_CMD_TIME_SET = 0x0102
 
@@ -61,6 +61,9 @@ FILE_CMD_SAVE_GET, FILE_CMD_SAVE_PUT, FILE_CMD_SAVE_DEL = 0x0218, 0x0219, 0x021A
 GAME_CMD_RUN, GAME_CMD_STOP, GAME_CMD_SHOT, GAME_CMD_KEY, GAME_CMD_STAT, GAME_CMD_STAT_EVENT = range(0x0300, 0x0306)
 GAME_CMD_TOUCH, GAME_CMD_TILT = 0x0306, 0x0307
 GAME_CMD_INPUT, GAME_CMD_INPUT_EVENT = 0x0308, 0x0309   # 컨트롤러 입력 (63)
+GAME_CMD_MIRROR, GAME_CMD_MIRROR_STAT = 0x030A, 0x030B  # 화면 미러 (62)
+MIRROR_HEAD_FMT = "<HHBB"
+MIRROR_STAT_FMT = "<BBHIIIIIHH"
 INPUT_FMT = "<HBBhhhhh"
 INPUT_SZ  = 14
 GAME_SHOT_BYTES = 15000
@@ -291,9 +294,17 @@ def parse_event(p):
     out.update(parse_game_stat(d[1:]))
   if code == 7:
     out.update(parse_input(d[1:]))
+  if code == 8:
+    out["frame"], out["y"], out["n"], out["flags"] = struct.unpack(MIRROR_HEAD_FMT, d[1:7])
+    out["rows"] = d[7:]
   if code == 4 and len(d) >= 7:
     out["gen"], out["count"] = struct.unpack("<IH", d[1:7])
   return out
+
+
+def parse_mirror_stat(d):
+  k = ("mode", "max_fps", "fps", "frames", "rows", "bytes", "drops", "skips", "copy_us", "send_ms")
+  return dict(zip(k, struct.unpack(MIRROR_STAT_FMT, d[:struct.calcsize(MIRROR_STAT_FMT)])))
 
 
 def parse_input(d):

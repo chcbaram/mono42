@@ -12,6 +12,8 @@
  *   로그             게임의 print · log · 오류 줄 → DEV_EVENT GAME_LOG (PING 이 살아 있을 때만)
  *   INPUT · INPUT_EVENT  기기의 실제 버튼 · 터치 · 기울기 (컨트롤러 모드, 63) — 한 번 · 주기 이벤트 DEV_EVENT INPUT.
  *                    GRAB 이면 실제 입력을 런처 · 게임에 넣지 않는다. 끄기 · PING 3 초 끊김 · CDC 1 닫힘에서 풀린다
+ *   MIRROR           화면 미러 — 그려질 때마다 이전과 바뀐 줄만 DEV_EVENT MIRROR 로 (max_fps 까지). 끄기 · PING 3 초 ·
+ *                    CDC 1 닫힘에서 꺼진다. 보내기가 밀리면 그 프레임은 그만두고 남은 줄은 다음에 (게임은 기다리지 않는다)
  */
 #include "ap_def.h"
 #include "cmd.h"
@@ -27,6 +29,8 @@
 #define GAME_CMD_TILT             0x0307          // [mode u8 (0 풀기 · 1 넣기)][x i16][y i16][z i16 mg][ms u16]
 #define GAME_CMD_INPUT            0x0308          // → input_wire 14 B
 #define GAME_CMD_INPUT_EVENT      0x0309          // [period_ms u16 (0 끔)][flags u8 (b0 GRAB · b1 바뀔 때만)]
+#define GAME_CMD_MIRROR           0x030A          // [mode u8 (0 끔 · 1 켬)][max_fps u8 (0 = 30)] — 켬을 다시 보내면 전체 한 장부터
+#define GAME_CMD_MIRROR_STAT      0x030B          // → mirror_stat
 
 #define GAME_SHOT_BYTES           (400 * 300 / 8)
 #define GAME_STAT_EVENT_MIN_MS    100
@@ -34,6 +38,38 @@
 #define GAME_INPUT_GRACE_MS       3000            // 켠 뒤 첫 PING 을 기다리는 시간
 #define GAME_INPUT_KEEP_MS        1000            // 바뀔 때만이어도 이만큼마다 한 번 (살아 있음)
 #define GAME_INPUT_TILT_STEP      30              // 바뀔 때만: 기울기가 이만큼 (mg) 넘게 바뀌어야 보낸다
+
+#define GAME_MIRROR_FPS_DEF       30
+#define GAME_MIRROR_ROW_BYTES     50              // 400 / 8
+#define GAME_MIRROR_ROWS_MAX      255             // 한 이벤트에 줄 (압축해서 들어가는 만큼)
+#define GAME_MIRROR_DATA_MAX      1016            // 이벤트 하나의 줄 자료 (6 B 머리 + code 1 B 와 합해 1023)
+#define GAME_MIRROR_GRACE_MS      3000
+
+#define MIRROR_FLAG_FULL          (1 << 0)        // 이 프레임은 전체 (처음 · 다시 켬)
+#define MIRROR_FLAG_END           (1 << 1)        // 이 프레임의 마지막 조각 — 받으면 그리면 된다
+
+typedef struct __attribute__((packed))
+{
+  uint16_t frame;                             // 보낸 프레임 번호 (조각들이 같다)
+  uint16_t y;                                 // 첫 줄
+  uint8_t  n;                                 // 줄 수 — 뒤에 n × 50 B 를 PackBits 로 줄인 것 (풀면 SHOT 과 같은 형식:
+                                              // MSB 왼쪽, 1 = 검정). c < 0x80: 뒤 c+1 B 그대로, c ≥ 0x80: 뒤 1 B 를 c-0x7E 번
+  uint8_t  flags;                             // MIRROR_FLAG_*
+} mirror_head_t;                              // 6 B
+
+typedef struct __attribute__((packed))
+{
+  uint8_t  mode;                              // 0 끔 · 1 켬
+  uint8_t  max_fps;
+  uint16_t fps;                               // 지난 1 초 보낸 프레임
+  uint32_t frames;                            // 보낸 프레임 (END 까지)
+  uint32_t rows;                              // 보낸 줄
+  uint32_t bytes;                             // 보낸 이벤트 바이트
+  uint32_t drops;                             // 다 못 보내고 그만둔 프레임 (남은 줄은 다음 프레임에)
+  uint32_t skips;                             // 보내는 동안 그려져 건너뛴 프레임 (기기 쪽)
+  uint16_t copy_us;                           // 그리는 쪽이 한 번 복사하는 시간
+  uint16_t send_ms;                           // 마지막 프레임 보내는 시간
+} mirror_stat_t;                              // 28 B. 뒤에 더하기만
 
 #define INPUT_FLAG_TOUCH          (1 << 0)
 #define INPUT_FLAG_TILT_OK        (1 << 1)

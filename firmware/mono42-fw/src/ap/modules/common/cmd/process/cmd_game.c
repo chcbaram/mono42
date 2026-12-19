@@ -31,6 +31,27 @@ static uint16_t in_seq      = 0;
 static uint32_t in_events   = 0;
 static uint32_t in_read_us  = 0;              // 마지막 읽기 시간
 static input_wire_t in_last;                  // 마지막으로 보낸 것
+static uint8_t *mir_cur     = NULL;           // 그리는 쪽이 복사하는 자리 (15000 B)
+static uint8_t *mir_rd      = NULL;           // mir_cur 를 읽는 주소 (PSRAM 이면 캐시를 거치지 않는 주소)
+typedef struct
+{
+  uint32_t hash[ST7305_HEIGHT];               // 보낸 줄의 해시 (줄을 보낼 때마다 갱신)
+  uint32_t hnew[ST7305_HEIGHT];
+  uint8_t  rows[20 * GAME_MIRROR_ROW_BYTES];   // 캐시 없이 읽은 줄
+  uint8_t  buf[sizeof(mirror_head_t) + GAME_MIRROR_DATA_MAX + GAME_MIRROR_ROW_BYTES + 2];
+} mirror_work_t;                              // 약 4.5 KB — 정적으로 두면 부팅 때 Lua SRAM 몫이 8 KB 준다. 켤 때 malloc
+
+static mirror_work_t *mir_w = NULL;
+static uint8_t  mir_mode    = 0;
+static uint8_t  mir_fps_max = GAME_MIRROR_FPS_DEF;
+static bool     mir_full    = false;          // 다음 프레임은 전체
+static uint32_t mir_got     = 0;              // 마지막으로 본 복사 프레임 수
+static uint32_t mir_pre_ms  = 0;
+static uint32_t mir_start_ms = 0;
+static uint16_t mir_frame   = 0;
+static uint32_t mir_fps_ms  = 0;
+static uint16_t mir_fps_cnt = 0;
+static mirror_stat_t mir_st;
 
 
 
@@ -92,6 +113,216 @@ static void inputStop(void)
   in_ms    = 0;
   in_flags = 0;
   inputSetGrab(false);
+}
+
+static void mirrorStop(void)
+{
+  if (mir_mode == 0)
+    return;
+  st7305MirrorSet(NULL);
+  mir_mode    = 0;
+  mir_st.mode = 0;
+  mir_st.fps  = 0;
+}
+
+static bool mirrorStart(uint8_t fps_max)
+{
+  if (mir_cur == NULL)
+    mir_cur = memMalloc(ST7305_FB_SIZE);
+  if (mir_w == NULL && (mir_w = malloc(sizeof(mirror_work_t))) == NULL)
+    mir_w = memMalloc(sizeof(mirror_work_t));      // SRAM 이 모자라면 PSRAM
+  if (mir_cur == NULL || mir_w == NULL)
+    return false;
+  if (mir_mode == 0)
+  {
+    uint32_t skip, us;
+
+    st7305MirrorInfo(&skip, &us);
+    memset(&mir_st, 0, sizeof(mir_st));
+    mir_st.skips = skip;                            // 켠 뒤부터 센다 (아래에서 뺀다)
+    memset(mir_cur, 0, ST7305_FB_SIZE);
+    mir_got = st7305MirrorLock();                   // 지금 화면이 다시 그려지지 않을 수 있다 (런처는 바뀔 때만)
+    st7305Snapshot(mir_cur);                        // → 보이는 그대로 (반전 포함) 를 한 장
+    if (st7305GetInvert())
+      for (uint32_t i = 0; i < ST7305_FB_SIZE; i++)
+        mir_cur[i] ^= 0xFF;                         // 복사 자리는 반전 전 fb 형식
+    mir_got--;                                      // 이 한 장을 보낼 프레임으로
+    st7305MirrorUnlock();
+    mir_rd = st7305MirrorSet(mir_cur);              // 캐시를 내보낸 뒤 캐시를 거치지 않는 주소로만 읽는다
+  }
+  mir_mode     = 1;
+  mir_fps_max  = fps_max == 0 ? GAME_MIRROR_FPS_DEF : fps_max;
+  mir_full     = true;
+  mir_pre_ms   = millis() - 1000;
+  mir_start_ms = millis();
+  mir_st.mode    = 1;
+  mir_st.max_fps = mir_fps_max;
+  return true;
+}
+
+static uint32_t rowHash(const uint8_t *p)
+{
+  uint32_t h = 2166136261u;
+
+  for (int i = 0; i < GAME_MIRROR_ROW_BYTES; i++)
+    h = (h ^ p[i]) * 16777619u;
+  return h;
+}
+
+// PackBits (st7305 `lcd shot` 과 같다). 줄마다 따로 줄여 이어 붙여도 이어서 풀린다. 최악 51 B
+static uint32_t rowPack(const uint8_t *p_src, uint8_t inv, uint8_t *p_dst)
+{
+  uint32_t i = 0, n = 0, len = GAME_MIRROR_ROW_BYTES;
+
+  while (i < len)
+  {
+    uint32_t run = 1;
+    while (i + run < len && run < 129 && p_src[i + run] == p_src[i])
+      run++;
+    if (run >= 2)
+    {
+      p_dst[n++] = (uint8_t)(0x7E + run);
+      p_dst[n++] = p_src[i] ^ inv;
+      i += run;
+    }
+    else
+    {
+      uint32_t head = n++, cnt = 0;
+      while (i < len && cnt < 128 && (i + 1 >= len || p_src[i] != p_src[i + 1]))
+      {
+        p_dst[n++] = p_src[i++] ^ inv;
+        cnt++;
+      }
+      p_dst[head] = (uint8_t)(cnt - 1);
+    }
+  }
+  return n;
+}
+
+// 바뀐 줄 (해시가 다른 줄) 을 줄여 모아 이벤트로. 잠근 동안 그리는 쪽은 복사를 건너뛴다.
+// mir_rd 는 PSRAM 을 캐시 없이 읽는다 — 줄 20 개씩 SRAM 으로 옮겨 본다 (게임이 쓰는 XIP 캐시를 밀어내지 않게)
+static void mirrorSend(cmd_t *p_cmd)
+{
+  uint8_t       *buf  = mir_w->buf;
+  uint8_t       *rows = mir_w->rows;
+  uint32_t      *mir_hash = mir_w->hash;
+  uint32_t      *mir_hnew = mir_w->hnew;
+  mirror_head_t *h    = (mirror_head_t *)buf;
+  uint8_t        inv  = st7305GetInvert() ? 0xFF : 0x00;
+  uint32_t       frames, t0 = millis();
+  int            y = 0, last = -1;
+  bool           ok = true;
+
+  frames = st7305MirrorLock();
+  if (frames == mir_got && !mir_full)
+  {
+    st7305MirrorUnlock();
+    return;
+  }
+  mir_got = frames;
+
+  for (int y0 = 0; y0 < ST7305_HEIGHT; y0 += 20)
+  {
+    int n = ST7305_HEIGHT - y0 < 20 ? ST7305_HEIGHT - y0 : 20;
+    memcpy(rows, &mir_rd[y0 * GAME_MIRROR_ROW_BYTES], n * GAME_MIRROR_ROW_BYTES);
+    for (int k = 0; k < n; k++)
+    {
+      mir_hnew[y0 + k] = rowHash(&rows[k * GAME_MIRROR_ROW_BYTES]);
+      if (mir_full || mir_hnew[y0 + k] != mir_hash[y0 + k])
+        last = y0 + k;
+    }
+  }
+  if (last >= 0)
+    mir_frame++;
+
+  while (y <= last && ok)
+  {
+    uint32_t len = 0;
+    int      n   = 0;
+
+    while (y <= last && !mir_full && mir_hnew[y] == mir_hash[y])
+      y++;
+    // 이어진 바뀐 줄을 들어가는 만큼 (한 줄 최악 51 B)
+    while (y + n <= last && n < GAME_MIRROR_ROWS_MAX && len + GAME_MIRROR_ROW_BYTES + 1 <= GAME_MIRROR_DATA_MAX &&
+           (mir_full || mir_hnew[y + n] != mir_hash[y + n]))
+    {
+      memcpy(rows, &mir_rd[(y + n) * GAME_MIRROR_ROW_BYTES], GAME_MIRROR_ROW_BYTES);
+      len += rowPack(rows, inv, &buf[sizeof(mirror_head_t) + len]);
+      n++;
+    }
+    if (n == 0)
+      break;
+    h->frame = mir_frame;
+    h->y     = (uint16_t)y;
+    h->n     = (uint8_t)n;
+    h->flags = (mir_full ? MIRROR_FLAG_FULL : 0) | (y + n > last ? MIRROR_FLAG_END : 0);
+
+    uint32_t tc = millis();
+    if (!cdcIsConnect(HW_CDC_CH_DATA))
+    {
+      ok = false;
+      break;
+    }
+    len += sizeof(mirror_head_t);
+    cmdDevEvent(p_cmd, DEV_EVT_MIRROR, buf, len);
+    memcpy(&mir_hash[y], &mir_hnew[y], n * sizeof(uint32_t));
+    mir_st.rows  += n;
+    mir_st.bytes += len + 1;
+    y += n;
+    if (millis() - tc >= 50)                        // PC 가 받지 않는다 — 남은 줄은 다음 프레임에
+      ok = false;
+  }
+  st7305MirrorUnlock();
+
+  if (last < 0)
+    return;
+  if (ok && y > last)
+  {
+    mir_full = false;
+    mir_st.frames++;
+    mir_fps_cnt++;
+  }
+  else
+  {
+    mir_st.drops++;
+  }
+  mir_st.send_ms = (uint16_t)(millis() - t0);
+}
+
+static void mirrorUpdate(cmd_t *p_cmd, bool host)
+{
+  if (mir_mode == 0)
+    return;
+  if (!host && millis() - mir_start_ms < GAME_MIRROR_GRACE_MS)
+    host = true;
+  if (!host || !cdcIsConnect(HW_CDC_CH_DATA))
+  {
+    logPrintf("[OK] mirror off (%s)\n", host ? "port closed" : "no ping");
+    mirrorStop();
+    return;
+  }
+  if (millis() - mir_fps_ms >= 1000)
+  {
+    mir_st.fps  = mir_fps_cnt;
+    mir_fps_cnt = 0;
+    mir_fps_ms  = millis();
+  }
+  if (millis() - mir_pre_ms < 1000 / mir_fps_max)
+    return;
+  uint32_t pre = mir_st.frames + mir_st.drops;
+  mirrorSend(p_cmd);
+  if (mir_st.frames + mir_st.drops != pre)
+    mir_pre_ms = millis();
+}
+
+static void mirrorStat(mirror_stat_t *p)
+{
+  uint32_t skip, us;
+
+  st7305MirrorInfo(&skip, &us);
+  *p         = mir_st;
+  p->skips   = skip - mir_st.skips;
+  p->copy_us = (uint16_t)us;
 }
 
 // RUN: [id] — 다른 게임이 돌면 GAME_RUNNING (먼저 STOP)
@@ -213,6 +444,29 @@ bool cmdGameProcess(cmd_t *p_cmd)
         stat_ms = GAME_STAT_EVENT_MIN_MS;
       cmdSendResp(p_cmd, GAME_CMD_STAT_EVENT, CMD_OK, NULL, 0);
       break;
+
+    case GAME_CMD_MIRROR:                           // [mode u8][max_fps u8]
+    {
+      cmd_packet_t *pkt = &p_cmd->packet;
+      uint8_t       err = CMD_OK;
+
+      if (pkt->length < 1)
+        err = ERR_FILE_BAD_ARG;
+      else if (pkt->data[0] == 0)
+        mirrorStop();
+      else if (!mirrorStart(pkt->length >= 2 ? pkt->data[1] : 0))
+        err = ERR_FILE_NO_MEM;
+      cmdSendResp(p_cmd, pkt->cmd, err, NULL, 0);
+      break;
+    }
+
+    case GAME_CMD_MIRROR_STAT:                      // → mirror_stat
+    {
+      mirror_stat_t st;
+      mirrorStat(&st);
+      cmdSendResp(p_cmd, p_cmd->packet.cmd, CMD_OK, (uint8_t *)&st, sizeof(st));
+      break;
+    }
 
     case GAME_CMD_INPUT:                            // → input_wire
     {
@@ -336,6 +590,7 @@ void cmdGameUpdate(cmd_t *p_cmd)
 
   cmdGameLogFlush(p_cmd);
   inputUpdate(p_cmd, host);
+  mirrorUpdate(p_cmd, host);
 
   if (stat_ms == 0 || !host)
     return;
@@ -363,6 +618,13 @@ void cmdGameCliInfo(void)
   cliPrintf("shot     : %d, last %d us\n", (int)shot_cnt, (int)shot_us);
   cliPrintf("log      : %d events, %d B, dropped %d lines\n", (int)log_events, (int)log_bytes, (int)gameLogDropped());
   cliPrintf("stat evt : every %d ms, %d sent\n", stat_ms, (int)stat_events);
+  {
+    mirror_stat_t m;
+    mirrorStat(&m);
+    cliPrintf("mirror   : %s, max %d fps, %d fps, %d frames, %d rows, %d KB, drop %d, skip %d, copy %d us, send %d ms\n",
+              m.mode ? "on" : "off", m.max_fps, m.fps, (int)m.frames, (int)m.rows, (int)(m.bytes / 1024), (int)m.drops,
+              (int)m.skips, m.copy_us, m.send_ms);
+  }
   cliPrintf("input    : every %d ms%s, grab %s, %d events, seq %d, read %d us\n", in_ms, (in_flags & 2) ? " (changes)" : "",
             inputIsGrab() ? "on" : "off", (int)in_events, in_seq, (int)in_read_us);
 }

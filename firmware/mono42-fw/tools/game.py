@@ -11,6 +11,7 @@
   python3 tools/game.py tilt <x> <y> <z> [ms]          기울기 넣기 mg (기본 1000 ms, 0 = 풀 때까지) · tilt off
   python3 tools/game.py watch [-t 30] [--stat 1000]   PING 을 보내며 GAME_LOG · GAME_STAT · 이벤트를 찍는다
   python3 tools/game.py input                          기기의 실제 버튼 · 터치 · 기울기 한 번 (63)
+  python3 tools/game.py mirror [-t 10] [--fps 30] [--out m.png]   화면 미러를 받아 맞추고, 끝에 SHOT 과 견준다
   python3 tools/game.py input-watch [-t 10] [--ms 33] [--grab] [--changes]   INPUT 이벤트를 받아 찍는다 (PING 을 보내며)
 """
 import argparse
@@ -86,9 +87,48 @@ def print_input(e, t=""):
         f"{'  GRAB' if e['grab'] else ''}", flush=True)
 
 
+def unpack_bits(d):
+  """PackBits (미러 줄): c < 0x80 → 뒤 c+1 B 그대로, c ≥ 0x80 → 뒤 1 B 를 c-0x7E 번"""
+  out, i = bytearray(), 0
+  while i < len(d):
+    c = d[i]; i += 1
+    if c < 0x80:
+      out += d[i:i + c + 1]; i += c + 1
+    else:
+      out += bytes([d[i]]) * (c - 0x7E); i += 1
+  return bytes(out)
+
+
+class Mirror:
+  def __init__(self):
+    self.fb = bytearray(W * H // 8)
+    self.frames = self.ends = self.bytes = self.events = 0
+    self.full = False
+    self.t0 = time.time()
+
+  def on(self, e):
+    self.events += 1
+    self.bytes += 7 + len(e["rows"])
+    raw = unpack_bits(e["rows"])
+    if len(raw) != e["n"] * 50:
+      print(f"bad mirror chunk y {e['y']} n {e['n']}: {len(raw)} B", flush=True)
+      return
+    self.fb[e["y"] * 50:(e["y"] + e["n"]) * 50] = raw
+    if e["flags"] & 1:
+      self.full = True
+    if e["flags"] & 2:
+      self.ends += 1
+
+
+mirror = None
+
+
 def on_event(p):
   e = parse_event(p)
   t = time.strftime("%H:%M:%S")
+  if e["name"] == "MIRROR" and mirror is not None:
+    mirror.on(e)
+    return
   if e["name"] == "GAME_LOG":
     for line in e["text"].splitlines():
       print(f"{t} LOG  {line}", flush=True)
@@ -115,6 +155,8 @@ def main():
   s = sub.add_parser("tilt");  s.add_argument("v", nargs="+")
   s = sub.add_parser("watch"); s.add_argument("-t", type=float, default=30); s.add_argument("--stat", type=int, default=0)
   sub.add_parser("input")
+  s = sub.add_parser("mirror"); s.add_argument("-t", type=float, default=10); s.add_argument("--fps", type=int, default=30)
+  s.add_argument("--out", default="")
   s = sub.add_parser("input-watch"); s.add_argument("-t", type=float, default=10); s.add_argument("--ms", type=int, default=33)
   s.add_argument("--grab", action="store_true"); s.add_argument("--changes", action="store_true")
   a = ap.parse_args()
@@ -152,6 +194,32 @@ def main():
       body = struct.pack("<B" + "h" * n + "H", 1, *v, ms)
       print(f"{a.what} {v} {ms} ms")
     req(ch, GAME_CMD_TILT if tilt else GAME_CMD_TOUCH, body)
+  elif a.what == "mirror":
+    global mirror
+    mirror = Mirror()
+    ch.request(DEV_CMD_PING)
+    req(ch, GAME_CMD_MIRROR, struct.pack("<BB", 1, a.fps))
+    t_end = time.time() + a.t
+    t_sec, e_sec = time.time(), 0
+    while time.time() < t_end:
+      t0 = time.time()
+      ch.request(DEV_CMD_PING)
+      ch.poll(max(0.0, 1.0 - (time.time() - t0)))
+      print(f"{mirror.ends - e_sec:3d} frames/s, {mirror.bytes / 1024:.0f} KB so far", flush=True)
+      e_sec = mirror.ends
+    st = parse_mirror_stat(req(ch, GAME_CMD_MIRROR_STAT)["data"])
+    req(ch, GAME_CMD_MIRROR, struct.pack("<BB", 0, 0))
+    ch.poll(0.2)
+    dt = time.time() - mirror.t0
+    print(f"PC   : {mirror.ends} frames ({mirror.ends / dt:.1f} fps), {mirror.events} events, "
+          f"{mirror.bytes / 1024:.0f} KB ({mirror.bytes / 1024 / dt:.0f} KB/s), full {mirror.full}")
+    print(f"dev  : {st}")
+    fb = shot(ch)
+    same = bytes(fb) == bytes(mirror.fb)
+    diff = sum(1 for y in range(H) if fb[y * 50:(y + 1) * 50] != mirror.fb[y * 50:(y + 1) * 50])
+    print(f"SHOT : {'same' if same else f'{diff} rows differ'}")
+    if a.out:
+      to_png(a.out, bytes(mirror.fb), 2)
   elif a.what == "input":
     print_input(parse_input(req(ch, GAME_CMD_INPUT)["data"]))
   elif a.what == "input-watch":
