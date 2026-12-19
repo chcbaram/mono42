@@ -5,6 +5,7 @@
  * cmd_dev — 장치 공통 명령 0x0100 ~ 0x01FF (60, docs/60-device-protocol.md)
  *
  *   DEV_INFO  기기가 자기를 알린다 (판 · 런타임 · 게임 · SD · lfs · 자산 · 배터리)
+ *   DEV_HW    모델 · 판 · 부품 목록 (66). studio 는 UI 를 flags (기능) 로 켜고 끄며, 부품은 부품마다 다른 일에만 본다
  *   PING      PC (studio) 가 1 초마다. 3 초 안에 받았으면 연결된 것으로 본다 (런처 아이콘)
  *   DEV_EVENT 요청 없이 보드 → PC (TYPE EVENT): 게임 시작 · 끝, SD 꽂음 · 뺌, 목록 바뀜
  *
@@ -22,6 +23,7 @@
 #define DEV_CMD_INFO          0x0100
 #define DEV_CMD_PING          0x0101
 #define DEV_CMD_TIME_SET      0x0102          // [epoch u32 (UTC)][tz_min i16] — RTC 를 PC 시각으로 (61, studio 요청)
+#define DEV_CMD_HW            0x0103          // → dev_hw_head_t + 부품 항목 n 개 (66)
 #define DEV_CMD_EVENT         0x0130          // TYPE = EVENT
 
 #define DEV_FLAG_BOOTLOADER   (1U << 0)        // 부트로더가 답했다 (부트로더는 DEV_INFO 를 받지 않는다 — INFO 의 mode)
@@ -36,6 +38,9 @@
 #define DEV_FLAG_MIRROR       (1U << 9)        // 화면 미러 MIRROR · DEV_EVENT MIRROR (62)
 #define DEV_FLAG_FLASH_GAMES  (1U << 10)       // 플래시 게임 설치 /flash/games/ · STORE_INFO (64)
 #define DEV_FLAG_RAM_RUN      (1U << 11)       // RAM 실행 /ram/games/ · RUN where=RAM (64)
+#define DEV_FLAG_HW_INFO      (1U << 12)       // DEV_HW 명령 · DEV_INFO 의 model_id · hw_rev (66)
+#define DEV_FLAG_BLE          (1U << 13)       // BLE 를 쓸 수 있다 (칩이 있어도 펌웨어가 다루기 전에는 0)
+#define DEV_FLAG_WIFI         (1U << 14)       // WiFi 를 쓸 수 있다 (자리만 — 지금 모델에는 없다)
 
 typedef enum
 {
@@ -77,7 +82,10 @@ typedef struct __attribute__((packed))
   uint32_t lfs_free_kb;
   uint32_t asset_ver;                         // 자산 머리 (M42A), 없으면 0
   uint32_t asset_crc;
-} dev_info_t;                                 // 174 B. 뒤에 더하기만 한다
+  uint16_t model_id;                          // 66: 제품 번호 (MONO42 = 1)
+  uint8_t  hw_rev;                            // 66: 기판 판, 0 = 모름
+  uint8_t  hw_rev_src;                        // 66: DEV_HW_REV_SRC_*
+} dev_info_t;                                 // 178 B. 뒤에 더하기만 한다
 
 typedef struct __attribute__((packed))
 {
@@ -85,6 +93,79 @@ typedef struct __attribute__((packed))
   uint32_t uptime_ms;
   uint32_t event_seq;                         // 보낸 이벤트 수 — PC 가 놓친 것을 안다
 } dev_ping_t;
+
+
+// DEV_HW (66) — 응답 = dev_hw_head_t + 항목 count 개.
+// 항목은 [kind u8][len u8][본문 len B]. 모르는 kind 나 늘어난 본문은 len 으로 건너뛴다.
+// 본문 = dev_hw_body_t (8 B) + 칩 이름 (NUL 로 끝, studio 가 표 없이도 보여줄 수 있게).
+// 부품은 "기능" 마다 한 항목이다 — 한 칩이 BLE 와 WiFi 를 같이 하면 두 항목에 같은 chip 이 온다.
+#define DEV_HW_VER              1
+
+#define DEV_HW_REV_SRC_BUILD    0             // 빌드가 정한 값 (보드 헤더)
+#define DEV_HW_REV_SRC_PINS     1             // 기판 ID 핀 (자리만)
+#define DEV_HW_REV_SRC_OTP      2             // OTP (자리만)
+
+typedef enum
+{
+  DEV_HW_MCU      = 1,                        // attr = 클럭 MHz
+  DEV_HW_DISPLAY  = 2,                        // attr = 폭 | 높이 << 16
+  DEV_HW_TOUCH    = 3,                        // attr = 최대 점 수
+  DEV_HW_IMU      = 4,
+  DEV_HW_RTC      = 5,
+  DEV_HW_FUEL     = 6,                        // 배터리 연료 게이지
+  DEV_HW_AUDIO    = 7,                        // attr = 표본 Hz
+  DEV_HW_VIBRATOR = 8,
+  DEV_HW_SD       = 9,
+  DEV_HW_PSRAM    = 10,                       // attr = KB
+  DEV_HW_FLASH    = 11,                       // attr = KB
+  DEV_HW_BLE      = 12,
+  DEV_HW_WIFI     = 13,
+} dev_hw_kind_t;
+
+typedef enum                                  // 칩 번호 — 기능과 따로 센다 (한 칩이 여러 기능)
+{
+  DEV_CHIP_UNKNOWN   = 0,
+  DEV_CHIP_RP2350B   = 1,
+  DEV_CHIP_ST7305    = 2,
+  DEV_CHIP_FT3269    = 3,
+  DEV_CHIP_LSM6DS3TR = 4,
+  DEV_CHIP_RV8803    = 5,
+  DEV_CHIP_MAX17048  = 6,
+  DEV_CHIP_MAX98357A = 7,
+  DEV_CHIP_ERM_MOTOR = 8,
+  DEV_CHIP_SD_CARD   = 9,
+  DEV_CHIP_APS6404L  = 10,
+  DEV_CHIP_W25Q128   = 11,
+  DEV_CHIP_NRF52840  = 12,
+  DEV_CHIP_ESP32     = 13,                    // 자리만 (파생 모델)
+} dev_chip_t;
+
+typedef enum
+{
+  DEV_HW_ST_NONE    = 0,                      // 이 모델에는 없다
+  DEV_HW_ST_OK      = 1,                      // 펌웨어가 확인했다 (응답함)
+  DEV_HW_ST_FAIL    = 2,                      // 있어야 하는데 응답이 없다
+  DEV_HW_ST_UNKNOWN = 3,                      // 기판에 있지만 펌웨어가 아직 다루지 않는다
+} dev_hw_state_t;
+
+typedef struct __attribute__((packed))
+{
+  uint8_t  ver;                               // DEV_HW_VER
+  uint8_t  count;                             // 항목 수
+  uint16_t model_id;
+  uint8_t  hw_rev;
+  uint8_t  hw_rev_src;
+  char     model[32];                         // DEV_INFO 의 model 과 같다
+  uint16_t rsv;
+} dev_hw_head_t;                              // 40 B
+
+typedef struct __attribute__((packed))
+{
+  uint16_t chip;                              // dev_chip_t
+  uint8_t  state;                             // dev_hw_state_t
+  uint8_t  rev;                               // 칩 · 모듈 판, 0 = 모름
+  uint32_t attr;                              // kind 마다 뜻 (위 dev_hw_kind_t)
+} dev_hw_body_t;                              // 8 B, 뒤에 이름
 
 
 void cmdDevInit(void);

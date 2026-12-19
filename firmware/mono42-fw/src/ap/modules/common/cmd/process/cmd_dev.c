@@ -8,7 +8,9 @@
 #include "ff.h"
 #include "fs.h"
 #include "pico/unique_id.h"
+#include "touch/ft3269.h"
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 
@@ -16,9 +18,11 @@
 
 #define HOST_ALIVE_MS     3000                // PING 을 이만큼 안에 받았으면 연결
 #define SD_FREE_CACHE_MS  5000                // f_getfree 를 다시 셀 간격 (FSINFO 가 있으면 빠르지만 아끼다)
+#define HW_ST(ok)         ((ok) ? DEV_HW_ST_OK : DEV_HW_ST_FAIL)
 
 
 static void cliDev(cli_args_t *args);
+static uint32_t devHwMake(uint8_t *p_buf, uint32_t buf_len);
 
 static volatile uint32_t ping_ms   = 0;
 static volatile bool     is_pinged = false;
@@ -58,7 +62,7 @@ bool cmdDevIsHostAlive(void)
 static uint32_t devFlags(void)
 {
   game_status_t st;
-  uint32_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME | DEV_FLAG_INPUT | DEV_FLAG_MIRROR | DEV_FLAG_FLASH_GAMES | DEV_FLAG_RAM_RUN;
+  uint32_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME | DEV_FLAG_INPUT | DEV_FLAG_MIRROR | DEV_FLAG_FLASH_GAMES | DEV_FLAG_RAM_RUN | DEV_FLAG_HW_INFO;
 
   gameGetStatus(&st);
   if (storageIsReady())                          f |= DEV_FLAG_SD_READY;
@@ -140,6 +144,64 @@ static void devInfoMake(dev_info_t *p)
     p->asset_ver = ah->ver;
     p->asset_crc = ah->crc;
   }
+  p->model_id   = MONO42_MODEL_ID;
+  p->hw_rev     = MONO42_HW_REV;
+  p->hw_rev_src = DEV_HW_REV_SRC_BUILD;
+}
+
+// DEV_HW 항목 하나. 넘치면 넣지 않는다
+static bool hwAdd(uint8_t *p_buf, uint32_t buf_len, uint32_t *p_ofs, dev_hw_kind_t kind, dev_chip_t chip,
+                  dev_hw_state_t state, uint32_t attr, const char *name)
+{
+  dev_hw_body_t body;
+  uint32_t      name_len = strlen(name) + 1;
+  uint32_t      len      = sizeof(body) + name_len;
+
+  if (len > 255 || *p_ofs + 2 + len > buf_len)
+    return false;
+  body.chip  = (uint16_t)chip;
+  body.state = (uint8_t)state;
+  body.rev   = 0;
+  body.attr  = attr;
+  p_buf[(*p_ofs)++] = (uint8_t)kind;
+  p_buf[(*p_ofs)++] = (uint8_t)len;
+  memcpy(&p_buf[*p_ofs], &body, sizeof(body));
+  memcpy(&p_buf[*p_ofs + sizeof(body)], name, name_len);
+  *p_ofs += len;
+  return true;
+}
+
+// 이 모델의 부품 목록 (66). 새 모델은 보드 헤더 · _USE_HW_* 에 맞춰 여기를 고친다
+static uint32_t devHwMake(uint8_t *p_buf, uint32_t buf_len)
+{
+  dev_hw_head_t *head = (dev_hw_head_t *)p_buf;
+  uint32_t       ofs  = sizeof(dev_hw_head_t);
+  uint32_t       cnt  = 0;
+
+  memset(head, 0, sizeof(*head));
+  head->ver        = DEV_HW_VER;
+  head->model_id   = MONO42_MODEL_ID;
+  head->hw_rev     = MONO42_HW_REV;
+  head->hw_rev_src = DEV_HW_REV_SRC_BUILD;
+  snprintf(head->model, sizeof(head->model), "%s", _DEF_BOARD_MODEL);
+
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_MCU, DEV_CHIP_RP2350B, DEV_HW_ST_OK, clockGetSysMhz(), "RP2350B");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_DISPLAY, DEV_CHIP_ST7305, HW_ST(st7305IsInit()),
+               HW_ST7305_WIDTH | (HW_ST7305_HEIGHT << 16), "ST7305 RLCD");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_TOUCH, DEV_CHIP_FT3269, HW_ST(ft3269IsInit()), HW_TOUCH_MAX_CH, "FT3269");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_IMU, DEV_CHIP_LSM6DS3TR, HW_ST(imuIsInit()), 0, "LSM6DS3TR-C");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_RTC, DEV_CHIP_RV8803, HW_ST(rtcIsInit()), 0, "RV-8803-C7");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_FUEL, DEV_CHIP_MAX17048, HW_ST(batteryIsInit()), 0, "MAX17048");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_AUDIO, DEV_CHIP_MAX98357A, HW_ST(i2sIsInit()),
+               i2sIsInit() ? i2sGetSampleRate() : 0, "MAX98357A");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_VIBRATOR, DEV_CHIP_ERM_MOTOR, HW_ST(pwmIsInit()), 0, "ERM motor");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_SD, DEV_CHIP_SD_CARD, HW_ST(sdIsInit()), 0, "microSD 4-bit");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_PSRAM, DEV_CHIP_APS6404L, HW_ST(psramIsInit()),
+               psramIsInit() ? psramGetLength() / 1024 : 0, "APS6404L");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_FLASH, DEV_CHIP_W25Q128, DEV_HW_ST_OK, PICO_FLASH_SIZE_BYTES / 1024, "W25Q128JV");
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_BLE, DEV_CHIP_NRF52840, DEV_HW_ST_UNKNOWN, 0, "nRF52840");   // 35 전: 펌웨어가 아직 다루지 않는다
+  head->count = (uint8_t)cnt;
+  return ofs;
 }
 
 bool cmdDevProcess(cmd_t *p_cmd)
@@ -165,6 +227,15 @@ bool cmdDevProcess(cmd_t *p_cmd)
       ping.uptime_ms = millis();
       ping.event_seq = event_seq;
       cmdSendResp(p_cmd, DEV_CMD_PING, CMD_OK, (uint8_t *)&ping, sizeof(ping));
+      return true;
+    }
+
+    case DEV_CMD_HW:
+    {
+      static uint8_t buf[CMD_MAX_DATA_LENGTH] PSRAM_BSS;   // cmd 스레드만. 정적 SRAM 을 늘리지 않는다
+      uint32_t       len = devHwMake(buf, sizeof(buf));
+
+      cmdSendResp(p_cmd, DEV_CMD_HW, CMD_OK, buf, len);
       return true;
     }
 
@@ -288,7 +359,8 @@ void cliDev(cli_args_t *args)
     cliPrintf("proto    : %d, flags 0x%08X\n", info.proto, (unsigned)info.flags);
     cliPrintf("uid      : %02X%02X%02X%02X%02X%02X%02X%02X\n", info.uid[0], info.uid[1], info.uid[2], info.uid[3],
               info.uid[4], info.uid[5], info.uid[6], info.uid[7]);
-    cliPrintf("model    : %s %s\n", info.model, info.version);
+    cliPrintf("model    : %s %s, id 0x%04X rev %d (src %d)\n", info.model, info.version, info.model_id, info.hw_rev,
+              info.hw_rev_src);
     cliPrintf("runtime  : %s, api %d, %dx%d %d fps, heap %d KB (sram %d)\n", info.runtime_rev, info.api,
               info.screen_w, info.screen_h, info.fps, info.lua_heap_kb, info.lua_sram_kb);
     cliPrintf("games    : %d (builtin %d), running '%s'\n", info.game_count, info.game_builtin, info.cur_game);
@@ -297,6 +369,40 @@ void cliDev(cli_args_t *args)
     cliPrintf("asset    : ver %d crc %08X\n", (int)info.asset_ver, (unsigned)info.asset_crc);
     cliPrintf("battery  : %d %%\n", info.battery);
     cliPrintf("max data : %d B\n", info.max_data);
+    return;
+  }
+
+  if (args->argc == 1 && args->isStr(0, "hw"))
+  {
+    static const char *kind_name[] = {"?", "mcu", "display", "touch", "imu", "rtc", "fuel", "audio", "vibrator",
+                                      "sd", "psram", "flash", "ble", "wifi"};
+    static const char *st_name[]   = {"none", "ok", "fail", "unknown"};
+    uint8_t       *buf = malloc(CMD_MAX_DATA_LENGTH);
+    dev_hw_head_t *head;
+    uint32_t       len, ofs;
+
+    if (buf == NULL)
+    {
+      cliPrintf("no mem\n");
+      return;
+    }
+    len  = devHwMake(buf, CMD_MAX_DATA_LENGTH);
+    head = (dev_hw_head_t *)buf;
+    cliPrintf("model    : %s id 0x%04X rev %d (src %d), %d items, %d B\n", head->model, head->model_id, head->hw_rev,
+              head->hw_rev_src, head->count, (int)len);
+    ofs = sizeof(dev_hw_head_t);
+    for (int i = 0; i < head->count && ofs + 2 <= len; i++)
+    {
+      uint8_t       kind = buf[ofs];
+      uint8_t       elen = buf[ofs + 1];
+      dev_hw_body_t body;
+
+      memcpy(&body, &buf[ofs + 2], sizeof(body));
+      cliPrintf("  %-8s chip %2d %-14s %-7s attr %d\n", kind < 14 ? kind_name[kind] : "?", body.chip,
+                (const char *)&buf[ofs + 2 + sizeof(body)], body.state < 4 ? st_name[body.state] : "?", (int)body.attr);
+      ofs += 2 + elen;
+    }
+    free(buf);
     return;
   }
 
@@ -323,6 +429,7 @@ void cliDev(cli_args_t *args)
   }
 
   cliPrintf("dev info   : DEV_INFO content\n");
+  cliPrintf("dev hw     : DEV_HW model · rev · parts (66)\n");
   cliPrintf("dev host   : PING · events · TIME_SET\n");
   cliPrintf("dev file   : file / game / save commands (61)\n");
   cliPrintf("dev game   : run / shot / key / stat / log (62)\n");

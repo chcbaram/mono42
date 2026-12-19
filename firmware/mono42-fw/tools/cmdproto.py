@@ -44,10 +44,11 @@ DEV_CMD_INFO  = 0x0100
 DEV_CMD_PING  = 0x0101
 DEV_CMD_EVENT = 0x0130
 
-DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST", "INPUT", "MIRROR", "FLASH_GAMES", "RAM_RUN")
+DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST", "INPUT", "MIRROR", "FLASH_GAMES", "RAM_RUN", "HW_INFO", "BLE", "WIFI")
 DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT", 7: "INPUT", 8: "MIRROR"}
 GAME_END_REASON = ("exit", "error", "stop")
 DEV_CMD_TIME_SET = 0x0102
+DEV_CMD_HW       = 0x0103                         # 66: 모델 · 판 · 부품 목록
 
 #-- 파일 · 게임 · 저장 (61, docs/61-file-transfer.md · 펌웨어 cmd_file.h)
 FILE_CMD_LS, FILE_CMD_CRC = 0x0200, 0x0201
@@ -259,6 +260,17 @@ DEV_INFO_KEYS = ("proto", "flags", "uid", "model", "version", "runtime_rev", "ap
                  "uptime_ms", "max_data", "lua_heap_kb", "lua_sram_kb", "rsv", "lfs_total_kb", "lfs_free_kb",
                  "asset_ver", "asset_crc")
 DEV_PING_FMT = "<III"                             # proto 2: flags u32
+# 66: dev_info_t 뒤에 붙은 것. 예전 펌웨어 (174 B) 면 없다 → model_id 0
+DEV_INFO_EXT_FMT  = "<HBB"
+DEV_INFO_EXT_KEYS = ("model_id", "hw_rev", "hw_rev_src")
+
+# 66: DEV_HW — dev_hw_head_t + 항목 [kind u8][len u8][chip u16][state u8][rev u8][attr u32][name\0]
+DEV_HW_HEAD_FMT = "<BBHBB32sH"                    # 40 B
+DEV_HW_BODY_FMT = "<HBBI"                         # 8 B
+DEV_HW_KIND  = {1: "mcu", 2: "display", 3: "touch", 4: "imu", 5: "rtc", 6: "fuel", 7: "audio", 8: "vibrator",
+                9: "sd", 10: "psram", 11: "flash", 12: "ble", 13: "wifi"}
+DEV_HW_STATE = ("none", "ok", "fail", "unknown")
+DEV_HW_REV_SRC = ("build", "pins", "otp")
 
 
 def flags_str(f):
@@ -272,6 +284,33 @@ def parse_dev_info(d):
   for k in ("model", "version", "runtime_rev", "cur_game"):
     out[k] = _z(out[k])
   out["uid"] = out["uid"].hex().upper()
+  ext = struct.calcsize(DEV_INFO_EXT_FMT)
+  if len(d) >= DEV_INFO_SZ + ext:
+    out.update(zip(DEV_INFO_EXT_KEYS, struct.unpack(DEV_INFO_EXT_FMT, d[DEV_INFO_SZ:DEV_INFO_SZ + ext])))
+  else:
+    out.update(model_id=0, hw_rev=0, hw_rev_src=0)
+  return out
+
+
+def parse_dev_hw(d):
+  """DEV_HW 응답. 모르는 kind 도 그대로 두고, 본문이 늘어나도 len 으로 건너뛴다"""
+  hs = struct.calcsize(DEV_HW_HEAD_FMT)
+  bs = struct.calcsize(DEV_HW_BODY_FMT)
+  ver, count, model_id, hw_rev, rev_src, model, _ = struct.unpack(DEV_HW_HEAD_FMT, d[:hs])
+  out = dict(ver=ver, model_id=model_id, hw_rev=hw_rev, hw_rev_src=rev_src, model=_z(model), parts=[])
+  ofs = hs
+  for _ in range(count):
+    if ofs + 2 > len(d):
+      break
+    kind, ln = d[ofs], d[ofs + 1]
+    body = d[ofs + 2:ofs + 2 + ln]
+    ofs += 2 + ln
+    if len(body) < bs:
+      continue
+    chip, state, rev, attr = struct.unpack(DEV_HW_BODY_FMT, body[:bs])
+    out["parts"].append(dict(kind=kind, kind_str=DEV_HW_KIND.get(kind, f"kind{kind}"), chip=chip,
+                             state=state, state_str=DEV_HW_STATE[state] if state < 4 else "?",
+                             rev=rev, attr=attr, name=_z(body[bs:])))
   return out
 
 

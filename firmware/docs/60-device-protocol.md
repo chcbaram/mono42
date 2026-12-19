@@ -50,7 +50,7 @@ cmd 스레드 (cmd_m.c)
 
 ## 3. 명령
 
-### DEV_INFO 0x0100 — 요청 DATA 없음, 응답 174 B (proto 2)
+### DEV_INFO 0x0100 — 요청 DATA 없음, 응답 178 B (proto 2, 66 부터. 그 전 174 B)
 
 | 자리 | 형 | 이름 | |
 |---|---|---|---|
@@ -73,19 +73,30 @@ cmd 스레드 (cmd_m.c)
 | 156 | u16 | rsv | |
 | 158 | u32 · u32 | lfs_total_kb · lfs_free_kb | 내장 저장 · 설정 자리 |
 | 166 | u32 · u32 | asset_ver · asset_crc | 자산 (M42A) 머리, 없으면 0 |
+| 174 | u16 | model_id | 66: 제품 번호 (MONO42 = 1). 174 B 응답 (66 전) 이면 0 으로 본다 |
+| 176 | u8 · u8 | hw_rev · hw_rev_src | 66: 기판 판 (0 = 모름) · 어디서 읽었나 (0 빌드 · 1 ID 핀 · 2 OTP) |
 
-구조는 **뒤에 더하기만** 한다. PC 는 174 B 보다 길면 앞 174 B 만 읽는다. proto 가 2 가 아니면 옛 펌웨어 — 업데이트를 권한다.
+구조는 **뒤에 더하기만** 한다. PC 는 아는 길이보다 길면 앞부분만 읽고, 짧으면 없는 필드를 기본값으로 둔다. proto 가 2 가 아니면 옛 펌웨어 — 업데이트를 권한다.
 
 | flags 비트 | 이름 | |
 |---|---|---|
 | 0 | BOOTLOADER | 부트로더 (앱은 0) |
 | 1 | FW_UPDATE | 부트 · 업데이트 명령을 받는다 |
-| 2 | FILES | 61 파일 명령 — V261219R2 (61) 부터 1 |
-| 3 | GAME | 62 게임 명령 — 62 까지 0 |
-| 6 | SD_READY | |
-| 7 | GAME_RUNNING | |
-| 8 | CHARGING | |
-| 9 | HOST | PING 을 3 초 안에 받았다 |
+| 2 | FILES | 61 파일 명령 |
+| 3 | GAME | 62 게임 명령 |
+| 4 | SD_READY | |
+| 5 | GAME_RUNNING | |
+| 6 | CHARGING | |
+| 7 | HOST | PING 을 3 초 안에 받았다 |
+| 8 | INPUT | 컨트롤러 입력 (63) |
+| 9 | MIRROR | 화면 미러 (62) |
+| 10 | FLASH_GAMES | /flash/games · STORE_INFO (64) |
+| 11 | RAM_RUN | /ram/games · RUN where=RAM (64) |
+| 12 | HW_INFO | DEV_HW · DEV_INFO model_id · hw_rev (66) |
+| 13 | BLE | BLE 를 쓸 수 있다. 칩이 있어도 펌웨어가 다루기 전에는 0 (66 자리) |
+| 14 | WIFI | WiFi 를 쓸 수 있다 (66 자리, 지금 모델에는 없다) |
+
+(2026-12-19, 66: 이 표의 4 ~ 7 이 6 ~ 9 로 잘못 적혀 있던 것을 코드 `cmd_dev.h` 에 맞게 고쳤다.)
 
 ### PING 0x0101 — 요청 DATA 없음, 응답 12 B (proto 2)
 
@@ -95,6 +106,11 @@ studio 는 CDC 1 을 열어 둔 동안 1 초마다 보낸다. 포트를 열기�
 ### TIME_SET 0x0102 (61 에서 더함)
 
 epoch u32 (UTC) · tz_min i16 → RTC. 형식 · 오류는 [61](61-file-transfer.md) 2절.
+
+### DEV_HW 0x0103 — 요청 DATA 없음, 응답 = 머리 40 B + 부품 항목 (66)
+
+자세한 것은 [66](66-device-identity.md). 머리 `ver u8 · count u8 · model_id u16 · hw_rev u8 · hw_rev_src u8 · model char[32] · rsv u16`,
+항목 `[kind u8][len u8][chip u16 · state u8 · rev u8 · attr u32 · 이름 NUL]`. 모르는 kind · 늘어난 본문은 len 으로 건너뛴다.
 
 ### DEV_EVENT 0x0130 — TYPE EVENT, DATA = code u8 + 내용
 

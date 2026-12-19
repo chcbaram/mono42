@@ -21,6 +21,13 @@
 // 보드 감지용
 #define MONO42
 
+// --- 기기 모델 · 판 (66) ---
+// studio 가 DEV_INFO · DEV_HW 로 읽는다. 모델 번호는 제품마다 하나 (부품이 바뀐 파생 모델은 새 번호),
+// 판 번호는 같은 모델의 기판 판. 판을 기판에서 읽는 방법 (ID 핀 · OTP) 은 아직 정하지 않았다 —
+// 그때까지는 빌드가 정한 값 (DEV_HW_REV_SRC_BUILD). V0.1 기판 = 판 1.
+#define MONO42_MODEL_ID         0x0001
+#define MONO42_HW_REV           1
+
 // --- RP2350 VARIANT ---
 // ★ RP2350B. 0 이 아니면 SDK 가 GPIO 30개짜리로 보고 GPIO36~ (버튼) 에서 멈춘다.
 #define PICO_RP2350A 0
