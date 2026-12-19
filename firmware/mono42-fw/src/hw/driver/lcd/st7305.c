@@ -40,6 +40,7 @@
 #include "hardware/irq.h"
 #include "hardware/clocks.h"
 #include "hardware/xip_cache.h"
+#include "hardware/sync.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -79,6 +80,14 @@ static uint32_t fps_cnt    = 0;               // 지금 1 초 창에서 센 프�
 static uint32_t fps_ms     = 0;
 
 static uint8_t  pnl_buf[PNL_BYTES] __attribute__((aligned(4)));
+
+// Present 줄 (56): 게임 스레드 (코어 1) 가 묶어 두면 TE 인터럽트 (코어 0) 가 보내기를 시작한다
+enum { Q_IDLE = 0, Q_PACKING, Q_READY };
+static volatile uint8_t  q_state   = Q_IDLE;
+static spin_lock_t      *q_lock    = NULL;
+static volatile uint32_t q_sent    = 0;     // TE 인터럽트가 시작한 수
+static uint32_t          q_present = 0;
+static uint32_t          q_replace = 0;     // 보내기 전에 새 화면으로 바뀐 수
 
 static uint8_t *volatile mir_buf     = NULL;  // 미러 복사 자리 (받는 쪽이 준다)
 static volatile bool     mir_lock    = false;
@@ -161,6 +170,7 @@ bool st7305Init(void)
 
   gpio_init(MONO42_LCD_TE_PIN);
   gpio_set_dir(MONO42_LCD_TE_PIN, GPIO_IN);
+  q_lock = spin_lock_init(spin_lock_claim_unused(true));
   gpio_add_raw_irq_handler(MONO42_LCD_TE_PIN, st7305TeIsr);
   gpio_set_irq_enabled(MONO42_LCD_TE_PIN, GPIO_IRQ_EDGE_RISE, true);
   irq_set_enabled(IO_IRQ_BANK0, true);
@@ -211,14 +221,16 @@ bool st7305IsInit(void)
 }
 
 // p_fb == NULL 이면 패널 버퍼를 그대로 보낸다 (안에서만 쓴다)
-bool st7305Write(const uint8_t *p_fb)
+static void queueSet(uint8_t state)
 {
-  if (!is_init)
-    return false;
+  uint32_t save = spin_lock_blocking(q_lock);
+  q_state = state;
+  spin_unlock(q_lock, save);
+}
 
-  if (!st7305WaitDone(100))
-    return false;
-
+// 묶기 + 미러 복사 시작 (Write · Present 같이)
+static void fbPrepare(const uint8_t *p_fb)
+{
   if (p_fb != NULL)
   {
     uint32_t t0 = time_us_32();
@@ -267,6 +279,104 @@ bool st7305Write(const uint8_t *p_fb)
     }
   }
 
+}
+
+static void mirrorFinish(void)
+{
+  if (mir_dma_on)                             // fb 를 돌려주기 전에 미러 복사가 끝나야 한다
+  {
+    dma_channel_wait_for_finish_blocking(mir_dma);
+    mir_dma_on  = false;
+    mir_copy_us = time_us_32() - tx_begin;      // SPI 시작부터 잰 것 (TE 기다림 뒤) — 보통 0 가까이
+    mir_frames++;
+    __dmb();
+    mir_seq++;
+  }
+
+}
+
+static void fpsCount(void)
+{
+  uint32_t now = millis();
+  fps_cnt++;
+  if (now - fps_ms >= 1000)
+  {
+    fps     = (now - fps_ms < 2000) ? fps_cnt : 0;
+    fps_cnt = 0;
+    fps_ms  = now;
+  }
+}
+
+// 앞 전송이 끝나기를 기다린다 (줄 선 화면은 보지 않는다)
+static bool st7305WaitTx(uint32_t timeout_ms)
+{
+  uint32_t t0 = millis();
+  while (tx_busy)
+  {
+    if (millis() - t0 >= timeout_ms)
+      return false;
+  }
+  return true;
+}
+
+// RAM 에서 도는 명령 보내기 — TE 인터럽트에서도 부른다 (인라인 SDK 함수만)
+static void __not_in_flash_func(pnlCmdRaw)(uint8_t cmd, const uint8_t *p_data, uint32_t len)
+{
+  spi_hw_t *hw = spi_get_hw(LCD_SPI);
+
+  gpio_put(MONO42_LCD_CS_PIN, 0);
+  gpio_put(MONO42_LCD_DC_PIN, 0);
+  while (!spi_is_writable(LCD_SPI)) {}
+  hw->dr = cmd;
+  while (spi_is_busy(LCD_SPI)) {}
+  if (len > 0)
+  {
+    gpio_put(MONO42_LCD_DC_PIN, 1);
+    for (uint32_t i = 0; i < len; i++)
+    {
+      while (!spi_is_writable(LCD_SPI)) {}
+      hw->dr = p_data[i];
+    }
+    while (spi_is_busy(LCD_SPI)) {}
+  }
+  while (spi_is_readable(LCD_SPI))
+    (void)hw->dr;
+  gpio_put(MONO42_LCD_CS_PIN, 1);
+}
+
+// 창 · 쓰기 명령을 보내고 DMA 를 시작한다. 끝은 st7305DmaIsr
+static void __not_in_flash_func(st7305StartTx)(void)
+{
+  static const uint8_t col[2] = {PNL_COL_START, PNL_COL_START + PNL_W / 12 - 1};
+  static const uint8_t row[2] = {0x00, PNL_H / 2 - 1};
+
+  pnlCmdRaw(0x2A, col, 2);
+  pnlCmdRaw(0x2B, row, 2);
+
+  gpio_put(MONO42_LCD_CS_PIN, 0);
+  gpio_put(MONO42_LCD_DC_PIN, 0);
+  while (!spi_is_writable(LCD_SPI)) {}
+  spi_get_hw(LCD_SPI)->dr = 0x2C;
+  while (spi_is_busy(LCD_SPI)) {}
+  while (spi_is_readable(LCD_SPI))
+    (void)spi_get_hw(LCD_SPI)->dr;
+  gpio_put(MONO42_LCD_DC_PIN, 1);
+
+  tx_busy  = true;
+  tx_begin = time_us_32();
+  dma_channel_transfer_from_buffer_now(dma_ch, pnl_buf, PNL_BYTES);
+}
+
+bool st7305Write(const uint8_t *p_fb)
+{
+  if (!is_init)
+    return false;
+
+  queueSet(Q_IDLE);                           // Present 로 줄 서 있던 화면은 버린다 (이 화면이 더 새것)
+  if (!st7305WaitDone(100))
+    return false;
+
+  fbPrepare(p_fb);
   st7305ApplySpeed();
 
   if (te_sync)
@@ -283,41 +393,55 @@ bool st7305Write(const uint8_t *p_fb)
     wait_us = 0;
   }
 
-  static const uint8_t col[2] = {PNL_COL_START, PNL_COL_START + PNL_W / 12 - 1};
-  static const uint8_t row[2] = {0x00, PNL_H / 2 - 1};
-  st7305Cmd(0x2A, col, 2);
-  st7305Cmd(0x2B, row, 2);
-
-  uint8_t cmd = 0x2C;
-  gpio_put(MONO42_LCD_CS_PIN, 0);
-  gpio_put(MONO42_LCD_DC_PIN, 0);
-  spi_write_blocking(LCD_SPI, &cmd, 1);
-  gpio_put(MONO42_LCD_DC_PIN, 1);
-
-  tx_busy  = true;
-  tx_begin = time_us_32();
-  dma_channel_transfer_from_buffer_now(dma_ch, pnl_buf, PNL_BYTES);
+  st7305StartTx();
   frame_cnt++;
+  mirrorFinish();
+  fpsCount();
+  return true;
+}
 
-  if (mir_dma_on)                             // fb 를 돌려주기 전에 미러 복사가 끝나야 한다
+// TE 를 기다리지 않는 보내기 (56). 묶어서 줄 세워 두면 다음 TE 인터럽트가 보내기를 시작한다.
+// 줄 서 있던 화면이 있으면 새 화면으로 바꾼다. 앞 전송 (TE 뒤 약 5.7 ms) 이 끝나지 않았으면 그것만 기다린다
+bool st7305Present(const uint8_t *p_fb)
+{
+  uint32_t save;
+
+  if (!is_init || p_fb == NULL)
+    return false;
+
+  save = spin_lock_blocking(q_lock);
+  if (q_state == Q_READY)
+    q_replace++;
+  q_state = Q_PACKING;                        // 이 동안 TE 인터럽트는 시작하지 않는다
+  spin_unlock(q_lock, save);
+
+  if (!st7305WaitTx(100))
   {
-    dma_channel_wait_for_finish_blocking(mir_dma);
-    mir_dma_on  = false;
-    mir_copy_us = time_us_32() - tx_begin;      // SPI 시작부터 잰 것 (TE 기다림 뒤) — 보통 0 가까이
-    mir_frames++;
-    __dmb();
-    mir_seq++;
+    queueSet(Q_IDLE);
+    return false;
   }
+  st7305ApplySpeed();
+  fbPrepare(p_fb);
+  mirrorFinish();
+  fpsCount();
+  frame_cnt++;
+  q_present++;
 
-  uint32_t now = millis();
-  fps_cnt++;
-  if (now - fps_ms >= 1000)
+  if (!te_sync || time_us_32() - te_last > TE_TIMEOUT_US)    // TE 를 쓰지 않거나 TE 가 멈췄다 — 바로
   {
-    fps     = (now - fps_ms < 2000) ? fps_cnt : 0;
-    fps_cnt = 0;
-    fps_ms  = now;
+    queueSet(Q_IDLE);
+    st7305StartTx();
+  }
+  else
+  {
+    queueSet(Q_READY);
   }
   return true;
+}
+
+bool st7305IsQueued(void)
+{
+  return q_state == Q_READY;
 }
 
 bool st7305IsBusy(void)
@@ -328,7 +452,7 @@ bool st7305IsBusy(void)
 bool st7305WaitDone(uint32_t timeout_ms)
 {
   uint32_t t0 = millis();
-  while (tx_busy)
+  while (tx_busy || q_state != Q_IDLE)        // 줄 선 화면 (Present) 이 나갈 때까지
   {
     if (millis() - t0 >= timeout_ms)
       return false;
@@ -535,6 +659,20 @@ static void __not_in_flash_func(st7305TeIsr)(void)
     te_period = now - te_last;
     te_last   = now;
     te_count++;
+
+    if (q_state == Q_READY && q_lock != NULL)
+    {
+      uint32_t save = spin_lock_blocking(q_lock);
+      bool     go   = (q_state == Q_READY && !tx_busy);
+      if (go)
+        q_state = Q_IDLE;
+      spin_unlock(q_lock, save);
+      if (go)
+      {
+        st7305StartTx();
+        q_sent++;
+      }
+    }
   }
 }
 
@@ -805,6 +943,8 @@ static void cliCmd(cli_args_t *args)
     cliPrintf("invert   : %s\n", is_invert ? "on" : "off");
     cliPrintf("frame    : %d, %d fps, pack %d us, wait %d us, send %d us\n",
               (int)frame_cnt, (int)st7305GetFps(), (int)pack_us, (int)wait_us, (int)tx_us);
+    cliPrintf("present  : %d, sent by TE %d, replaced %d, queued %d\n", (int)q_present, (int)q_sent, (int)q_replace,
+              q_state == Q_READY);
     ret = true;
   }
 

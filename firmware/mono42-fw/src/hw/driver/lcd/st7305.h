@@ -29,8 +29,10 @@ bool     st7305Init(void);
 bool     st7305IsInit(void);
 
 bool     st7305Write(const uint8_t *p_fb);          // 앞 전송을 기다린 뒤 묶고 보내기 시작
+bool     st7305Present(const uint8_t *p_fb);        // TE 를 기다리지 않는다: 묶어 줄 세우면 다음 TE 인터럽트가 보낸다 (56)
+bool     st7305IsQueued(void);                      // Present 한 화면이 아직 나가지 않았다
 bool     st7305IsBusy(void);
-bool     st7305WaitDone(uint32_t timeout_ms);
+bool     st7305WaitDone(uint32_t timeout_ms);       // 보내는 중 · 줄 선 화면이 다 나갈 때까지
 
 void     st7305SetTeSync(bool enable);              // 보내기 전에 TE (V-blank) 를 기다린다
 bool     st7305GetTeSync(void);

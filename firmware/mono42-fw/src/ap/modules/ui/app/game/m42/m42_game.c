@@ -1239,17 +1239,24 @@ static void runPlayGb(int i)
     }
     ignore &= mask;
     gbGameSetKeys(mask & ~ignore);
+    // 화면은 Present 로 줄만 세운다 — TE 인터럽트가 보낸다. 게임 스레드는 TE 를 기다리지 않아 에뮬레이션이
+    // 제 박자로 돈다 (전에는 TE 를 바쁘게 기다리다 한 칸 37 ms 를 통째로 잃어 Harry Potter 2 가 54 fps, 56).
+    // 줄 선 화면이 아직 나가지 않았으면 이번 묶음은 그리지 않는다 — TE 한 번에 그리기 · 묶기 한 번
+    bool draw = !st7305IsQueued();
     while (emu < due)
     {
-      uint32_t us = gbGameFrame(emu + 1 == due);   // 마지막 것만 그린다
+      uint32_t us = gbGameFrame(draw && emu + 1 == due);   // 마지막 것만 그린다
       emu++;
       play.frames++;
       play.sum_us += us;
       if (us > play.max_us) play.max_us = us;
       gbSound();
     }
-    st7305Write(gbGameFb());                        // TE 를 기다려 보낸다
-    play.shown++;
+    if (draw)
+    {
+      st7305Present(gbGameFb());
+      play.shown++;
+    }
   }
   gbGameClose();
 
