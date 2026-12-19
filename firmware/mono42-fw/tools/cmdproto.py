@@ -44,7 +44,7 @@ DEV_CMD_INFO  = 0x0100
 DEV_CMD_PING  = 0x0101
 DEV_CMD_EVENT = 0x0130
 
-DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST", "INPUT", "MIRROR")
+DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST", "INPUT", "MIRROR", "FLASH_GAMES", "RAM_RUN")
 DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT", 7: "INPUT", 8: "MIRROR"}
 GAME_END_REASON = ("exit", "error", "stop")
 DEV_CMD_TIME_SET = 0x0102
@@ -55,6 +55,9 @@ FILE_CMD_PUT_BEGIN, FILE_CMD_PUT_DATA, FILE_CMD_PUT_END, FILE_CMD_PUT_ABORT = 0x
 FILE_CMD_GET_BEGIN, FILE_CMD_GET_DATA = 0x0206, 0x0207
 FILE_CMD_RM, FILE_CMD_MKDIR = 0x0208, 0x0209
 FILE_CMD_GAME_LIST, FILE_CMD_GAME_RM, FILE_CMD_GAME_SCAN = 0x0210, 0x0211, 0x0212
+FILE_CMD_STORE_INFO = 0x0213          # 플래시 게임 영역 · RAM 묶음 (64)
+STORE_INFO_FMT = "<IIIIHIIIB48sI"
+GAME_WHERE = ("builtin", "SD", "FLASH", "RAM")
 FILE_CMD_SAVE_GET, FILE_CMD_SAVE_PUT, FILE_CMD_SAVE_DEL = 0x0218, 0x0219, 0x021A
 
 #-- 게임 (62, docs/62-game-commands.md · 펌웨어 cmd_game.h)
@@ -249,13 +252,13 @@ def parse_version(d):
 
 
 #-- 60 장치 공통: 펌웨어 cmd_dev.h 의 dev_info_t · dev_ping_t 와 맞아야 한다 (packed). 뒤에 더하기만 한다
-DEV_INFO_FMT = "<HH8s32s32s16sHHHBBHHII32sIHHHHIIII"
-DEV_INFO_SZ  = struct.calcsize(DEV_INFO_FMT)      # 172
+DEV_INFO_FMT = "<HI8s32s32s16sHHHBBHHII32sIHHHHIIII"
+DEV_INFO_SZ  = struct.calcsize(DEV_INFO_FMT)      # 174 (proto 2: flags u32)
 DEV_INFO_KEYS = ("proto", "flags", "uid", "model", "version", "runtime_rev", "api", "screen_w", "screen_h",
                  "fps", "battery", "game_count", "game_builtin", "sd_total_kb", "sd_free_kb", "cur_game",
                  "uptime_ms", "max_data", "lua_heap_kb", "lua_sram_kb", "rsv", "lfs_total_kb", "lfs_free_kb",
                  "asset_ver", "asset_crc")
-DEV_PING_FMT = "<HII"
+DEV_PING_FMT = "<III"                             # proto 2: flags u32
 
 
 def flags_str(f):
@@ -273,7 +276,7 @@ def parse_dev_info(d):
 
 
 def parse_ping(d):
-  return dict(zip(("flags", "uptime_ms", "event_seq"), struct.unpack(DEV_PING_FMT, d[:10])))
+  return dict(zip(("flags", "uptime_ms", "event_seq"), struct.unpack(DEV_PING_FMT, d[:12])))
 
 
 def parse_event(p):
@@ -300,6 +303,21 @@ def parse_event(p):
   if code == 4 and len(d) >= 7:
     out["gen"], out["count"] = struct.unpack("<IH", d[1:7])
   return out
+
+
+def parse_store_info(d):
+  k = ("flash_total", "flash_free", "flash_max", "block", "flash_games", "stage_max", "ram_max", "ram_used", "ram_loaded",
+       "ram_dir", "last_ms")
+  out = dict(zip(k, struct.unpack(STORE_INFO_FMT, d[:struct.calcsize(STORE_INFO_FMT)])))
+  out["ram_dir"] = _z(out["ram_dir"])
+  return out
+
+
+def store_need(sizes):
+  """플래시 한 판에 드는 바이트 (펌웨어 storeNeed 와 같은 식, 64 KB 단위)"""
+  al = lambda v, a: (v + a - 1) // a * a
+  n = al(96 + 68 * len(sizes), 4096) + sum(al(s + 1, 4) for s in sizes)
+  return al(n, 65536)
 
 
 def parse_mirror_stat(d):

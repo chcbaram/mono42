@@ -10,7 +10,7 @@ xiao 의 MOD_LIST · PARAM · STREAM 은 필요해지면 더한다.
 
 | | |
 |---|---|
-| `DEV_INFO` 0x0100 | 기기가 자기를 알린다: 판 · 런타임 · 게임 수 · SD · lfs · 자산 · 배터리 · 도는 게임 (172 B) |
+| `DEV_INFO` 0x0100 | 기기가 자기를 알린다: 판 · 런타임 · 게임 수 · SD · lfs · 자산 · 배터리 · 도는 게임 (174 B) |
 | `PING` 0x0101 | studio 가 1 초마다 보낸다. **3 초 안에 받았으면 「연결됨」** → 런처 상단 바 studio 아이콘 (사용자 결정, 전에는 CDC 1 DTR) |
 | `DEV_EVENT` 0x0130 | 요청 없이 보드 → PC (TYPE EVENT): 게임 시작 · 끝, SD 꽂음 · 뺌, 게임 목록 바뀜 |
 | 번호 대역 | 0x01xx 장치 · 0x02xx 파일 (61) · 0x03xx 게임 (62). 모르는 0x01xx 는 `ERR_CMD_NO_CMD` |
@@ -50,31 +50,31 @@ cmd 스레드 (cmd_m.c)
 
 ## 3. 명령
 
-### DEV_INFO 0x0100 — 요청 DATA 없음, 응답 172 B
+### DEV_INFO 0x0100 — 요청 DATA 없음, 응답 174 B (proto 2)
 
 | 자리 | 형 | 이름 | |
 |---|---|---|---|
-| 0 | u16 | proto | 1 |
-| 2 | u16 | flags | 아래 표 |
-| 4 | u8[8] | uid | 플래시 고유 ID |
-| 12 | char[32] | model | "MONO42" |
-| 44 | char[32] | version | "V261219R49" |
-| 76 | char[16] | runtime_rev | studio 런타임 커밋 ("82b1d2d") |
-| 92 | u16 | api | `M42_API_VERSION` |
-| 94 | u16 · u16 | screen_w · screen_h | 400 · 300 |
-| 98 | u8 | fps | 27 |
-| 99 | u8 | battery | % , 0xFF = 모름 |
-| 100 | u16 · u16 | game_count · game_builtin | 전체 · 내장 |
-| 104 | u32 · u32 | sd_total_kb · sd_free_kb | SD 없으면 0. 빈 양은 5 초 캐시 (SD 를 꽂고 빼면 다시) |
-| 112 | char[32] | cur_game | 도는 게임 id, 없으면 "" |
-| 144 | u32 | uptime_ms | |
-| 148 | u16 | max_data | PC → 보드 DATA 최대 |
-| 150 | u16 · u16 | lua_heap_kb · lua_sram_kb | 1024 · 152 |
-| 154 | u16 | rsv | |
-| 156 | u32 · u32 | lfs_total_kb · lfs_free_kb | 내장 저장 · 설정 자리 |
-| 164 | u32 · u32 | asset_ver · asset_crc | 자산 (M42A) 머리, 없으면 0 |
+| 0 | u16 | proto | 2 (64 에서 flags 를 u32 로 넓히며 올림. 1 = flags u16 · 172 B) |
+| 2 | u32 | flags | 아래 표 |
+| 6 | u8[8] | uid | 플래시 고유 ID |
+| 14 | char[32] | model | "MONO42" |
+| 46 | char[32] | version | "V261219R49" |
+| 78 | char[16] | runtime_rev | studio 런타임 커밋 ("82b1d2d") |
+| 94 | u16 | api | `M42_API_VERSION` |
+| 96 | u16 · u16 | screen_w · screen_h | 400 · 300 |
+| 100 | u8 | fps | 27 |
+| 101 | u8 | battery | % , 0xFF = 모름 |
+| 102 | u16 · u16 | game_count · game_builtin | 전체 · 내장 |
+| 106 | u32 · u32 | sd_total_kb · sd_free_kb | SD 없으면 0. 빈 양은 5 초 캐시 (SD 를 꽂고 빼면 다시) |
+| 114 | char[32] | cur_game | 도는 게임 id, 없으면 "" |
+| 146 | u32 | uptime_ms | |
+| 150 | u16 | max_data | PC → 보드 DATA 최대 |
+| 152 | u16 · u16 | lua_heap_kb · lua_sram_kb | 1024 · 152 |
+| 156 | u16 | rsv | |
+| 158 | u32 · u32 | lfs_total_kb · lfs_free_kb | 내장 저장 · 설정 자리 |
+| 166 | u32 · u32 | asset_ver · asset_crc | 자산 (M42A) 머리, 없으면 0 |
 
-구조는 **뒤에 더하기만** 한다. PC 는 172 B 보다 길면 앞 172 B 만 읽는다.
+구조는 **뒤에 더하기만** 한다. PC 는 174 B 보다 길면 앞 174 B 만 읽는다. proto 가 2 가 아니면 옛 펌웨어 — 업데이트를 권한다.
 
 | flags 비트 | 이름 | |
 |---|---|---|
@@ -82,14 +82,14 @@ cmd 스레드 (cmd_m.c)
 | 1 | FW_UPDATE | 부트 · 업데이트 명령을 받는다 |
 | 2 | FILES | 61 파일 명령 — V261219R2 (61) 부터 1 |
 | 3 | GAME | 62 게임 명령 — 62 까지 0 |
-| 4 | SD_READY | |
-| 5 | GAME_RUNNING | |
-| 6 | CHARGING | |
-| 7 | HOST | PING 을 3 초 안에 받았다 |
+| 6 | SD_READY | |
+| 7 | GAME_RUNNING | |
+| 8 | CHARGING | |
+| 9 | HOST | PING 을 3 초 안에 받았다 |
 
-### PING 0x0101 — 요청 DATA 없음, 응답 10 B
+### PING 0x0101 — 요청 DATA 없음, 응답 12 B (proto 2)
 
-`flags u16 · uptime_ms u32 · event_seq u32`. 받으면 3 초 동안 「연결됨」.
+`flags u32 · uptime_ms u32 · event_seq u32` (flags 는 DEV_INFO 와 같다. proto 1 은 u16 · 10 B). 받으면 3 초 동안 「연결됨」.
 studio 는 CDC 1 을 열어 둔 동안 1 초마다 보낸다. 포트를 열기만 하고 PING 이 없으면 (download.py 등) 아이콘은 켜지지 않는다.
 
 ### TIME_SET 0x0102 (61 에서 더함)
@@ -126,7 +126,7 @@ studio 세션에 「더 필요한 명령」 을 물어 받은 것. 번호 · 형
 ```
 $ python3 tools/dev.py info
 port      : /dev/cu.usbmodem1412103, 172 B, 2.6 ms
-proto     : 1, flags 0x0012 (FW_UPDATE SD_READY)
+proto     : 2, flags 0x00000012 (FW_UPDATE SD_READY)
 model     : MONO42 V261219R49
 runtime   : 82b1d2d, api 1, 400x300 27 fps, lua heap 1024 KB (sram 152)
 games     : 10 (builtin 7), running ''

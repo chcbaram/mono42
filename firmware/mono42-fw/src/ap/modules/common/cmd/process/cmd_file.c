@@ -5,6 +5,8 @@
 #include "service/storage/storage.h"
 #include "ff.h"
 #include "ui/app/game/gb/gb_game.h"
+#include "ui/app/game/m42/m42_store.h"
+#include "psram.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -140,6 +142,14 @@ static void sendResp(cmd_t *p_cmd, uint16_t err, uint8_t *p_data, uint32_t len)
   cmdSendResp(p_cmd, p_cmd->packet.cmd, err, p_data, len);
 }
 
+// 플래시 · RAM 저장소가 바뀌면 조용해지기를 기다리지 않고 바로 다시 읽는다 (64)
+static void rescanNow(void)
+{
+  rescan_req = false;
+  rescan_cnt++;
+  gameRescan();
+}
+
 // 도는 게임의 SD 폴더 ("/games/<dir>"). 없거나 내장이면 false
 static bool runningDir(char *out, size_t n)
 {
@@ -149,7 +159,7 @@ static bool runningDir(char *out, size_t n)
   if (!g_st.is_running)
     return false;
   gameListLock();
-  i = gameFind(g_st.id);
+  i = gameRunningIndex();                           // id 로 찾으면 같은 id 의 내장판이 먼저 나온다 (64)
   gameListUnlock();
   if (i < 0 || !gameItem(i, &g_run_item) || g_run_item.where != GAME_SD)
     return false;
@@ -213,6 +223,129 @@ static uint16_t sdCheck(void)
 }
 
 
+// ── 플래시 · RAM 게임 자리 (64) — /flash/games/<폴더>/… · /ram/games/<폴더>/… ──
+
+static char     st_dir[STORE_DIR_MAX] PSRAM_BSS, st_rel[STORAGE_PATH_MAX] PSRAM_BSS;
+static char     ls_name[STORE_FILES_MAX + 1][STORE_NAME_MAX] PSRAM_BSS;   // LS 한 단계 (이름 · 크기 · 폴더)
+static uint32_t ls_size[STORE_FILES_MAX + 1] PSRAM_BSS;
+static uint8_t  ls_dir[STORE_FILES_MAX + 1] PSRAM_BSS;
+
+static int lsAdd(int n, const char *name, size_t nl, uint32_t size, bool is_dir)
+{
+  if (n > STORE_FILES_MAX || nl >= STORE_NAME_MAX)
+    return n;
+  for (int i = 0; i < n; i++)
+    if (ls_dir[i] == is_dir && strlen(ls_name[i]) == nl && memcmp(ls_name[i], name, nl) == 0)
+      return n;                                     // 같은 하위 폴더
+  memcpy(ls_name[n], name, nl);
+  ls_name[n][nl] = 0;
+  ls_size[n]     = size;
+  ls_dir[n]      = is_dir;
+  return n + 1;
+}
+
+// path 의 한 단계 아래. 없으면 -1
+static int storeLsBuild(game_where_t where)
+{
+  int n = 0, g;
+
+  storeLock();
+  if (strcmp(st_rel, "-") == 0)
+    n = lsAdd(n, "games", 5, 0, true);
+  else if (strcmp(st_rel, "?") == 0)
+    n = -1;
+  else if (st_dir[0] == 0)
+  {
+    for (g = 0; g < storeCount(where); g++)
+      n = lsAdd(n, storeDir(where, g), strlen(storeDir(where, g)), 0, true);
+  }
+  else if ((g = storeFind(where, st_dir)) < 0)
+    n = -1;
+  else
+  {
+    size_t            pl = strlen(st_rel);
+    store_file_view_t v;
+    bool              any = pl == 0;
+
+    for (int k = 0; k < storeFileCount(where, g); k++)
+    {
+      const char *rest, *slash;
+      storeFile(where, g, k, &v);
+      if (pl > 0 && (strncmp(v.name, st_rel, pl) != 0 || v.name[pl] != '/'))
+        continue;
+      any   = true;
+      rest  = v.name + (pl > 0 ? pl + 1 : 0);
+      slash = strchr(rest, '/');
+      n     = slash ? lsAdd(n, rest, (size_t)(slash - rest), 0, true) : lsAdd(n, rest, strlen(rest), v.size, false);
+    }
+    if (!any)
+      n = -1;
+  }
+  storeUnlock();
+  return n;
+}
+
+static void storeLs(cmd_t *p_cmd, game_where_t where, uint16_t start)
+{
+  int      n = storeLsBuild(where);
+  uint16_t count = 0;
+  uint32_t w = 5;
+  uint8_t  more = 0;
+
+  if (n < 0)
+    return sendResp(p_cmd, ERR_FILE_NOT_FOUND, NULL, 0);
+  for (int i = start; i < n; i++)
+  {
+    uint32_t nl = strlen(ls_name[i]);
+    if (w + 10 + nl > sizeof(resp))
+    {
+      more = 1;
+      break;
+    }
+    resp[w] = ls_dir[i];
+    wr32(&resp[w + 1], ls_size[i]);
+    wr16(&resp[w + 5], 0);
+    wr16(&resp[w + 7], 0);
+    resp[w + 9] = (uint8_t)nl;
+    memcpy(&resp[w + 10], ls_name[i], nl);
+    w += 10 + nl;
+    count++;
+  }
+  wr16(&resp[0], start);
+  wr16(&resp[2], count);
+  resp[4] = more;
+  sendResp(p_cmd, CMD_OK, resp, w);
+}
+
+// 파일 하나 (잠금 안). 없으면 false
+static bool storeFileOf(game_where_t where, store_file_view_t *v)
+{
+  int g = storeFind(where, st_dir);
+  return st_dir[0] != 0 && st_rel[0] != 0 && g >= 0 && storeFileFind(where, g, st_rel, v);
+}
+
+static void storeInfoCmd(cmd_t *p_cmd)
+{
+  store_info_t      in;
+  store_info_wire_t w;
+
+  storeGetInfo(&in);
+  memset(&w, 0, sizeof(w));
+  w.flash_total = in.flash_total;
+  w.flash_free  = in.flash_free;
+  w.flash_max   = in.flash_max;
+  w.block       = STORE_BLOCK;
+  w.flash_games = in.flash_games;
+  w.stage_max   = in.stage_max;
+  w.ram_max     = in.ram_max;
+  w.ram_used    = in.ram_used;
+  w.ram_loaded  = in.ram_loaded;
+  snprintf(w.ram_dir, sizeof(w.ram_dir), "%s", in.ram_dir);
+  w.last_ms     = in.last_ms;
+  sendResp(p_cmd, CMD_OK, (uint8_t *)&w, sizeof(w));
+}
+
+
 // ── SD 파일 ──
 
 // LS: [start u16][path] → [start u16][count u16][more u8] + 칸 [attr u8][size u32][fdate u16][ftime u16][nlen u8][name]
@@ -226,11 +359,15 @@ static void fileLs(cmd_t *p_cmd)
   uint8_t       more = 0;
   FRESULT       fr;
 
+  game_where_t  where;
+
   if (pkt->length < 3 || !argStr(pkt, 2, path, sizeof(path)) || (path[0] != '/'))
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+  start = rd16(&pkt->data[0]);
+  if (storePath(path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+    return storeLs(p_cmd, where, start);
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
-  start = rd16(&pkt->data[0]);
   fr    = f_opendir(&dir, path);
   if (fr != FR_OK)
     return sendResp(p_cmd, frErr(fr), NULL, 0);
@@ -270,8 +407,24 @@ static void fileCrc(cmd_t *p_cmd)
   UINT     n;
   FRESULT  fr;
 
+  game_where_t where;
+
   if (!argStr(&p_cmd->packet, 0, path, sizeof(path)) || !pathOk(path))
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+  if (storePath(path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+  {
+    store_file_view_t v;
+    bool              ok;
+    storeLock();
+    ok = storeFileOf(where, &v);
+    if (ok)
+    {
+      wr32(&resp[0], v.size);
+      wr32(&resp[4], v.crc);
+    }
+    storeUnlock();
+    return sendResp(p_cmd, ok ? CMD_OK : ERR_FILE_NOT_FOUND, ok ? resp : NULL, ok ? 8 : 0);
+  }
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
   if ((buf = memMalloc(CRC_CHUNK)) == NULL)
@@ -303,16 +456,28 @@ static void filePutBegin(cmd_t *p_cmd)
 
   if (pkt->length < 9 || !argStr(pkt, 8, path, sizeof(path)) || !pathOk(path))
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+  game_where_t  where;
+
   size = rd32(&pkt->data[0]);
-  if (size > FILE_PUT_MAX)
+  if (storePath(path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+  {
+    if (st_dir[0] == 0 || st_rel[0] == 0 || strcmp(st_rel, "-") == 0 || strcmp(st_rel, "?") == 0)
+      return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+    if (size > (where == GAME_FLASH ? STORE_STAGE_MAX : STORE_RAM_MAX))   // 자리 문제 — studio 가 「넣을 수 없다」 로 (64)
+      return sendResp(p_cmd, ERR_FILE_NO_SPACE, NULL, 0);
+  }
+  else if (size > FILE_PUT_MAX)
     return sendResp(p_cmd, ERR_FILE_NO_MEM, NULL, 0);
-  if (sdCheck() != CMD_OK)
-    return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
-  if (isRunningPath(path))
-    return sendResp(p_cmd, ERR_FILE_GAME_RUNNING, NULL, 0);
+  else
+  {
+    if (sdCheck() != CMD_OK)
+      return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
+    if (isRunningPath(path))
+      return sendResp(p_cmd, ERR_FILE_GAME_RUNNING, NULL, 0);
+  }
 
   xferDrop(&put);                                   // 앞의 것은 버린다
-  if ((put.buf = memMalloc(size ? size : 1)) == NULL)
+  if ((put.buf = memMalloc(size + 1)) == NULL)       // 플래시 · RAM 은 끝에 0 을 하나 더 (Lua 소스)
     return sendResp(p_cmd, ERR_FILE_NO_MEM, NULL, 0);
   put.is_open = true;
   put.size    = size;
@@ -357,6 +522,8 @@ static void filePutEnd(cmd_t *p_cmd)
   FATFS   *p_fs;
   DWORD    free_clust;
 
+  game_where_t where;
+
   if (!put.is_open)
     return sendResp(p_cmd, ERR_FILE_NO_SESSION, NULL, 0);
   crc = crcUpdate(0, put.buf, put.size);
@@ -364,6 +531,28 @@ static void filePutEnd(cmd_t *p_cmd)
     err = ERR_FILE_BAD_ARG;
   else if (crc != put.crc)
     err = ERR_FILE_CRC;
+  else if (storePath(put.path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+  {
+    bool     commit;
+    uint32_t ms;
+    uint8_t *buf = put.buf;
+
+    put.buf = NULL;                                 // 버퍼는 저장소가 가져간다
+    err = storeStagePut(where, st_dir, st_rel, buf, put.size, crc, &commit, &ms);
+    if (err == CMD_OK)
+    {
+      put_cnt++;
+      put_bytes += put.size;
+      put_ms     = commit ? ms : millis() - put.t0;
+      wr32(&resp[0], put.size);
+      wr32(&resp[4], crc);
+      wr32(&resp[8], put_ms);
+    }
+    if (commit)
+      rescanNow();                                  // 바로 다시 읽는다 — 이어 오는 RUN 이 새 목록을 보게
+    xferDrop(&put);
+    return sendResp(p_cmd, err, err == CMD_OK ? resp : NULL, err == CMD_OK ? 12 : 0);
+  }
   else if (sdCheck() != CMD_OK)
     err = ERR_FILE_NO_SD;
   else if (isRunningPath(put.path))
@@ -404,8 +593,30 @@ static void fileGetBegin(cmd_t *p_cmd)
   uint32_t len;
   FRESULT  fr;
 
+  game_where_t where;
+
   if (!argStr(&p_cmd->packet, 0, path, sizeof(path)) || !pathOk(path))
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+  if (storePath(path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+  {
+    store_file_view_t v;
+    uint16_t          err = CMD_OK;
+
+    xferDrop(&get);
+    storeLock();
+    if (!storeFileOf(where, &v))
+      err = ERR_FILE_NOT_FOUND;
+    else if ((get.buf = memMalloc(v.size ? v.size : 1)) == NULL)
+      err = ERR_FILE_NO_MEM;
+    else
+      memcpy(get.buf, v.data, v.size);
+    storeUnlock();
+    if (err != CMD_OK)
+      return sendResp(p_cmd, err, NULL, 0);
+    len = v.size;
+  }
+  else
+  {
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
   xferDrop(&get);
@@ -418,6 +629,7 @@ static void fileGetBegin(cmd_t *p_cmd)
   {
     xferDrop(&get);
     return sendResp(p_cmd, ERR_FILE_IO, NULL, 0);
+  }
   }
   get.is_open = true;
   get.size    = len;
@@ -505,9 +717,24 @@ static void fileRm(cmd_t *p_cmd)
   char          path[STORAGE_PATH_MAX];
   FRESULT       fr;
 
+  game_where_t  where;
+
   if (pkt->length < 2 || !argStr(pkt, 1, path, sizeof(path)) || !pathOk(path) || strlen(path) < 2 ||
       strcasecmp(path, GAMES_DIR) == 0)
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+  if (storePath(path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+  {
+    uint16_t err;
+    if (st_dir[0] == 0 || strcmp(st_rel, "-") == 0 || strcmp(st_rel, "?") == 0)
+      err = ERR_FILE_BAD_ARG;                       // 뿌리 · games 는 지우지 않는다
+    else if (st_rel[0] == 0)                        // 게임 폴더 — 폴더째 (b0) 일 때만 바로 지운다
+      err = (pkt->data[0] & 1) ? storeRemove(where, st_dir) : ERR_FILE_NOT_EMPTY;
+    else                                            // 파일 하나 — 다음 cart.json 확정에서 빠진다
+      err = storeStageRm(where, st_dir, st_rel);
+    if (err == CMD_OK && st_rel[0] == 0)
+      rescanNow();
+    return sendResp(p_cmd, err, NULL, 0);
+  }
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
   if (isRunningPath(path))
@@ -523,8 +750,12 @@ static void fileMkdir(cmd_t *p_cmd)
   char    path[STORAGE_PATH_MAX + 1];
   FRESULT fr;
 
+  game_where_t where;
+
   if (!argStr(&p_cmd->packet, 0, path, sizeof(path) - 1) || !pathOk(path))
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
+  if (storePath(path, &where, st_dir, sizeof(st_dir), st_rel, sizeof(st_rel)))
+    return sendResp(p_cmd, CMD_OK, NULL, 0);        // 플래시 · RAM 은 폴더가 따로 없다 (파일 경로가 곧 폴더)
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
   strcat(path, "/");
@@ -557,8 +788,10 @@ static void gameList(cmd_t *p_cmd)
   if (p_cmd->packet.length < 2)
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
   start = rd16(&p_cmd->packet.data[0]);
-  gameGetStatus(&g_st);
+  int run;
+
   gameListLock();                                   // 쪽 사이에 목록이 바뀌면 gen 이 달라진다 — PC 가 처음부터
+  run   = gameRunningIndex();
   gen   = gameListGen();
   total = (uint16_t)gameCount();
   for (int i = start; i < total; i++)
@@ -571,7 +804,7 @@ static void gameList(cmd_t *p_cmd)
     if (w + need > sizeof(resp))
       break;
     resp[w]     = (uint8_t)p_it->where;
-    resp[w + 1] = (p_it->save_size >= 0 ? 1 : 0) | (g_st.is_running && strcmp(g_st.id, p_it->id) == 0 ? 2 : 0);
+    resp[w + 1] = (p_it->save_size >= 0 ? 1 : 0) | (i == run ? 2 : 0);
     wr32(&resp[w + 2], p_it->size);
     wr32(&resp[w + 6], p_it->save_size >= 0 ? (uint32_t)p_it->save_size : 0);
     w = putStr(w + 10, p_it->id);
@@ -599,7 +832,17 @@ static bool findItem(const char *id, game_item_t *p_it)
   return i >= 0 && gameItem(i, p_it) && strcmp(p_it->id, id) == 0;
 }
 
-// GAME_RM: [flags u8 (b0 저장 남김)][id]
+static bool findItemWhere(const char *id, game_where_t where, game_item_t *p_it)
+{
+  int i;
+
+  gameListLock();
+  i = gameFindWhere(id, where);
+  gameListUnlock();
+  return i >= 0 && gameItem(i, p_it) && strcmp(p_it->id, id) == 0;
+}
+
+// GAME_RM: [flags u8 (b0 저장 남김)][id][0][where u8 (있으면, 64)]
 static void gameRm(cmd_t *p_cmd)
 {
   cmd_packet_t *pkt = &p_cmd->packet;
@@ -608,13 +851,27 @@ static void gameRm(cmd_t *p_cmd)
   char          path[STORAGE_PATH_MAX];
   FRESULT       fr;
 
+  game_where_t  where = GAME_WHERE_ANY;
+  uint32_t      il;
+
   if (pkt->length < 2 || !argStr(pkt, 1, id, sizeof(id)))
     return sendResp(p_cmd, ERR_FILE_BAD_ARG, NULL, 0);
-  if (!findItem(id, p_it))
+  il = 1 + strlen(id) + 1;                          // [flags][id][0][where u8] — where 는 있으면 (64)
+  if (pkt->length > il)
+    where = (game_where_t)pkt->data[il];
+  if (!findItemWhere(id, where, p_it))
     return sendResp(p_cmd, ERR_FILE_NOT_FOUND, NULL, 0);
   if (p_it->where == GAME_BUILTIN)
     return sendResp(p_cmd, ERR_FILE_BUILTIN, NULL, 0);
-  if (isRunningId(id))
+  if (p_it->where == GAME_FLASH || p_it->where == GAME_RAM)
+  {
+    uint16_t err = storeRemove(p_it->where, p_it->dir);
+    if (err == CMD_OK && p_it->where == GAME_FLASH && !(pkt->data[0] & 1))
+      gameSaveDel(id);                              // lfs save/<id>.m42 (같은 id 의 내장 게임과 같이 쓰는 자리)
+    rescanNow();
+    return sendResp(p_cmd, err, NULL, 0);
+  }
+  if (gameRunningAt(p_it->where, p_it->dir))
     return sendResp(p_cmd, ERR_FILE_GAME_RUNNING, NULL, 0);
   if (sdCheck() != CMD_OK)
     return sendResp(p_cmd, ERR_FILE_NO_SD, NULL, 0);
@@ -749,6 +1006,7 @@ bool cmdFileProcess(cmd_t *p_cmd)
     case FILE_CMD_GAME_LIST:  gameList(p_cmd);     break;
     case FILE_CMD_GAME_RM:    gameRm(p_cmd);       break;
     case FILE_CMD_GAME_SCAN:  gameScan(p_cmd);     break;
+    case FILE_CMD_STORE_INFO: storeInfoCmd(p_cmd); break;
     case FILE_CMD_SAVE_GET:   saveGet(p_cmd);      break;
     case FILE_CMD_SAVE_PUT:   savePut(p_cmd);      break;
     case FILE_CMD_SAVE_DEL:   saveDel(p_cmd);      break;
@@ -777,6 +1035,7 @@ void cmdFileUpdate(void)
   if ((pre_dtr && !dtr) || (get.is_open && millis() - get.last_ms > FILE_IDLE_MS))
     xferDrop(&get);
   pre_dtr = dtr;
+  storeStageUpdate();
 
   if (rescan_req && millis() - rescan_ms >= RESCAN_QUIET_MS && !put.is_open)
   {

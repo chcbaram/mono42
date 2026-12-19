@@ -55,10 +55,10 @@ bool cmdDevIsHostAlive(void)
   return is_pinged && millis() - ping_ms < HOST_ALIVE_MS;
 }
 
-static uint16_t devFlags(void)
+static uint32_t devFlags(void)
 {
   game_status_t st;
-  uint16_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME | DEV_FLAG_INPUT | DEV_FLAG_MIRROR;
+  uint32_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME | DEV_FLAG_INPUT | DEV_FLAG_MIRROR | DEV_FLAG_FLASH_GAMES | DEV_FLAG_RAM_RUN;
 
   gameGetStatus(&st);
   if (storageIsReady())                          f |= DEV_FLAG_SD_READY;
@@ -285,7 +285,7 @@ void cliDev(cli_args_t *args)
 
     devInfoMake(&info);
     cliPrintf("size     : %d B, made in %d us (sd free %d us)\n", (int)sizeof(info), (int)(micros() - t0), (int)sd_free_us);
-    cliPrintf("proto    : %d, flags 0x%04X\n", info.proto, info.flags);
+    cliPrintf("proto    : %d, flags 0x%08X\n", info.proto, (unsigned)info.flags);
     cliPrintf("uid      : %02X%02X%02X%02X%02X%02X%02X%02X\n", info.uid[0], info.uid[1], info.uid[2], info.uid[3],
               info.uid[4], info.uid[5], info.uid[6], info.uid[7]);
     cliPrintf("model    : %s %s\n", info.model, info.version);

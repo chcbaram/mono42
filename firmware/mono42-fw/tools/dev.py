@@ -41,7 +41,7 @@ def cmd_info(args):
     sys.exit(f"DEV_INFO 오류 {err_str(p['err'])}")
   i = parse_dev_info(p["data"])
   print(f"port      : {port}, {len(p['data'])} B, {ms:.1f} ms")
-  print(f"proto     : {i['proto']}, flags 0x{i['flags']:04X} ({flags_str(i['flags'])})")
+  print(f"proto     : {i['proto']}, flags 0x{i['flags']:08X} ({flags_str(i['flags'])})")
   print(f"uid       : {i['uid']}")
   print(f"model     : {i['model']} {i['version']}")
   print(f"runtime   : {i['runtime_rev']}, api {i['api']}, {i['screen_w']}x{i['screen_h']} {i['fps']} fps, "

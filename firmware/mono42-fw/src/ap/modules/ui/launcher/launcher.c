@@ -43,7 +43,7 @@
 #define VIEW_NVS_NAME   "ui_view"
 #define FILTER_NVS_NAME "ui_filter"
 #define FOLD_NVS_NAME   "ui_fold"
-#define VIS_MAX         64                    // 보이는 게임 (game m42 의 M42_CART_MAX 와 같게)
+#define VIS_MAX         96                    // 보이는 게임 (game m42 의 M42_CART_MAX 와 같게)
 #define ROW_HEAD(sec)   (-1 - (int)(sec))     // 목록 보기 머리줄 (구역마다 음수 하나)
 #define VOLUME_SAVE_MS  3000                  // 볼륨은 조용해진 뒤 한 번만 저장 (33)
 
@@ -77,6 +77,7 @@ typedef enum
 {
   FILTER_ALL = 0,
   FILTER_BUILTIN,
+  FILTER_FLASH,                               // 플래시에 설치한 것 (64)
   FILTER_SD,
   FILTER_GB,
   FILTER_CNT,                                 // FILTER_x - 1 = 구역 (sec_t)
@@ -86,6 +87,7 @@ typedef enum
 typedef enum
 {
   SEC_FW = 0,
+  SEC_FLASH,
   SEC_SD,
   SEC_GB,
   SEC_CNT,
@@ -121,7 +123,7 @@ static page_t   page        = PAGE_HOME;
 static filter_t filter      = FILTER_ALL;
 static int      vis[VIS_MAX];                 // 보이는 게임 (game 목록 번호)
 static int      vis_cnt     = 0;
-static int8_t   rows[VIS_MAX + 2];            // 목록 보기 줄: >= 0 = vis 자리, ROW_HEAD_* = 머리줄
+static int8_t   rows[VIS_MAX + 4];              // 목록 보기 줄: >= 0 = vis 자리, ROW_HEAD_* = 머리줄
 static int      row_cnt     = 0;
 static uint32_t list_gen    = 0xFFFFFFFF;     // 마지막으로 본 gameListGen (다르면 vis 를 다시)
 static char     sel_id[64];                   // 고른 게임 id — 목록이 바뀌어도 그 게임에 머문다
@@ -387,11 +389,11 @@ static void drawAuthor(const game_info_t *g, int x, int y, int max_w)
 // 구역 표 — 이름 오른쪽 (표지 위에 두면 게임 제목을 가린다). SD 게임 = "SD", 게임보이 = "GB" · "GBC", 내장 = 없음
 #define SD_BADGE_GAP    6
 
-static const char *const sec_name[SEC_CNT] = {"내장", "SD 카드", "게임보이"};
+static const char *const sec_name[SEC_CNT] = {"내장", "FLASH", "SD 카드", "게임보이"};
 
 static sec_t secOf(const game_info_t *g)
 {
-  return g->where == GAME_BUILTIN ? SEC_FW : g->kind == GAME_KIND_GB ? SEC_GB : SEC_SD;
+  return g->where == GAME_BUILTIN ? SEC_FW : g->where == GAME_FLASH ? SEC_FLASH : g->kind == GAME_KIND_GB ? SEC_GB : SEC_SD;
 }
 
 static int secCount(sec_t sec)
@@ -411,7 +413,7 @@ static const char *badgeText(const game_info_t *g)
 {
   sec_t sec = secOf(g);
 
-  return sec == SEC_SD ? "SD" : sec == SEC_GB ? g->version : NULL;
+  return sec == SEC_SD ? "SD" : sec == SEC_FLASH ? "FLASH" : sec == SEC_GB ? g->version : NULL;
 }
 
 static int badgeWidth(const game_info_t *g)
@@ -442,10 +444,13 @@ static void drawEmpty(void)
     msg = "SD 카드에 게임이 없습니다";
   else if (filter == FILTER_GB)
     msg = "게임보이 롬이 없습니다";
+  else if (filter == FILTER_FLASH)
+    msg = "FLASH 에 설치한 게임이 없습니다";
   else
     msg = "게임이 없습니다";
   sub = filter == FILTER_ALL ? "SD 카드의 /games/<이름>/cart.json" :
-        filter == FILTER_GB  ? "SD 카드의 /roms/gb/*.gb, *.gbc" : "START 메뉴 > 보기 에서 바꿉니다";
+        filter == FILTER_GB  ? "SD 카드의 /roms/gb/*.gb, *.gbc" :
+        filter == FILTER_FLASH ? "Studio 에서 대상 FLASH 로 설치" : "START 메뉴 > 보기 에서 바꿉니다";
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, msg)) / 2, 120, GFX_FONT_TEXT, GFX_BLACK, msg);
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, sub)) / 2, 148, GFX_FONT_TEXT, GFX_BLACK, sub);
 
@@ -659,7 +664,7 @@ static void drawLoading(const char *str)
   gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, msg)) / 2, y + 36, GFX_FONT_TEXT, GFX_BLACK, msg);
 }
 
-static const char *const filter_name[FILTER_CNT] = {"전체", "내장", "SD 카드", "게임보이"};
+static const char *const filter_name[FILTER_CNT] = {"전체", "내장", "FLASH", "SD 카드", "게임보이"};
 
 static void draw(void)
 {
@@ -842,7 +847,7 @@ static void listMove(int d)
 static void visBuild(void)
 {
   int  n       = gameCount();
-  bool is_head = filter == FILTER_ALL && gameCountWhere(GAME_SD) > 0;   // SD 게임 · 롬이 있을 때만 구역을 나눈다
+  bool is_head = filter == FILTER_ALL && gameCount() > gameCountWhere(GAME_BUILTIN);   // 내장 밖 게임이 있을 때만 구역을 나눈다
   int  pre_w   = -1;
   int  found   = -1;
 
@@ -1129,7 +1134,8 @@ void cliCmd(cli_args_t *args)
   {
     cliPrintf("enable   : %s\n", is_enable ? "on" : "off");
     cliPrintf("page     : %s, view %s, filter %s\n", page_name[page], view == VIEW_CARD ? "card" : "list",
-              filter == FILTER_ALL ? "all" : filter == FILTER_BUILTIN ? "fw" : filter == FILTER_SD ? "sd" : "gb");
+              filter == FILTER_ALL ? "all" : filter == FILTER_BUILTIN ? "fw" : filter == FILTER_FLASH ? "flash" :
+              filter == FILTER_SD ? "sd" : "gb");
     gameListLock();
     cliPrintf("game     : %d / %d %s (all %d, list gen %d)\n", sel + 1, vis_cnt, vis_cnt ? visInfo(sel)->id : "-",
               gameCount(), (int)list_gen);
@@ -1148,14 +1154,15 @@ void cliCmd(cli_args_t *args)
   }
   if (args->argc == 2 && args->isStr(0, "filter"))
   {
-    filterSet(args->isStr(1, "fw") ? FILTER_BUILTIN : args->isStr(1, "sd") ? FILTER_SD : args->isStr(1, "gb") ? FILTER_GB : FILTER_ALL);
+    filterSet(args->isStr(1, "fw") ? FILTER_BUILTIN : args->isStr(1, "flash") ? FILTER_FLASH : args->isStr(1, "sd") ? FILTER_SD :
+              args->isStr(1, "gb") ? FILTER_GB : FILTER_ALL);
     is_dirty = true;
     cliPrintf("filter %s\n", filter_name[filter]);
     return;
   }
   cliPrintf("launcher info\n");
   cliPrintf("launcher view card|list\n");
-  cliPrintf("launcher filter all|fw|sd|gb\n");
+  cliPrintf("launcher filter all|fw|flash|sd|gb\n");
 }
 #endif
 

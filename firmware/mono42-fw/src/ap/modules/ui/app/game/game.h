@@ -30,6 +30,9 @@ typedef enum
 {
   GAME_BUILTIN = 0,                                          // 펌웨어에 박은 것
   GAME_SD,                                                   // SD /games/<폴더>/
+  GAME_FLASH,                                                // 플래시 게임 영역에 설치한 것 (64, m42_store)
+  GAME_RAM,                                                  // PSRAM 에 올린 임시 실행 (64) — 목록에 없다
+  GAME_WHERE_ANY = 0xFF,                                     // 찾기 · 실행에서 「어디든」 (목록 순서: 내장 → 플래시 → SD)
 } game_where_t;
 
 typedef enum
@@ -49,15 +52,19 @@ typedef struct
 } game_info_t;
 
 
-int                gameCount(void);                          // 내장 + SD
+int                gameCount(void);                          // 내장 + 플래시 + SD (RAM 은 빼고)
 int                gameCountWhere(game_where_t where);
 uint32_t           gameListGen(void);                        // 목록이 바뀔 때마다 +1
 void               gameListLock(void);
 void               gameListUnlock(void);
 void               gameRescan(void);                         // SD 를 다시 읽어 달라고 (게임 스레드가 놀 때)
 const game_info_t *gameGetInfo(int i);
-int                gameFind(const char *id);                 // 없으면 -1
+int                gameFind(const char *id);                 // 없으면 -1 (목록 순서로 처음 것)
+int                gameFindWhere(const char *id, game_where_t where);   // where 의 것만. GAME_RAM = RAM 묶음 (목록 밖 번호)
 bool               gameRun(int i);                           // 요청만 하고 돌아온다. 바쁘면 false
+bool               gameRunningAt(game_where_t where, const char *dir);  // 도는 게임이 where 의 그 폴더인가 (64)
+int                gameRunningIndex(void);                               // 도는 게임의 목록 번호 (-1 = 없음, RAM 묶음 = 목록 밖 번호)
+bool               gameRescanBusy(void);                                 // 목록 다시 읽기가 남았거나 도는 중 (64)
 bool               gameIsRunning(void);                      // 요청부터 끝날 때까지
 void               gameStop(void);                           // 끝날 때까지 기다린다 (최대 3 초)
 // 장치 프로토콜 (60) 이 PC 에 알리는 것

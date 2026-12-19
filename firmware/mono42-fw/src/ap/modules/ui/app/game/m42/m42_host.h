@@ -36,13 +36,14 @@ typedef struct
 } m42_cart_t;
 
 // 목록 한 칸 (m42_cart.c, 53). 내장은 builtin 의 글자를, SD 는 자기 안의 s_* 를 info 가 가리킨다
-#define M42_CART_MAX      64                  // 내장 + SD
+#define M42_CART_MAX      96                  // 내장 + 플래시 + SD
+#define M42_ENT_RAM       M42_CART_MAX        // RAM 실행 게임의 번호 (목록 밖, 64)
 #define M42_ENT_STR       64
 
 typedef struct
 {
   game_info_t       info;
-  const m42_cart_t *builtin;                  // NULL = SD
+  const m42_cart_t *builtin;                  // NULL = SD. 플래시 · RAM 은 아래 s_cart (파일 표로 바로 읽는다, 64)
   char              dir[M42_ENT_STR];         // SD /games/<dir>/ (내장은 id — 저장 자리)
   char              entry[M42_ENT_STR];       // 진입 파일 (cart.json "entry", 없으면 main.lua)
   char              cover[M42_ENT_STR];       // 카트 표지 (cart.json "cover", 내장은 cover.pbm)
@@ -50,6 +51,8 @@ typedef struct
   char              s_title[M42_ENT_STR];
   char              s_version[16];
   char              s_author[48];
+  m42_cart_t        s_cart;                   // 플래시 · RAM: 표를 옮기면 (memcpy) entFixPtr 가 포인터를 다시 맞춘다
+  m42_file_t       *s_files;                  // 플래시 · RAM: 파일 표 (PSRAM, 목록을 다시 만들 때 바꾼다)
 } m42_ent_t;
 
 
@@ -73,6 +76,7 @@ int     m42EntBuiltinCount(void);
 uint32_t m42EntGen(void);
 const m42_ent_t *m42EntGet(int i);
 int     m42EntFind(const char *id);
+int     m42EntFindWhere(const char *id, game_where_t where);   // GAME_WHERE_ANY = m42EntFind, GAME_RAM = M42_ENT_RAM (64)
 int     m42EntScan(void (*on_swap)(void));   // SD /games 를 다시 읽는다 (on_swap 은 목록을 바꾸는 잠금 안에서). SD 게임 수
 void    m42EntScanInfo(uint32_t *p_ms, int *p_skip);
 void    m42EntOpen(int i, bool can_save);     // reader · writer · stream 이 이 카트를 본다

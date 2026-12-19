@@ -1,5 +1,6 @@
 #include "module.h"
 #include "m42_host.h"
+#include "m42_store.h"
 #include "ui/app/game/game.h"
 #include "ui/app/game/gb/gb_game.h"
 #include "mem.h"
@@ -105,7 +106,9 @@ static volatile req_t   req         = REQ_NONE;
 static volatile bool    is_busy     = false;    // 요청부터 끝날 때까지
 static void            *p_sram_buf  = NULL;     // Lua 힙 SRAM 몫 (관리 구조 포함)
 static volatile bool    rescan_req  = true;     // SD 를 다시 읽는다 (처음 한 번 + gameRescan)
-static char             req_id[M42_ENT_STR];    // 실행할 게임 — 번호는 다시 읽기로 바뀔 수 있어 id 로
+static volatile bool    rescan_run  = false;    // 다시 읽는 중 (gameRescanBusy, 64)
+static char             req_id[M42_ENT_STR];    // 실행할 게임 — 번호는 다시 읽기로 바뀔 수 있어 id · 어디로
+static game_where_t     req_where = GAME_WHERE_ANY;
 static game_status_t    status;                 // 장치 프로토콜 (60) 이 읽는다. 게임 스레드가 바꾸고 cmd 스레드가 읽어
 static critical_section_t status_cs;            // 짧게 잠근다 (두 코어 사이)
 
@@ -132,10 +135,11 @@ static uint32_t         stack_free  = 0;
 static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
 static int              pause_drawn = -1;       // 일시정지 메뉴에 그려 둔 줄 (-1 = 다시 그린다)
 
-static volatile uint8_t cover_state[M42_CART_MAX];
-static uint8_t         *p_cover[M42_CART_MAX];  // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H. 목록이 바뀌어도 다시 쓴다
-static uint32_t         cover_ms[M42_CART_MAX]; // 만드는 데 걸린 시간
-static uint8_t          cover_how[M42_CART_MAX];// 0 찍음 · 1 카트 표지 · 2 SD 에 찍어 둔 것
+// 표지 표는 PSRAM (정적 SRAM 을 늘리면 Lua 몫이 8 KB 단위로 준다)
+static volatile uint8_t cover_state[M42_CART_MAX] PSRAM_BSS;
+static uint8_t         *p_cover[M42_CART_MAX] PSRAM_BSS;  // PSRAM, GAME_COVER_STRIDE x GAME_COVER_H. 목록이 바뀌어도 다시 쓴다
+static uint32_t         cover_ms[M42_CART_MAX] PSRAM_BSS; // 만드는 데 걸린 시간
+static uint8_t          cover_how[M42_CART_MAX] PSRAM_BSS;// 0 찍음 · 1 카트 표지 · 2 SD 에 찍어 둔 것
 
 
 
@@ -144,7 +148,7 @@ bool m42GameModuleInit(void)
 {
   critical_section_init(&status_cs);
   h_req = osSemaphoreNew(1, 0, NULL);
-  if (h_req == NULL || !m42EntInit())
+  if (h_req == NULL || !storeInit() || !m42EntInit())
     return false;
 
 #if CLI_USE(HW_MPOOL)
@@ -337,8 +341,11 @@ int gameCount(void)
 
 int gameCountWhere(game_where_t where)
 {
-  int bi = m42EntBuiltinCount();
-  return where == GAME_BUILTIN ? bi : m42EntCount() - bi;
+  int n = 0;
+
+  for (int i = 0; i < m42EntCount(); i++)
+    n += m42EntGet(i)->info.where == where;
+  return n;
 }
 
 uint32_t gameListGen(void)
@@ -362,6 +369,12 @@ void gameRescan(void)
   osSemaphoreRelease(h_req);
 }
 
+// 다시 읽기가 남았거나 도는 중 — 설치 확정 바로 뒤의 RUN 이 옛 목록을 보지 않게 기다리는 데 쓴다 (64)
+bool gameRescanBusy(void)
+{
+  return rescan_req || rescan_run;
+}
+
 const game_info_t *gameGetInfo(int i)
 {
   const m42_ent_t *e = m42EntGet(i);
@@ -371,6 +384,38 @@ const game_info_t *gameGetInfo(int i)
 int gameFind(const char *id)
 {
   return m42EntFind(id);
+}
+
+int gameFindWhere(const char *id, game_where_t where)
+{
+  return m42EntFindWhere(id, where);
+}
+
+bool gameRunningAt(game_where_t where, const char *dir)
+{
+  const m42_ent_t *e;
+  bool             ret;
+
+  if (!is_busy || req != REQ_PLAY)
+    return false;
+  m42EntLock();
+  e   = m42EntGet(m42EntFindWhere(req_id, req_where));
+  ret = e != NULL && e->info.where == where && strcmp(e->dir, dir) == 0;
+  m42EntUnlock();
+  return ret;
+}
+
+// 같은 id 가 여러 곳 (내장 · 플래시 · SD) 에 있을 수 있어 id 만으로는 어느 것이 도는지 모른다 (64)
+int gameRunningIndex(void)
+{
+  int i;
+
+  if (!is_busy || req != REQ_PLAY)
+    return -1;
+  m42EntLock();
+  i = m42EntFindWhere(req_id, req_where);
+  m42EntUnlock();
+  return i;
 }
 
 static game_synth_t *volatile synth_req = NULL;
@@ -434,6 +479,7 @@ bool gameRun(int i)
     return false;
   }
   snprintf(req_id, sizeof(req_id), "%s", e->info.id);
+  req_where = e->info.where;                       // 같은 id 가 내장 · 플래시 · SD 에 겹쳐도 고른 그것 (64)
   m42EntUnlock();
   return request(REQ_PLAY);
 }
@@ -1410,7 +1456,7 @@ void m42Thread(void const *arg)
       pinOthers();
     if (req == REQ_PLAY)
     {
-      int  i  = m42EntFind(req_id);
+      int  i  = m42EntFindWhere(req_id, req_where);
       bool gb = i >= 0 && gameGetInfo(i) != NULL && gameGetInfo(i)->kind == GAME_KIND_GB;
       if (i >= 0 && gb)
         runPlayGb(i);
@@ -1423,8 +1469,10 @@ void m42Thread(void const *arg)
     }
     else if (rescan_req)
     {
+      rescan_run = true;
       rescan_req = false;
       m42EntScan(onListSwap);
+      rescan_run = false;
       continue;
     }
     else
@@ -1546,17 +1594,60 @@ void cliCmd(cli_args_t *args)
 
     m42EntScanInfo(&ms, &skip);
     gameListLock();
-    cliPrintf("%d games (builtin %d, sd %d), list gen %d, scan %d ms, %d dirs skipped\n", gameCount(),
-              gameCountWhere(GAME_BUILTIN), gameCountWhere(GAME_SD), (int)gameListGen(), (int)ms, skip);
+    cliPrintf("%d games (builtin %d, flash %d, sd %d), list gen %d, scan %d ms, %d dirs skipped\n", gameCount(),
+              gameCountWhere(GAME_BUILTIN), gameCountWhere(GAME_FLASH), gameCountWhere(GAME_SD), (int)gameListGen(), (int)ms,
+              skip);
     cliPrintf("%-3s %-10s %-4s %-8s %-11s %s\n", "#", "id", "at", "version", "cover", "title");
     for (int i = 0; i < gameCount(); i++)
     {
       const m42_ent_t *e = m42EntGet(i);
-      cliPrintf("%-3d %-10s %-4s %-8s %-4s %4d ms  %s%s%s\n", i, e->info.id, e->builtin ? "fw" : "sd", e->info.version,
+      static const char *const at[] = {"fw", "sd", "fl", "ram"};
+      bool                     sd = e->info.where == GAME_SD;
+      cliPrintf("%-3d %-10s %-4s %-8s %-4s %4d ms  %s%s%s\n", i, e->info.id, at[e->info.where], e->info.version,
                 cover_state[i] == COVER_OK ? how[cover_how[i]] : st[cover_state[i]], (int)cover_ms[i], e->info.title,
-                e->builtin ? "" : e->info.kind == GAME_KIND_GB ? "  " : "  /games/", e->builtin ? "" : e->dir);
+                !sd ? (e->info.where == GAME_FLASH ? "  /flash/games/" : "") : e->info.kind == GAME_KIND_GB ? "  " : "  /games/",
+                e->info.where == GAME_BUILTIN ? "" : e->dir);
     }
     gameListUnlock();
+    return;
+  }
+
+  if (args->argc >= 1 && args->isStr(0, "store"))  // 플래시 게임 영역 · RAM 묶음 (64)
+  {
+    store_info_t in;
+
+    if (args->argc == 4 && args->isStr(1, "rm"))
+    {
+      uint16_t err = storeRemove(args->isStr(2, "ram") ? GAME_RAM : GAME_FLASH, args->getStr(3));
+      cliPrintf("rm %s %s: 0x%04X\n", args->getStr(2), args->getStr(3), err);
+      gameRescan();
+      return;
+    }
+    storeGetInfo(&in);
+    cliPrintf("flash  : %d games, free %d / %d KB, largest %d KB, last op %d ms (erase %d, write %d)\n", in.flash_games,
+              (int)(in.flash_free / 1024), (int)(in.flash_total / 1024), (int)(in.flash_max / 1024), (int)in.last_ms,
+              (int)in.erase_ms, (int)in.write_ms);
+    cliPrintf("ram    : %s %d / %d KB\n", in.ram_loaded ? in.ram_dir : "-", (int)(in.ram_used / 1024), (int)(in.ram_max / 1024));
+    storeLock();
+    for (int w = GAME_FLASH; w <= GAME_RAM; w++)
+    {
+      for (int g = 0; g < storeCount((game_where_t)w); g++)
+      {
+        store_file_view_t v;
+        storeFile((game_where_t)w, g, 0, &v);
+        cliPrintf("%-5s %-16s %3d files %6d KB  at 0x%08X\n", w == GAME_FLASH ? "flash" : "ram", storeDir((game_where_t)w, g),
+                  storeFileCount((game_where_t)w, g), (int)(storeGameSize((game_where_t)w, g) / 1024), (unsigned)(uintptr_t)v.data);
+        if (args->argc == 2 && args->isStr(1, "files"))
+          for (int k = 0; k < storeFileCount((game_where_t)w, g); k++)
+          {
+            storeFile((game_where_t)w, g, k, &v);
+            cliPrintf("        %-32s %8d B  crc %08X\n", v.name, (int)v.size, (unsigned)v.crc);
+          }
+      }
+    }
+    storeUnlock();
+    if (args->argc == 1)
+      cliPrintf("m42 store [files] | rm flash|ram <dir>\n");
     return;
   }
 

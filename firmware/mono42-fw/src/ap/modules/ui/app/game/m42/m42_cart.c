@@ -4,15 +4,18 @@
 #include "ff.h"
 #include "fs.h"
 #include "ui/app/game/gb/gb_game.h"
+#include "m42_store.h"
 #include <strings.h>
 #include <stdio.h>
 #include <string.h>
 
 
 /*
- * m42_cart — 카트 목록 (내장 + SD) 과 카트 파일 읽기 · 쓰기 (53)
+ * m42_cart — 카트 목록 (내장 + 플래시 + SD) 과 카트 파일 읽기 · 쓰기 (53, 64)
  *
- *   목록     [0, 내장 수) = 펌웨어에 박은 것 (m42_games.inc), 그 뒤 SD /games/<폴더>/cart.json 을 폴더 이름순으로.
+ *   목록     [0, 내장 수) = 펌웨어에 박은 것 (m42_games.inc), 그 뒤 플래시에 설치한 것 (m42_store, 폴더 이름순),
+ *            그 뒤 SD /games/<폴더>/cart.json 을 폴더 이름순으로. RAM 실행 게임은 목록 밖 M42_ENT_RAM 한 칸.
+ *            플래시 · RAM 은 내장처럼 파일 표 (s_cart) 로 메모리를 바로 읽는다.
  *            m42EntScan() (게임 스레드) 이 SD 를 읽어 새 목록을 만든 뒤 잠금 안에서 한 번에 바꾼다.
  *            런처 · CLI 는 gameListLock() 으로 감싸 읽는다.
  *   파일     m42EntOpen(i) 뒤로 reader (require · save.m42) · writer (save.m42) · stream (음성) 이 그 카트를 본다.
@@ -29,7 +32,7 @@
  */
 
 
-#define SD_MAX          (M42_CART_MAX - 16)   // SD 게임 (내장 몫 16 을 뺀 나머지)
+#define SD_MAX          (M42_CART_MAX - 16)   // 플래시 + SD 게임 (내장 몫 16 을 뺀 나머지)
 #define GAMES_DIR       "/games"
 #define ROMS_DIR        "/roms"               // GB 롬 (56): /roms/gb/ 와, 11_game 처럼 /roms 바로 아래
 #define ROMS_GB_DIR     "/roms/gb"
@@ -58,6 +61,8 @@ typedef struct
 
 
 static m42_ent_t   ent[M42_CART_MAX] PSRAM_BSS;
+static m42_ent_t   ram_ent PSRAM_BSS;           // RAM 실행 게임 (64)
+static bool        ram_ok   = false;
 static m42_ent_t   scan_tbl[SD_MAX] PSRAM_BSS;
 static char        json_buf[CART_JSON_MAX + 1] PSRAM_BSS;
 static uint8_t     cover_buf[COVER_FILE_MAX] PSRAM_BSS;
@@ -103,14 +108,23 @@ static void entFromBuiltin(m42_ent_t *e, const m42_cart_t *c)
   snprintf(e->cover, sizeof(e->cover), "cover.pbm");
 }
 
-// SD 항목은 글자를 자기 안에 둔다. 표를 옮기면 (memcpy) 포인터를 다시 맞춘다
+// SD · 플래시 · RAM 항목은 글자를 자기 안에 둔다. 표를 옮기면 (memcpy) 포인터를 다시 맞춘다 (where · kind 는 읽을 때 정한 그대로)
 static void entFixPtr(m42_ent_t *e)
 {
   e->info.id      = e->s_id;
   e->info.title   = e->s_title;
   e->info.version = e->s_version;
   e->info.author  = e->s_author;
-  e->info.where   = GAME_SD;                       // kind 는 읽을 때 정한 그대로
+  e->builtin      = NULL;
+  if (e->info.where == GAME_FLASH || e->info.where == GAME_RAM)
+  {
+    e->s_cart.id      = e->s_id;
+    e->s_cart.title   = e->s_title;
+    e->s_cart.version = e->s_version;
+    e->s_cart.author  = e->s_author;
+    e->s_cart.files   = e->s_files;
+    e->builtin        = &e->s_cart;
+  }
 }
 
 bool m42EntInit(void)
@@ -156,7 +170,21 @@ uint32_t m42EntGen(void)
 
 const m42_ent_t *m42EntGet(int i)
 {
+  if (i == M42_ENT_RAM)
+    return ram_ok ? &ram_ent : NULL;
   return (i >= 0 && i < ent_cnt) ? &ent[i] : NULL;
+}
+
+int m42EntFindWhere(const char *id, game_where_t where)
+{
+  if (where == GAME_RAM)
+    return (ram_ok && (id == NULL || id[0] == 0 || strcmp(ram_ent.info.id, id) == 0)) ? M42_ENT_RAM : -1;
+  for (int i = 0; i < ent_cnt; i++)
+  {
+    if (strcmp(ent[i].info.id, id) == 0 && (where == GAME_WHERE_ANY || ent[i].info.where == where))
+      return i;
+  }
+  return -1;
 }
 
 int m42EntFind(const char *id)
@@ -228,6 +256,8 @@ static bool jsonStr(const char *js, const char *key, char *out, size_t n)
   return false;
 }
 
+static void cartFromJson(m42_ent_t *e, const char *json, const char *dir);
+
 static int scanOne(const char *dir, m42_ent_t *e)
 {
   uint32_t len = 0;
@@ -238,19 +268,26 @@ static int scanOne(const char *dir, m42_ent_t *e)
     return -1;
   json_buf[len] = 0;
 
-  snprintf(e->dir, sizeof(e->dir), "%s", dir);
-  if (!jsonStr(json_buf, "id", e->s_id, sizeof(e->s_id)) || e->s_id[0] == 0)
-    snprintf(e->s_id, sizeof(e->s_id), "%s", dir);
-  if (!jsonStr(json_buf, "title", e->s_title, sizeof(e->s_title)) || e->s_title[0] == 0)
-    snprintf(e->s_title, sizeof(e->s_title), "%s", dir);
-  if (!jsonStr(json_buf, "version", e->s_version, sizeof(e->s_version)))
-    snprintf(e->s_version, sizeof(e->s_version), "0.1.0");
-  jsonStr(json_buf, "author", e->s_author, sizeof(e->s_author));
-  if (!jsonStr(json_buf, "entry", e->entry, sizeof(e->entry)) || e->entry[0] == 0)
-    snprintf(e->entry, sizeof(e->entry), "main.lua");
-  jsonStr(json_buf, "cover", e->cover, sizeof(e->cover));
-  entFixPtr(e);
+  e->info.where = GAME_SD;
+  cartFromJson(e, json_buf, dir);
   return 0;
+}
+
+// cart.json 글자 → 칸 (SD · 플래시 · RAM 이 같이 쓴다)
+static void cartFromJson(m42_ent_t *e, const char *json, const char *dir)
+{
+  snprintf(e->dir, sizeof(e->dir), "%s", dir);
+  if (!jsonStr(json, "id", e->s_id, sizeof(e->s_id)) || e->s_id[0] == 0)
+    snprintf(e->s_id, sizeof(e->s_id), "%s", dir);
+  if (!jsonStr(json, "title", e->s_title, sizeof(e->s_title)) || e->s_title[0] == 0)
+    snprintf(e->s_title, sizeof(e->s_title), "%s", dir);
+  if (!jsonStr(json, "version", e->s_version, sizeof(e->s_version)))
+    snprintf(e->s_version, sizeof(e->s_version), "0.1.0");
+  jsonStr(json, "author", e->s_author, sizeof(e->s_author));
+  if (!jsonStr(json, "entry", e->entry, sizeof(e->entry)) || e->entry[0] == 0)
+    snprintf(e->entry, sizeof(e->entry), "main.lua");
+  jsonStr(json, "cover", e->cover, sizeof(e->cover));
+  entFixPtr(e);
 }
 
 static bool isGbFile(const char *name, bool *p_cgb)
@@ -285,7 +322,8 @@ static int scanRoms(const char *dir, m42_ent_t *tbl, int n, int max)
     snprintf(e->s_title, sizeof(e->s_title), "%.*s", (int)(strrchr(fno.fname, '.') - fno.fname), fno.fname);
     snprintf(e->s_id, sizeof(e->s_id), "%.31s", e->s_title);
     snprintf(e->s_version, sizeof(e->s_version), "%s", cgb ? "GBC" : "GB");
-    e->info.kind = GAME_KIND_GB;
+    e->info.kind  = GAME_KIND_GB;
+    e->info.where = GAME_SD;
     for (int k = 0; k < n && !dup; k++)
       dup = strcmp(tbl[k].s_id, e->s_id) == 0;
     if (!dup)
@@ -308,21 +346,67 @@ static void sortTbl(m42_ent_t *tbl, int from, int n, bool by_id)
   }
 }
 
+// 플래시 · RAM 게임 하나 → 칸 (파일 표는 PSRAM 에 새로, entry 가 files[0]). 잠금 (storeLock) 안에서
+static bool storeEnt(game_where_t where, int g, m42_ent_t *e)
+{
+  store_file_view_t v;
+  int               n = storeFileCount(where, g), k = 1;
+
+  memset(e, 0, sizeof(*e));
+  if (n <= 0 || !storeFileFind(where, g, "cart.json", &v) || (e->s_files = memMalloc(sizeof(m42_file_t) * (n + 1))) == NULL)
+    return false;
+  e->info.where = where;
+  cartFromJson(e, (const char *)v.data, storeDir(where, g));
+  if (e->cover[0] == 0)
+    snprintf(e->cover, sizeof(e->cover), "cover.pbm");      // 내장과 같이 (없으면 찍는다)
+  if (!storeFileFind(where, g, e->entry, &v))
+  {
+    logPrintf("[E_] m42 %s %s: no entry %s\n", where == GAME_FLASH ? "flash" : "ram", e->dir, e->entry);
+    memFree(e->s_files);
+    e->s_files = NULL;
+    return false;
+  }
+  e->s_files[0] = (m42_file_t){v.name, (const char *)v.data, (const char *)v.data + v.size};
+  for (int i = 0; i < n; i++)
+  {
+    if (storeFile(where, g, i, &v) && strcmp(v.name, e->entry) != 0)
+      e->s_files[k++] = (m42_file_t){v.name, (const char *)v.data, (const char *)v.data + v.size};
+  }
+  e->s_files[k] = (m42_file_t){NULL, NULL, NULL};
+  entFixPtr(e);
+  return true;
+}
+
 int m42EntScan(void (*on_swap)(void))
 {
   DIR      dir;
   FILINFO  fno;
-  int      n = 0;
+  int      n = 0, nf = 0;
   uint32_t t0 = millis();
+  void    *old_files[M42_CART_MAX + 1];
+  int      old_n = 0;
+  m42_ent_t ram_new;
+  bool      ram_new_ok = false;
 
   scan_err = 0;
+  // 플래시에 설치한 것 (폴더 이름순) · RAM 묶음 (64)
+  storeLock();
+  for (int g = 0; g < storeCount(GAME_FLASH) && n < SD_MAX; g++)
+    if (storeEnt(GAME_FLASH, g, &scan_tbl[n]))
+      n++;
+  sortTbl(scan_tbl, 0, n, false);
+  nf = n;
+  if (storeCount(GAME_RAM) > 0)
+    ram_new_ok = storeEnt(GAME_RAM, 0, &ram_new);
+  storeUnlock();
+
   if (storageIsReady() && f_opendir(&dir, GAMES_DIR) == FR_OK)
   {
     while (n < SD_MAX && f_readdir(&dir, &fno) == FR_OK && fno.fname[0] != 0)
     {
       if (!(fno.fattrib & AM_DIR) || fno.fname[0] == '.' || strlen(fno.fname) >= M42_ENT_STR)
         continue;
-      if (scanOne(fno.fname, &scan_tbl[n]) == 0)
+      if (scanOne(fno.fname, &scan_tbl[n]) == 0)   // (플래시 칸 뒤에)
         n++;
       else
         scan_err++;                                // cart.json 이 없다 (저장만 있는 내장 게임 폴더 등)
@@ -331,7 +415,7 @@ int m42EntScan(void (*on_swap)(void))
   }
 
   // 폴더 이름순 (끼워 넣기 — 많아야 수십 개), 그 뒤에 GB 롬 이름순
-  sortTbl(scan_tbl, 0, n, false);
+  sortTbl(scan_tbl, nf, n, false);
   if (storageIsReady())
   {
     int n0 = n;
@@ -341,19 +425,34 @@ int m42EntScan(void (*on_swap)(void))
   }
 
   m42EntLock();
+  for (int i = bi_cnt; i < ent_cnt; i++)            // 앞 목록의 파일 표 (바꾼 뒤에 비운다 — 도는 게임은 없다)
+    if (ent[i].s_files != NULL)
+      old_files[old_n++] = ent[i].s_files;
+  if (ram_ok && ram_ent.s_files != NULL)
+    old_files[old_n++] = ram_ent.s_files;
   for (int i = 0; i < n; i++)
   {
     ent[bi_cnt + i] = scan_tbl[i];
     entFixPtr(&ent[bi_cnt + i]);
   }
   ent_cnt = bi_cnt + n;
+  ram_ok  = ram_new_ok;
+  if (ram_ok)
+  {
+    ram_ent = ram_new;
+    entFixPtr(&ram_ent);
+  }
   ent_gen++;
   if (on_swap != NULL)
     on_swap();
   m42EntUnlock();
+  for (int i = 0; i < old_n; i++)
+    memFree(old_files[i]);
+  storeGc();                                        // RAM 묶음에서 버린 파일 (이제 아무도 안 본다)
 
   scan_ms = millis() - t0;
-  logPrintf("[OK] m42 scan : %d sd games, %d skipped, %d ms\n", n, scan_err, (int)scan_ms);
+  logPrintf("[OK] m42 scan : %d flash, %d sd games, %d skipped%s, %d ms\n", nf, n - nf, scan_err, ram_ok ? ", ram 1" : "",
+            (int)scan_ms);
   return n;
 }
 
@@ -389,7 +488,7 @@ static bool sdPath(const m42_ent_t *e, const char *path, char *out, size_t n)
 void m42EntOpen(int i, bool can_save)
 {
   m42EntClose();
-  cur      = (i >= 0 && i < ent_cnt) ? i : -1;
+  cur      = m42EntGet(i) != NULL ? i : -1;       // RAM 칸 (M42_ENT_RAM) 은 목록 밖 번호 (64)
   cur_save = can_save;
 }
 
@@ -504,6 +603,19 @@ static const char *saveLoad(const m42_ent_t *e, size_t *len)
     *len = save_len;
     return save_buf;
   }
+  if (e->info.where == GAME_RAM)                   // RAM 실행 게임은 RAM 에만 (64)
+  {
+    size_t      n;
+    const char *src = storeRamSave(&n);
+    if (src == NULL || (p = memMalloc(n + 1)) == NULL)
+      return NULL;
+    memcpy(p, src, n);
+    p[n]     = 0;
+    save_buf = p;
+    save_len = n;
+    *len     = n;
+    return save_buf;
+  }
   savePath(e, name, sizeof(name));
   if (!fsIsExist(name) || !fsFileOpen(&file, name))
     return NULL;
@@ -541,7 +653,13 @@ void m42EntSaveFlush(bool force)
   save_dirty = false;
   t0 = micros();
   savePath(e, name, sizeof(name));
-  ok = saveWriteLfs(e->info.id, save_buf, save_len);
+  if (e->info.where == GAME_RAM)
+  {
+    snprintf(name, sizeof(name), "ram");
+    ok = storeRamSaveSet(save_buf, save_len);
+  }
+  else
+    ok = saveWriteLfs(e->info.id, save_buf, save_len);
   save_us = micros() - t0;
   save_cnt++;
   logPrintf("[%s] m42 save %s %d B, %d us\n", ok ? "OK" : "E_", name, (int)save_len, (int)save_us);
@@ -831,7 +949,7 @@ bool m42EntItem(int i, game_item_t *p)
   snprintf(p->id,      sizeof(p->id),      "%s", e->info.id);
   snprintf(p->title,   sizeof(p->title),   "%s", e->info.title);
   snprintf(p->version, sizeof(p->version), "%s", e->info.version);
-  snprintf(p->dir,     sizeof(p->dir),     "%s", e->builtin != NULL ? "" : e->dir);
+  snprintf(p->dir,     sizeof(p->dir),     "%s", e->info.where == GAME_BUILTIN ? "" : e->dir);
   p->kind = e->info.kind;
   builtin = e->builtin != NULL;
   if (builtin)
@@ -842,7 +960,13 @@ bool m42EntItem(int i, game_item_t *p)
   m42EntUnlock();
 
   p->save_size = -1;
-  if (builtin)
+  if (p->where == GAME_RAM)
+  {
+    size_t n;
+    if (storeRamSave(&n) != NULL)
+      p->save_size = (int32_t)n;
+  }
+  else if (builtin)
   {
     fs_t        file;
     save_head_t head;
@@ -888,7 +1012,7 @@ int32_t m42EntSaveGet(const char *id, uint8_t *buf, uint32_t max)
 
   if (i < 0 || !m42EntItem(i, &it))
     return -1;
-  if (it.where == GAME_BUILTIN)
+  if (it.where == GAME_BUILTIN || it.where == GAME_FLASH)   // lfs save/<id>.m42
   {
     fs_t        file;
     save_head_t head;
@@ -923,7 +1047,7 @@ bool m42EntSavePut(const char *id, const uint8_t *data, uint32_t len)
 
   if (i < 0 || len > GAME_SAVE_MAX || !m42EntItem(i, &it))
     return false;
-  if (it.where == GAME_BUILTIN)
+  if (it.where == GAME_BUILTIN || it.where == GAME_FLASH)
     return saveWriteLfs(id, data, len);
 
   char path[STORAGE_PATH_MAX];
@@ -940,7 +1064,7 @@ bool m42EntSaveDel(const char *id)
 
   if (i < 0 || !m42EntItem(i, &it))
     return false;
-  if (it.where == GAME_BUILTIN)
+  if (it.where == GAME_BUILTIN || it.where == GAME_FLASH)
   {
     savePathId(id, path, sizeof(path));
     return !fsIsExist(path) || fsFileDel(path);

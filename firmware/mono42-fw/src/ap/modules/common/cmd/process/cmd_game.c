@@ -11,6 +11,9 @@
 #include <stdio.h>
 
 
+#define RUN_SCAN_WAIT_MS  5000                // RUN 이 목록 다시 읽기를 기다리는 최대 시간 (64)
+
+
 #ifdef _USE_HW_CMD
 
 static uint8_t *shot_buf    = NULL;           // PSRAM 15000 B, offset 0 에서 다시 찍는다
@@ -325,13 +328,14 @@ static void mirrorStat(mirror_stat_t *p)
   p->copy_us = (uint16_t)us;
 }
 
-// RUN: [id] — 다른 게임이 돌면 GAME_RUNNING (먼저 STOP)
+// RUN: [id][0][where u8 (있으면)] — 다른 게임이 돌면 GAME_RUNNING (먼저 STOP). where: 0 내장 · 1 SD · 2 플래시 · 3 RAM
 static void gameRunCmd(cmd_t *p_cmd)
 {
   cmd_packet_t *pkt = &p_cmd->packet;
   char          id[64];
   uint32_t      l = 0;
   int           i;
+  game_where_t  where = GAME_WHERE_ANY;
 
   while (l < pkt->length && l < sizeof(id) - 1 && pkt->data[l] != 0)
   {
@@ -339,12 +343,16 @@ static void gameRunCmd(cmd_t *p_cmd)
     l++;
   }
   id[l] = 0;
-  if (l == 0)
+  if (pkt->length > l + 1)                          // [id][0][where u8] — where 는 있으면 (64). RAM 은 id 가 비어도 된다
+    where = (game_where_t)pkt->data[l + 1];
+  if (l == 0 && where != GAME_RAM)
     return (void)cmdSendResp(p_cmd, pkt->cmd, ERR_FILE_BAD_ARG, NULL, 0);
   if (gameIsRunning())
     return (void)cmdSendResp(p_cmd, pkt->cmd, ERR_FILE_GAME_RUNNING, NULL, 0);
+  for (uint32_t t0 = millis(); gameRescanBusy() && millis() - t0 < RUN_SCAN_WAIT_MS;)
+    delay(5);                                       // 설치 확정 바로 뒤 — 새 목록을 기다린다 (64)
   gameListLock();
-  i = gameFind(id);
+  i = gameFindWhere(id, where);
   gameListUnlock();
   if (i < 0)
     return (void)cmdSendResp(p_cmd, pkt->cmd, ERR_FILE_NOT_FOUND, NULL, 0);

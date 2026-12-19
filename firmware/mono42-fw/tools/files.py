@@ -3,12 +3,16 @@
 
   python3 tools/files.py ls [/games]                SD 폴더 보기
   python3 tools/files.py put <로컬 파일> </SD/경로>   파일 하나
-  python3 tools/files.py install <게임 폴더> [이름]    /games/<이름>/ 로 — 바뀐 파일만 (CRC), cart.json 은 맨 끝
+  python3 tools/files.py install [--to sd|flash|ram] <게임 폴더> [이름]
+                                                    /games · /flash/games · /ram/games 의 <이름>/ 로 — 바뀐 파일만 (CRC),
+                                                    cart.json 은 맨 끝. flash · ram 은 cart.json 이 「확정」이라 늘 보내고,
+                                                    기기에만 있는 파일은 지운다. 넣기 전에 STORE_INFO 로 자리를 본다 (64)
+  python3 tools/files.py store                      플래시 게임 영역 · RAM 묶음 (64)
   python3 tools/files.py get </SD/경로> [로컬]
   python3 tools/files.py rm [-r] </SD/경로>
   python3 tools/files.py mkdir </SD/경로>
   python3 tools/files.py games                      게임 목록 (내장 · SD, 크기, 저장)
-  python3 tools/files.py game-rm [--keep-save] <id>
+  python3 tools/files.py game-rm [--keep-save] [--where sd|flash|ram] <id>
   python3 tools/files.py scan                       목록 다시 읽기
   python3 tools/files.py save-get <id> [로컬]  ·  save-put <id> <로컬>  ·  save-del <id>
   python3 tools/files.py time                       PC 시각으로 RTC 맞추기
@@ -69,7 +73,7 @@ class Files:
     self.req(FILE_CMD_PUT_BEGIN, struct.pack("<II", len(data), crc) + path.encode() + b"\0")
     for off in range(0, len(data), self.chunk):
       self.req(FILE_CMD_PUT_DATA, struct.pack("<I", off) + data[off:off + self.chunk])
-    r = self.req(FILE_CMD_PUT_END, timeout=30)["data"]
+    r = self.req(FILE_CMD_PUT_END, timeout=180)["data"]   # 플래시 확정은 지우기 · 쓰기로 수 초 ~ 수십 초
     size, dcrc, ms = struct.unpack("<III", r[:12])
     return time.time() - t0, ms
 
@@ -100,7 +104,7 @@ class Files:
           n = d[w]
           s.append(d[w + 1:w + 1 + n].decode("utf-8", "replace"))
           w += 1 + n
-        out.append(dict(where="SD" if where == 1 else "builtin", save=bool(flags & 1), running=bool(flags & 2),
+        out.append(dict(where=GAME_WHERE[where] if where < len(GAME_WHERE) else str(where), save=bool(flags & 1), running=bool(flags & 2),
                         size=size, save_size=ssize, id=s[0], title=s[1], version=s[2], dir=s[3]))
       start = st + cnt
       if start >= total or cnt == 0:
@@ -148,11 +152,14 @@ def main():
   s = sub.add_parser("ls");        s.add_argument("path", nargs="?", default="/games")
   s = sub.add_parser("put");       s.add_argument("local"); s.add_argument("path")
   s = sub.add_parser("install");   s.add_argument("folder"); s.add_argument("name", nargs="?")
+  s.add_argument("--to", choices=("sd", "flash", "ram"), default="sd")
+  sub.add_parser("store")
   s = sub.add_parser("get");       s.add_argument("path"); s.add_argument("local", nargs="?")
   s = sub.add_parser("rm");        s.add_argument("-r", action="store_true"); s.add_argument("path")
   s = sub.add_parser("mkdir");     s.add_argument("path")
   sub.add_parser("games")
   s = sub.add_parser("game-rm");   s.add_argument("--keep-save", action="store_true"); s.add_argument("id")
+  s.add_argument("--where", choices=("sd", "flash", "ram"))
   sub.add_parser("scan")
   s = sub.add_parser("save-get");  s.add_argument("id"); s.add_argument("local", nargs="?")
   s = sub.add_parser("save-put");  s.add_argument("id"); s.add_argument("local")
@@ -175,19 +182,51 @@ def main():
     elif a.what == "install":
       name  = a.name or os.path.basename(os.path.normpath(a.folder))
       files = install_list(a.folder)
+      root  = {"sd": "/games", "flash": "/flash/games", "ram": "/ram/games"}[a.to]
+      store = a.to != "sd"
+      if store:                                      # 넣기 전에 자리 (studio 는 여기서 「넣을 수 없다」 팝업)
+        st    = parse_store_info(f.req(FILE_CMD_STORE_INFO)["data"])
+        sizes = [os.path.getsize(full) for full, _ in files]
+        if a.to == "flash" and store_need(sizes) > st["flash_max"]:
+          sys.exit(f"flash: needs {store_need(sizes) // 1024} KB, largest free {st['flash_max'] // 1024} KB "
+                   f"(free {st['flash_free'] // 1024} / {st['flash_total'] // 1024} KB) — cannot install")
+        if a.to == "ram" and sum(sizes) > st["ram_max"]:
+          sys.exit(f"ram: needs {sum(sizes) // 1024} KB, limit {st['ram_max'] // 1024} KB — cannot load")
+        print(f"{a.to}: {store_need(sizes) // 1024 if a.to == 'flash' else sum(sizes) // 1024} KB "
+              f"(largest free {st['flash_max'] // 1024 if a.to == 'flash' else st['ram_max'] // 1024} KB)")
+        try:                                         # 기기에만 있는 파일은 지운다 (다음 확정에서 빠진다)
+          local = {rel for _, rel in files}
+          def walk(p, pre):
+            for e in f.ls(p):
+              rel = pre + e["name"]
+              if e["dir"]:
+                walk(p + "/" + e["name"], rel + "/")
+              elif rel not in local:
+                f.req(FILE_CMD_RM, b"\0" + f"{root}/{name}/{rel}".encode() + b"\0")
+                print(f"  rm {rel}")
+          walk(f"{root}/{name}", "")
+        except RuntimeError:
+          pass                                       # 처음 넣는 것
       t0, sent, same = time.time(), 0, 0
       for full, rel in files:
         data = open(full, "rb").read()
-        path = f"/games/{name}/{rel}"
+        path = f"{root}/{name}/{rel}"
         c    = f.crc(path)
-        if c == (len(data), zlib.crc32(data) & 0xFFFFFFFF):
+        if c == (len(data), zlib.crc32(data) & 0xFFFFFFFF) and not (store and rel == "cart.json"):
           same += 1
           continue
-        sec, _ = f.put(data, path)
+        sec, ms = f.put(data, path)
         sent  += len(data)
-        print(f"  {rel:<32} {len(data):>8} B  {sec:.2f} s")
+        print(f"  {rel:<32} {len(data):>8} B  {sec:.2f} s" + (f"  (commit {ms} ms)" if store and rel == "cart.json" else ""))
       dt = time.time() - t0
-      print(f"install /games/{name}: {len(files)} files, {len(files) - same} sent ({sent} B), {same} same, {dt:.1f} s")
+      print(f"install {root}/{name}: {len(files)} files, {len(files) - same} sent ({sent} B), {same} same, {dt:.1f} s")
+
+    elif a.what == "store":
+      st = parse_store_info(f.req(FILE_CMD_STORE_INFO)["data"])
+      print(f"flash : {st['flash_games']} games, free {st['flash_free'] // 1024} / {st['flash_total'] // 1024} KB, "
+            f"largest {st['flash_max'] // 1024} KB (block {st['block'] // 1024} KB), stage max {st['stage_max'] // 1024} KB")
+      print(f"ram   : {('/ram/games/' + st['ram_dir']) if st['ram_loaded'] else '-'} {st['ram_used'] // 1024} KB "
+            f"of {st['ram_max'] // 1024} KB, last op {st['last_ms']} ms")
 
     elif a.what == "get":
       data = f.get(a.path)
@@ -209,11 +248,13 @@ def main():
       for g in gs:
         save = f"save {g['save_size']} B" if g["save"] else "-"
         print(f"{g['where']:<8} {g['id']:<14} {g['version']:<8} {g['size'] // 1024:>5} KB  {save:<14} "
-              f"{'RUN ' if g['running'] else ''}{g['title']}  {('/games/' + g['dir']) if g['dir'] else ''}")
+              f"{'RUN ' if g['running'] else ''}{g['title']}  "
+              f"{({'FLASH': '/flash/games/', 'SD': '/games/'}.get(g['where'], '') + g['dir']) if g['dir'] else ''}")
       print(f"{len(gs)} games, {(time.time() - t0) * 1000:.0f} ms")
 
     elif a.what == "game-rm":
-      f.req(FILE_CMD_GAME_RM, bytes([1 if a.keep_save else 0]) + a.id.encode() + b"\0", timeout=60)
+      w = b"" if a.where is None else bytes([{"sd": 1, "flash": 2, "ram": 3}[a.where]])
+      f.req(FILE_CMD_GAME_RM, bytes([1 if a.keep_save else 0]) + a.id.encode() + b"\0" + w, timeout=60)
       print(f"game-rm {a.id} OK")
 
     elif a.what == "scan":

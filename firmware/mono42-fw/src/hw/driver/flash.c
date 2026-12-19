@@ -30,11 +30,17 @@
 #include "hardware/flash.h"
 #include "pico/flash.h"
 #include "hardware/structs/qmi.h"
+#ifdef _USE_HW_RTOS
+#include "FreeRTOS.h"
+#include "task.h"
+#endif
 
 
 #define FLASH_LOCKOUT_TIMEOUT_MS    1000
+#define FLASH_HEAP_LOW              (6 * 1024)   // RTOS 힙이 이만큼 아래면 idle 에 양보 (flashExecute)
+#define FLASH_YIELD_MAX             20           // 양보 최대 틱
 
-#define FLASH_TBL_MAX               1
+#define FLASH_TBL_MAX               2
 
 
 typedef struct
@@ -54,7 +60,8 @@ typedef struct
 
 static const flash_tbl_t flash_tbl[FLASH_TBL_MAX] =
 {
-  { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 64 KB)
+  { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 512 KB)
+  { HW_FLASH_GAME_BEGIN, HW_FLASH_GAME_SIZE, "game" },     // 플래시 설치 게임 (64)
 };
 
 extern char __flash_binary_start;
@@ -273,9 +280,22 @@ static void __no_inline_not_in_flash_func(flashDoWrite)(void *param)
   qmi_hw->m[0].timing = timing;
 }
 
+// ★ SMP 에서 SDK 는 부를 때마다 다른 코어에 "flash lockout" 태스크 (스택 1 KB + TCB) 를 RTOS 힙에서 만들고,
+//   그 태스크는 스스로 지워진다 (vTaskDelete(NULL)). 메모리는 idle 태스크가 돌 때에야 돌아온다.
+//   쉬지 않고 여러 번 부르면 (플래시 게임 설치: 4 KB 쓰기 수십 ~ 수천 번) 힙 (44 KB, 남는 것 약 8 KB) 이
+//   바닥나 MallocFailed 로 리셋된다 (64 에서 겪음). 힙이 낮아지면 1 틱씩 양보해 idle 이 거둬 가게 한다.
 static int flashExecute(void (*func)(void *), void *param)
 {
-  return flash_safe_execute(func, param, FLASH_LOCKOUT_TIMEOUT_MS);
+  int ret = flash_safe_execute(func, param, FLASH_LOCKOUT_TIMEOUT_MS);
+
+#ifdef _USE_HW_RTOS
+  if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
+  {
+    for (int i = 0; i < FLASH_YIELD_MAX && xPortGetFreeHeapSize() < FLASH_HEAP_LOW; i++)
+      vTaskDelay(1);
+  }
+#endif
+  return ret;
 }
 
 

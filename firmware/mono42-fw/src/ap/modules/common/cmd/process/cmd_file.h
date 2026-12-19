@@ -29,6 +29,7 @@
 #define FILE_CMD_GAME_LIST      0x0210
 #define FILE_CMD_GAME_RM        0x0211
 #define FILE_CMD_GAME_SCAN      0x0212
+#define FILE_CMD_STORE_INFO     0x0213            // → store_info_wire (64): 플래시 게임 영역 · RAM 묶음 크기
 
 #define FILE_CMD_SAVE_GET       0x0218
 #define FILE_CMD_SAVE_PUT       0x0219
@@ -49,6 +50,25 @@
 #define ERR_FILE_NO_SESSION     0x006B            // PUT · GET 을 BEGIN 없이 (또는 시간이 지나 버렸다)
 
 #define FILE_PUT_MAX            (4 * 1024 * 1024)
+
+// STORE_INFO (64) — 넣기 전에 크기를 본다. 플래시 게임 한 판에 드는 자리 (64 KB 단위):
+//   need = align(align(96 + 68 × 파일 수, 4096) + Σ align(파일 크기 + 1, 4), 65536)   (점 파일 · save.m42 는 넣지 않는다)
+//   need ≤ flash_max 여야 들어간다 (바꿔 넣을 때도 — 새 판을 다 쓴 뒤에 앞 판을 지운다). 새로 보내는 파일 합 ≤ stage_max.
+//   RAM: 파일 합 ≤ ram_max
+typedef struct __attribute__((packed))
+{
+  uint32_t flash_total;                       // 게임 영역 바이트 (7552 KB)
+  uint32_t flash_free;                        // 빈 블록 합
+  uint32_t flash_max;                         // 가장 큰 이어진 빈 자리 — 한 판이 들어갈 수 있는 크기
+  uint32_t block;                             // 65536
+  uint16_t flash_games;
+  uint32_t stage_max;                         // 한 번에 보내는 새 파일 합 (PSRAM 에 모은다)
+  uint32_t ram_max;
+  uint32_t ram_used;                          // 지금 RAM 묶음 (0 = 없음)
+  uint8_t  ram_loaded;
+  char     ram_dir[48];                       // RAM 묶음 폴더 ("" = 없음)
+  uint32_t last_ms;                           // 마지막 확정 · 지우기 시간
+} store_info_wire_t;                          // 83 B. 뒤에 더하기만
 #define FILE_IDLE_MS            10000             // PUT · GET 이 이만큼 조용하면 버린다
 
 

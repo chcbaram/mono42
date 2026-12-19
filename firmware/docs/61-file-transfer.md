@@ -51,7 +51,7 @@ cmd_file.c ─ SD: FatFs 직접 (재진입 가능 FF_FS_REENTRANT) · 저장은 
 | 0x0207 | GET_DATA | offset u32 · len u16 | data (끝이면 0 B) |
 | 0x0208 | RM | flags u8 (b0 폴더째) · path | — (`/` · `/games` 는 막는다) |
 | 0x0209 | MKDIR | path | — (중간 폴더도, 있으면 OK) |
-| 0x0210 | GAME_LIST | start u16 | gen u32 · total u16 · start u16 · count u16 + 칸 [where u8 (0 내장 · 1 SD) · flags u8 (b0 저장 있음 · b1 도는 중) · size u32 · save_size u32 · id · title · version · dir (글자마다 len u8 + 글자)]. gen 이 쪽 사이에 바뀌면 처음부터 |
+| 0x0210 | GAME_LIST | start u16 | gen u32 · total u16 · start u16 · count u16 + 칸 [where u8 (0 내장 · 1 SD · 2 FLASH — [64](64-flash-ram-games.md)) · flags u8 (b0 저장 있음 · b1 도는 중) · size u32 · save_size u32 · id · title · version · dir (글자마다 len u8 + 글자)]. gen 이 쪽 사이에 바뀌면 처음부터 |
 | 0x0211 | GAME_RM | flags u8 (b0 저장 남김) · id | — |
 | 0x0212 | GAME_SCAN | — | — (곧 LIST_CHANGED) |
 | 0x0218 | SAVE_GET | offset u32 · id | total u32 + 조각 |

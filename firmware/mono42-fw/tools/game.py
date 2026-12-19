@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """게임 명령 (62) — CDC 1 패킷으로 실행 · 멈춤 · 화면 · 버튼 · 통계 · 로그. studio 가 붙일 것의 참조 구현.
 
-  python3 tools/game.py run <id>
+  python3 tools/game.py run <id> [--where builtin|sd|flash|ram]   ram 은 id 없이도 (RAM 묶음)
   python3 tools/game.py stop
   python3 tools/game.py shot [out.png] [--scale 2]    지금 화면 (런처 포함) → PNG
   python3 tools/game.py key a [ms]                    누르기 (기본 100 ms). a+up 처럼 같이. ms 0 = 누르고 있기
@@ -146,7 +146,8 @@ def main():
   ap = argparse.ArgumentParser(description="MONO42 게임 명령 (62)")
   ap.add_argument("--port")
   sub = ap.add_subparsers(dest="what", required=True)
-  s = sub.add_parser("run");   s.add_argument("id")
+  s = sub.add_parser("run");   s.add_argument("id", nargs="?", default="")
+  s.add_argument("--where", choices=("builtin", "sd", "flash", "ram"))
   sub.add_parser("stop")
   s = sub.add_parser("shot");  s.add_argument("out", nargs="?", default="shot.png"); s.add_argument("--scale", type=int, default=2)
   s = sub.add_parser("key");   s.add_argument("btn"); s.add_argument("ms", nargs="?", type=int, default=100)
@@ -163,8 +164,9 @@ def main():
   ch, port = open_ch(a, on_event=on_event)
 
   if a.what == "run":
-    req(ch, GAME_CMD_RUN, a.id.encode() + b"\0")
-    print(f"run {a.id}")
+    w = b"" if a.where is None else bytes([("builtin", "sd", "flash", "ram").index(a.where)])
+    req(ch, GAME_CMD_RUN, a.id.encode() + b"\0" + w)
+    print(f"run {a.id} {a.where or ''}")
   elif a.what == "stop":
     t0 = time.time()
     req(ch, GAME_CMD_STOP, timeout=6)
