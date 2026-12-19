@@ -2,6 +2,7 @@
 #include "bsp.h"
 #include "os_tick.h"
 #include "hardware/structs/systick.h"
+#include "hardware/sync.h"
 
 
 /*
@@ -11,6 +12,8 @@
  *         포트의 약한 vPortSetupTimerInterrupt() 를 덮는다 — 포트는 CLKSOURCE 를 외부로 골라도
  *         LOAD 를 clk_sys 로 계산하기 때문이다.
  *   - 훅: 스택 넘침 · 메모리 부족 → rtosFatal() → 폴트 기록 (23) → LED → 리셋 (xiao 와 같다).
+ *   - idle: 할 일이 없는 코어는 __wfi() 로 잠든다 (55). 틱 (1 ms) · 다른 코어의 양보 요청 · 장치 인터럽트가 깨운다.
+ *           재우지 않으면 쉬는 동안에도 코어가 돌아 300 MHz 대기 60 mA · 게임 65 mA (2026-12-19 실측).
  *   - CMSIS-RTOS2 래퍼가 부르는 OS_Tick_* (osKernelGetSysTimerCount).
  */
 
@@ -40,6 +43,16 @@ void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
   (void)xTask;
   snprintf(msg, sizeof(msg), "StackOverflow:%s", pcTaskName);
   rtosFatal(msg);
+}
+
+void vApplicationIdleHook(void)
+{
+  __wfi();
+}
+
+void vApplicationPassiveIdleHook(void)
+{
+  __wfi();
 }
 
 void vApplicationMallocFailedHook(void)

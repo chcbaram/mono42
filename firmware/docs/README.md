@@ -14,6 +14,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
+> 2026-12-19. **쉴 때 코어 재우기 (idle WFI)** — 전류를 USB 전류계로 재 보니 300 MHz 대기 60 · 게임 65 mA (150 MHz 31 · 36 mA, 사용자 결정: 클럭은 300 MHz 그대로 — 150 은 CUBE 무거운 스테이지에서 느림). FreeRTOS idle 훅에서 `__wfi()`: **대기 42 mA (−30 %) · 게임 56 mA (−14 %)**, 덤으로 쉬던 코어가 XIP 캐시를 덜 써서 cube5 12.39 / 24.84 ms, GB HP2 화면 26.5 fps. V261219R37 ([55](55-performance.md)).
 > 2026-12-19. **55 다시 — CUBE 25 ~ 30 % 느려짐 고침** — 두 판 (R48 · 런타임 82b1d2d / R33) 으로 나눠 보니 런타임 탓은 약 3 %, 나머지는 펌웨어가 커지며 XIP 캐시 miss 가 는 것 (벤치에 xipHit% · miss/fr 칸, `m42 xip`). 벤치도 게임처럼 런처가 쉬게 (R35). 시험 명령만 쓰던 SRAM 버퍼 41 KB 를 잴 때만 잡게 하고, 그리기 (`m42_fb` · `m42_spr` · `m42_font`) · `mpool` · FreeRTOS `port` · `portasm` · `list` 를 SRAM 실행으로 (25 KB), 남은 자리는 Lua 몫 144 → 160 KB. cube5 16.4 / 34.1 → **12.7 / 25.8 ms** (55 끝 13.2 / 27.6 보다 빠름), GB Harry Potter 2 화면 21.6 → 24.2 fps. V261219R36 ([55](55-performance.md)). 사용자 확인: CUBE 잘 돈다.
 > 2026-12-19. **GB 화면을 TE 인터럽트로 (`st7305Present`)** — Harry Potter 2 가 54 fps 였던 원인: `st7305Write` 가 TE 를 게임 스레드에서 바쁘게 기다려, 한 바퀴가 TE 한 칸을 넘으면 한 칸 (37 ms) 을 통째로 더 잃는 고리. Present 는 묶어 줄만 세우고 TE 인터럽트가 명령 · DMA 를 시작한다 (새 버퍼 없음, 스핀락). HP2 **59.5 fps · late 0**, 다른 GB 게임 59.6 fps · 화면 26.7 fps, Lua · 런처는 Write 그대로. 패널 눈 확인 남음. V261219R33 ([56](56-gb-emulator.md) 끝) 사용자 확인: 패널에서 끊김 없이 잘 나온다.
 > 2026-12-19. **GB Donkey Kong 시작 화면 깨짐 고침** — Walnut-CGB 가 P1 의 bit 7 · 6 을 1 로 읽지 않아 (원본 버그, Peanut-GB 는 고쳐져 있음) 게임이 SGB 가 있다고 보고 테두리 전송 화면을 3 초 보였다. `(val & 0x30) \| 0xC0`. GB 성능 다시 잼: DMG 4 개 · Wario Land II 제 속도, **Harry Potter 2 는 53.9 fps (R8 59.3) — 원인 미확인**. V261219R32 ([56](56-gb-emulator.md) 끝)
@@ -45,7 +46,6 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 6. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
 7. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 8. **TODO — Lua 게임도 TE 인터럽트로 화면 보내기 (`st7305Present`)** (2026-12-19 사용자: TODO 로). 전류를 재 보니 바쁜 기다림과 계산의 차이가 작아 (대기 60 · 게임 65 mA) 전력 이득은 작다 — 남는 이득은 튀는 프레임 흡수 · 전송 시점. 1 단계: Present + 앞 프레임이 TE 에 나갈 때까지 잠들어 기다림 (박자 · 입력 지연 그대로, 코어 1 바쁜 기다림 없앰 → 전력, 전송 시점 정확). 2 단계: 앞 프레임이 무거웠을 때만 다음 프레임을 앞당겨 튀는 프레임 흡수. 자세한 것은 [55](55-performance.md) 「TODO — Lua 화면도 TE 인터럽트로」
-9. **TODO — 쉴 때 코어 재우기 (idle WFI)** — 전류 실측 (2026-12-19): 300 MHz 대기 60 · 게임 65 mA, 150 MHz 31 · 36 mA. 대기와 게임 차이가 5 mA 뿐이라 쉬는 코어가 돌고 있다 (`configUSE_IDLE_HOOK 0`). idle 훅에서 `__wfi()` (bsp/rtos `FreeRTOSConfig.h`) 를 넣고 대기 · 게임 전류 · 성능 (CUBE · GB) 을 다시 잰다. 클럭은 300 MHz 그대로 (사용자 결정, [00](00-context.md))
 
 TODO (보류, 2026-12-19 사용자 결정 — 차례에 넣지 않는다):
 - **런처 같은 id 합치기 + 「어디서 실행」 팝업** — 내장 · FLASH · SD 에 같은 id 가 있으면 한 줄로, 줄에 있는 자리를 보이고 A 에서 실행 위치 고르기. 지금은 구역마다 따로 나오고, studio 는 RUN where 로 고른다. 64 남은 확인 ([64](64-flash-ram-games.md) 8절)

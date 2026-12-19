@@ -47,7 +47,7 @@
 #define configTICK_CORE                         0
 #define configRUN_MULTIPLE_PRIORITIES           1
 #define configUSE_CORE_AFFINITY                 1                 // Lua 태스크를 한 코어에 묶는다 (55)
-#define configUSE_PASSIVE_IDLE_HOOK             0
+#define configUSE_PASSIVE_IDLE_HOOK             1                 // SMP 의 두 번째 idle 도 같이
 
 //-- 동기화
 //
@@ -67,7 +67,7 @@
 
 //-- 훅 · 검사 (xiao 와 같다)
 //
-#define configUSE_IDLE_HOOK                     0
+#define configUSE_IDLE_HOOK                     1                 // 쉴 때 코어 재우기 — rtos.c 의 __wfi() (55, 전류)
 #define configUSE_TICK_HOOK                     0
 #define configCHECK_FOR_STACK_OVERFLOW          2
 #define configUSE_MALLOC_FAILED_HOOK            1
