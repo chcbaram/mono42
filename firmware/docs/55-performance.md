@@ -236,7 +236,8 @@ synth 판 (`logo sound synth`) 은 런타임 신디사이저로 연주한다 (�
 - 실제 게임 몫 (160) 으로는 **55 끝과 같거나 빠르다** — cube5 최대 34.1 → 25.8 ms (37 ms 기준 여유 3 → 11 ms).
 - GB 도 좋아졌다: Harry Potter 2 59.5 fps (late 0), 화면 21.6 → **24.2 fps**, Super Mario Land 프레임 평균 3.7 → **2.96 ms**.
 - 시험 명령 확인: `clock bench` · `flash test` (erase · write · verify · blank OK) · `storage bench` (SRAM · PSRAM 모두 bad 0) 그대로 돈다. 런처 화면 정상.
-- 확인 필요: 판에 기능이 더해지면 같은 일이 되풀이된다 — 판을 바꿀 때 `m42 bench` 의 miss/fr 를 같이 본다. 사용자 눈으로 실제 CUBE 방 돌리기.
+- 확인 필요: 판에 기능이 더해지면 같은 일이 되풀이된다 — 판을 바꿀 때 `m42 bench` 의 miss/fr 를 같이 본다.
+- [x] 사용자 눈으로 실제 CUBE — 잘 돈다 (2026-12-19, R36).
 
 ### TODO — Lua 화면도 TE 인터럽트로 (2026-12-19, 사용자: TODO 로 남김)
 
