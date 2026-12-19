@@ -283,9 +283,15 @@ static void storageBenchRun(const char *p_name, uint8_t *p_buf, uint32_t buf_len
 
 static void storageBench(void)
 {
-  static uint32_t sram_buf[16 * 1024 / 4 + 1];
-  uint8_t        *p_psram = memMalloc(64 * 1024);
+  uint32_t       *sram_buf = malloc(16 * 1024 + 4);   // SRAM 쪽은 잴 때만 잡는다 (55, SRAM 비우기)
+  uint8_t        *p_psram  = memMalloc(64 * 1024);
 
+  if (sram_buf == NULL)
+  {
+    cliPrintf("no sram for bench\n");
+    memFree(p_psram);
+    return;
+  }
   storageTestClean();
   f_mkdir(STORAGE_TEST_DIR);
 
@@ -298,6 +304,7 @@ static void storageBench(void)
     storageBenchRun("PSRAM", p_psram, 64 * 1024);
     memFree(p_psram);
   }
+  free(sram_buf);
   storageTestClean();
 }
 

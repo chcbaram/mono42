@@ -38,6 +38,8 @@
 #include "hardware/structs/qmi.h"
 #include "pico/flash.h"
 #include "hardware/psram.h"
+#include <stdlib.h>
+#include <string.h>
 
 
 typedef struct
@@ -364,14 +366,20 @@ typedef struct
 
 static void clockBench(bench_t *p_b)
 {
-  static uint8_t buf[BENCH_RAM_SIZE];
+  uint8_t *buf = malloc(BENCH_RAM_SIZE);       // SRAM 속도를 잰다 — 늘 잡아 두지 않고 잴 때만 (55, SRAM 비우기)
   uint32_t t;
 
+  if (buf == NULL)
+  {
+    memset(p_b, 0, sizeof(*p_b));
+    return;
+  }
   for (int i=0; i<BENCH_RAM_SIZE; i++) buf[i] = (uint8_t)(i * 7 + (i >> 8));
 
   t = micros();
   p_b->cpu_crc = benchCrc(buf, BENCH_RAM_SIZE, 0);
   p_b->cpu_us  = micros() - t;
+  free(buf);
 
   t = micros();
   p_b->flash_sum = benchFlash(BENCH_FLASH_SIZE);

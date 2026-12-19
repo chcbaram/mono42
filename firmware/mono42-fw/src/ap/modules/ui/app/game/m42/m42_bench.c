@@ -2,6 +2,7 @@
 #include "mem.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "hardware/clocks.h"
 #include "hardware/structs/xip_ctrl.h"
 
@@ -266,12 +267,17 @@ static void benchMix(void)
 }
 
 // C 기준: 'int' 와 같은 일을 C 로 — Lua 가 C 보다 몇 배 느린지
-static volatile int32_t cgrid[1024];
 static void benchC(void)
 {
+  volatile int32_t *cgrid = malloc(1024 * sizeof(int32_t));   // 잴 때만 SRAM 에 (55, SRAM 비우기)
   int32_t  s = 0;
   uint32_t a;
 
+  if (cgrid == NULL)
+  {
+    c_us = 0;
+    return;
+  }
   for (int i = 0; i < 1024; i++) cgrid[i] = i % 7;
   a = micros();
   for (int k = 0; k < 100; k++)
@@ -280,6 +286,7 @@ static void benchC(void)
         for (int x = 1; x <= 32; x++) s += cgrid[y * 32 + x - 1] * (x / 3);
   c_us     = (micros() - a) / 100;
   cgrid[0] = s;
+  free((void *)cgrid);
 }
 
 #define TIME(var, n, stmt) do { uint32_t _a = micros(); for (int _k = 0; _k < (n); _k++) { stmt; } var = (micros() - _a) / (n); } while (0)

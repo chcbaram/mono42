@@ -33,6 +33,7 @@
 #ifdef _USE_HW_RTOS
 #include "FreeRTOS.h"
 #include "task.h"
+#include <stdlib.h>
 #endif
 
 
@@ -441,19 +442,23 @@ void cliCmd(cli_args_t *args)
   // 인터럽트가 막힌 시간은 1 ms 틱 사이 가장 긴 간격으로 본다.
   if (args->argc == 1 && args->isStr(0, "test"))
   {
-    static uint8_t   buf[HW_FLASH_SECTOR_SIZE];
+    uint8_t         *buf;                      // 잴 때만 SRAM 에 (55) — 플래시를 쓰는 동안 XIP (PSRAM 포함) 가 멈추므로 PSRAM 은 안 된다
     uint32_t         addr = HW_FLASH_TEST_ADDR;
     uint32_t         t_erase, t_write, t_erase2;
     uint32_t         g_erase, g_write, g_erase2;
     bool             ok_erase, ok_write, ok_verify = true, ok_blank = true;
-
-    for (int i=0; i<HW_FLASH_SECTOR_SIZE; i++) buf[i] = (uint8_t)(i ^ (i >> 8));
 
     if (h_gap_timer < 0)
     {
       cliPrintf("no swtimer handle\n");
       return;
     }
+    if ((buf = malloc(HW_FLASH_SECTOR_SIZE)) == NULL)
+    {
+      cliPrintf("no sram\n");
+      return;
+    }
+    for (int i=0; i<HW_FLASH_SECTOR_SIZE; i++) buf[i] = (uint8_t)(i ^ (i >> 8));
     swtimerSet(h_gap_timer, 1, LOOP_TIME, flashGapTick, NULL);
     swtimerStart(h_gap_timer);
 
@@ -489,6 +494,7 @@ void cliCmd(cli_args_t *args)
     }
 
     swtimerStop(h_gap_timer);
+    free(buf);
 
     cliPrintf("erase 4KB : %6d us  %s, irq gap max %d us\n", (int)t_erase,  ok_erase ? "OK" : "FAIL", (int)g_erase);
     cliPrintf("write 4KB : %6d us  %s, irq gap max %d us\n", (int)t_write,  ok_write ? "OK" : "FAIL", (int)g_write);

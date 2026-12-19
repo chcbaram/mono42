@@ -218,3 +218,22 @@ synth 판 (`logo sound synth`) 은 런타임 신디사이저로 연주한다 (�
 
 - 두 판 모두 약 0.3 ~ 0.4 ms 빨라졌다 (R34 16.61 → R35 16.37, R48 15.97 → 15.59). 이제 벤치 숫자가 실제 게임 조건에 가깝다.
 - **R48 → R35 차이 (약 5 ~ 6 %) 는 남는다.** miss 도 프레임마다 약 2 000 더 많다 — 코어 0 의 다른 일 (런처 밖 모듈 · 스레드) 이나 코드 배치 차이. 다음 가설로 나눈다.
+
+### 적용: 시험 버퍼 비우기 + 그리기 코드 SRAM 실행 (2026-12-19, V261219R36)
+
+1. **시험 명령만 쓰는 SRAM 버퍼 41 KB 를 잴 때만 잡는다** (`malloc` → 끝나면 `free`): `clock bench` 16 KB (SRAM 속도를 재므로 SRAM malloc), `storage bench` 16 KB (같은 이유), `flash test` 4 KB (플래시를 쓰는 동안 XIP — PSRAM 포함 — 가 멈춰 PSRAM 은 안 된다), `m42 bench` 의 C 기준 `cgrid` 4 KB. `.bss` 248 → 207 KB.
+2. **SRAM 실행 목록 (`src/bsp/ldscript/default_text_excludes.incl`) 에 더함** (약 25 KB): `m42_fb` (poly · line · fog · screen load · fb bits) · `m42_spr` · `m42_font` · `mpool` · FreeRTOS `port` · `portasm` (`PendSV_Handler`) · `list`. `.data` 97 → 122 KB.
+3. 남은 SRAM 은 **부팅 때 Lua 몫으로 저절로 간다** (`M42_SRAM_KB = malloc 여유 − 8 KB`): **Lua 몫 144 → 160 KB**, malloc 여유 23 KB 그대로, RTOS 힙 8 KB 그대로.
+
+| | Lua 몫 | cube5 | scroll5 | scroll6 | scroll7 | miss/fr (cube5) |
+|---|---|---|---|---|---|---|
+| 55 끝 | 160 | 13.2 / 27.6 | 13.5 / 19.7 | 12.2 / 20.2 | 12.0 / 19.5 | — |
+| R35 | 144 | 16.37 / 34.1 | 17.2 / 25.0 | 15.57 / 25.2 | 13.74 / 22.2 | 23 100 |
+| **R36** | 144 | 14.26 / 29.3 | 15.10 / 22.4 | 13.34 / 21.9 | 11.81 / 19.4 | 17 600 |
+| **R36 (실제 게임 몫)** | **160** | **12.71 / 25.83** | **13.18 / 19.42** | **12.19 / 20.68** | **11.33 / 18.31** | 14 400 |
+
+- 같은 몫 (144) 에서 평균 13 %, 최대 14 % 빨라졌다. XIP miss 가 프레임마다 약 5 500 줄었다.
+- 실제 게임 몫 (160) 으로는 **55 끝과 같거나 빠르다** — cube5 최대 34.1 → 25.8 ms (37 ms 기준 여유 3 → 11 ms).
+- GB 도 좋아졌다: Harry Potter 2 59.5 fps (late 0), 화면 21.6 → **24.2 fps**, Super Mario Land 프레임 평균 3.7 → **2.96 ms**.
+- 시험 명령 확인: `clock bench` · `flash test` (erase · write · verify · blank OK) · `storage bench` (SRAM · PSRAM 모두 bad 0) 그대로 돈다. 런처 화면 정상.
+- 확인 필요: 판에 기능이 더해지면 같은 일이 되풀이된다 — 판을 바꿀 때 `m42 bench` 의 miss/fr 를 같이 본다. 사용자 눈으로 실제 CUBE 방 돌리기.

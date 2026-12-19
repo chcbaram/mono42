@@ -4,7 +4,11 @@
  * SDK 원본 (libgcc · libc · libm · mem*) 에 더해: TLSF (30), 그리고 Lua 게임에서 뜨거운 코드 약 80 KB.
  * XIP 캐시 (16 KB) 를 플래시 코드와 PSRAM 힙이 같이 써서, 코드를 SRAM 으로 옮기면 Lua 힙 SRAM 몫이 그만큼
  * 줄어도 훨씬 빠르다 (CUBE 스크롤 20.6 → 12.5 ms). 더 넣으면 (그리기 · 표준 라이브러리 +24 KB) 0.5 ms 뿐이라 여기까지.
+ *
+ * 2026-12-19 (55 다시): 기능이 늘며 XIP 캐시 miss 가 늘어 그리기 (m42_fb · m42_spr · m42_font) 와 mpool,
+ * FreeRTOS port · list (PendSV) 도 SRAM 으로 (약 25 KB). 자리는 시험 명령 버퍼를 잴 때만 잡게 해서 비운 41 KB 에서.
  */
 *(EXCLUDE_FILE(*libgcc.a: *libc.a: *lib*_a-mem*.o *libm.a: *tlsf.c.o
                *lvm.c.o *ldo.c.o *ltable.c.o *lgc.c.o *ltm.c.o *lobject.c.o *lstring.c.o *lfunc.c.o *lstate.c.o
-               *lapi.c.o *m42_lua.c.o *m42_iso.c.o) .text*)
+               *lapi.c.o *m42_lua.c.o *m42_iso.c.o
+               *m42_fb.c.o *m42_spr.c.o *m42_font.c.o *mpool.c.o *port.c.o *portasm.c.o *list.c.o) .text*)
