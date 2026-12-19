@@ -58,7 +58,7 @@ bool cmdDevIsHostAlive(void)
 static uint16_t devFlags(void)
 {
   game_status_t st;
-  uint16_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME;
+  uint16_t      f = DEV_FLAG_FW_UPDATE | DEV_FLAG_FILES | DEV_FLAG_GAME | DEV_FLAG_INPUT;
 
   gameGetStatus(&st);
   if (storageIsReady())                          f |= DEV_FLAG_SD_READY;

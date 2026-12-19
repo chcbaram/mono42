@@ -10,6 +10,8 @@
  *   STAT · STAT_EVENT 도는 게임 통계 (요청 · 주기 이벤트 DEV_EVENT GAME_STAT)
  *   TOUCH · TILT     터치 · 기울기 넣기 (ms 동안 또는 풀 때까지) — 실제 값을 가린다
  *   로그             게임의 print · log · 오류 줄 → DEV_EVENT GAME_LOG (PING 이 살아 있을 때만)
+ *   INPUT · INPUT_EVENT  기기의 실제 버튼 · 터치 · 기울기 (컨트롤러 모드, 63) — 한 번 · 주기 이벤트 DEV_EVENT INPUT.
+ *                    GRAB 이면 실제 입력을 런처 · 게임에 넣지 않는다. 끄기 · PING 3 초 끊김 · CDC 1 닫힘에서 풀린다
  */
 #include "ap_def.h"
 #include "cmd.h"
@@ -23,9 +25,28 @@
 #define GAME_CMD_STAT_EVENT       0x0305
 #define GAME_CMD_TOUCH            0x0306          // [mode u8 (0 풀기 · 1 누름)][x i16][y i16][ms u16]
 #define GAME_CMD_TILT             0x0307          // [mode u8 (0 풀기 · 1 넣기)][x i16][y i16][z i16 mg][ms u16]
+#define GAME_CMD_INPUT            0x0308          // → input_wire 14 B
+#define GAME_CMD_INPUT_EVENT      0x0309          // [period_ms u16 (0 끔)][flags u8 (b0 GRAB · b1 바뀔 때만)]
 
 #define GAME_SHOT_BYTES           (400 * 300 / 8)
 #define GAME_STAT_EVENT_MIN_MS    100
+#define GAME_INPUT_EVENT_MIN_MS   16
+#define GAME_INPUT_GRACE_MS       3000            // 켠 뒤 첫 PING 을 기다리는 시간
+#define GAME_INPUT_KEEP_MS        1000            // 바뀔 때만이어도 이만큼마다 한 번 (살아 있음)
+#define GAME_INPUT_TILT_STEP      30              // 바뀔 때만: 기울기가 이만큼 (mg) 넘게 바뀌어야 보낸다
+
+#define INPUT_FLAG_TOUCH          (1 << 0)
+#define INPUT_FLAG_TILT_OK        (1 << 1)
+#define INPUT_FLAG_GRAB           (1 << 2)
+
+typedef struct __attribute__((packed))
+{
+  uint16_t seq;                               // 읽을 때마다 +1 (이벤트를 놓쳤는지)
+  uint8_t  buttons;                           // 실제 버튼, KEY 와 같은 비트 (up down left right a b start select)
+  uint8_t  flags;                             // INPUT_FLAG_*
+  int16_t  touch_x, touch_y;                  // 뗐으면 마지막 자리
+  int16_t  tilt_x, tilt_y, tilt_z;            // mg, 런타임 축 — 실제 IMU (넣은 TILT 가 아님)
+} input_wire_t;                               // 14 B. 뒤에 더하기만 한다
 
 typedef struct __attribute__((packed))
 {

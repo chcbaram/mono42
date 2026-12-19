@@ -32,6 +32,7 @@
 #define DEV_FLAG_GAME_RUNNING (1 << 5)
 #define DEV_FLAG_CHARGING     (1 << 6)
 #define DEV_FLAG_HOST         (1 << 7)        // PING 을 3 초 안에 받았다
+#define DEV_FLAG_INPUT        (1 << 8)        // 컨트롤러 입력 INPUT · INPUT_EVENT · GRAB (63)
 
 typedef enum
 {
@@ -42,6 +43,7 @@ typedef enum
   DEV_EVT_LIST_CHANGED = 4,                   // u32 gen · u16 count
   DEV_EVT_GAME_LOG     = 5,                   // 게임의 print · log · 오류 줄 ('\n' 끝, 여러 줄) (62)
   DEV_EVT_GAME_STAT    = 6,                   // game_stat (cmd_game.h) — GAME_STAT_EVENT 로 켠다 (62)
+  DEV_EVT_INPUT        = 7,                   // input_wire (cmd_game.h) — GAME_INPUT_EVENT 로 켠다 (63)
 } dev_evt_t;
 
 typedef struct __attribute__((packed))

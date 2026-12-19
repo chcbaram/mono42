@@ -45,7 +45,7 @@ DEV_CMD_PING  = 0x0101
 DEV_CMD_EVENT = 0x0130
 
 DEV_FLAGS = ("BOOTLOADER", "FW_UPDATE", "FILES", "GAME", "SD_READY", "GAME_RUNNING", "CHARGING", "HOST")
-DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT"}
+DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_CHANGED", 5: "GAME_LOG", 6: "GAME_STAT", 7: "INPUT"}
 GAME_END_REASON = ("exit", "error", "stop")
 DEV_CMD_TIME_SET = 0x0102
 
@@ -60,6 +60,9 @@ FILE_CMD_SAVE_GET, FILE_CMD_SAVE_PUT, FILE_CMD_SAVE_DEL = 0x0218, 0x0219, 0x021A
 #-- 게임 (62, docs/62-game-commands.md · 펌웨어 cmd_game.h)
 GAME_CMD_RUN, GAME_CMD_STOP, GAME_CMD_SHOT, GAME_CMD_KEY, GAME_CMD_STAT, GAME_CMD_STAT_EVENT = range(0x0300, 0x0306)
 GAME_CMD_TOUCH, GAME_CMD_TILT = 0x0306, 0x0307
+GAME_CMD_INPUT, GAME_CMD_INPUT_EVENT = 0x0308, 0x0309   # 컨트롤러 입력 (63)
+INPUT_FMT = "<HBBhhhhh"
+INPUT_SZ  = 14
 GAME_SHOT_BYTES = 15000
 GAME_BTN = ("up", "down", "left", "right", "a", "b", "start", "select")
 GAME_STATE = ("idle", "run", "pause", "error")
@@ -286,8 +289,19 @@ def parse_event(p):
     out["text"] = d[1:].decode("utf-8", "replace")
   if code == 6:
     out.update(parse_game_stat(d[1:]))
+  if code == 7:
+    out.update(parse_input(d[1:]))
   if code == 4 and len(d) >= 7:
     out["gen"], out["count"] = struct.unpack("<IH", d[1:7])
+  return out
+
+
+def parse_input(d):
+  k = ("seq", "buttons", "flags", "touch_x", "touch_y", "tilt_x", "tilt_y", "tilt_z")
+  out = dict(zip(k, struct.unpack(INPUT_FMT, d[:INPUT_SZ])))
+  out["touch"] = bool(out["flags"] & 1)
+  out["tilt_ok"] = bool(out["flags"] & 2)
+  out["grab"] = bool(out["flags"] & 4)
   return out
 
 

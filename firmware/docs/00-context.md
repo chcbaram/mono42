@@ -104,6 +104,7 @@ MONO42 는 RP2350B 휴대용 게임기다 (4.2" RLCD 400×300 1비트, 버튼 8,
 | 2026-12-19 | **PC 도구는 CDC 1 을 독점으로 연다** (pyserial `exclusive=True`) | studio (Rust serialport) 는 독점인데 도구는 아니어서, 도구가 먼저 열면 studio 가 뒤에 같이 열어 응답이 나뉘어 사라졌다. 이제 겹치면 바로 Resource busy ([62](62-game-commands.md) 4절) |
 | 2026-12-19 | **게임 로그는 PING 이 살아 있을 때만 GAME_LOG 이벤트로**, 아니면 cmd 스레드가 꺼내 버린다 | 붙은 PC 가 없을 때 포트에 쓸데없이 쓰지 않고, 게임 스레드의 고리가 차지 않는다 ([62](62-game-commands.md)) |
 | 2026-12-19 | **이벤트는 cmd 스레드만 보낸다** — 모듈은 상태 (시작 · 끝 **횟수**) 만 내놓고, cmd 스레드가 20 ms 마다 견줘 보낸다 | `cmd_t` 보내기 버퍼를 두 스레드가 같이 쓰지 않는다. 게임 · storage 가 cmd 를 몰라도 된다. 횟수라 짧은 사이의 시작 · 끝도 놓치지 않는다 ([60](60-device-protocol.md)) |
+| 2026-12-19 | **studio 컨트롤러 입력은 62 게임 명령 대역 0x0308 (INPUT) · 0x0309 (INPUT_EVENT) + DEV_EVENT 7. GRAB 은 실제 버튼만 빼고 KEY 로 넣은 것은 그대로 둔다. 패킷으로 켠 GRAB 은 PING 3 초 · CDC 1 닫힘에서 스스로 풀린다. 화면 미러는 0x030A · 0x030B 로 미룬다** | studio 요청. PC 가 죽거나 선이 빠져도 기기가 입력을 잃은 채 남지 않게 한다 (켠 뒤 3 초는 첫 PING 을 기다린다). KEY 를 막지 않아 studio 가 받은 입력을 되돌려 넣는 원격 플레이도 된다. 미러는 studio 가 0x0308 · 0x0309 를 제안했지만 INPUT 이 먼저 썼다 ([62](62-game-commands.md) 3-1) |
 
 ## 4. 하지 않기로 한 것
 

@@ -1,5 +1,7 @@
 #include "input.h"
 #include "module.h"
+#include "touch.h"
+#include "imu.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +15,7 @@ static bool inputModuleInit(void);
 #if CLI_USE(HW_BUTTON)
 static void cliKey(cli_args_t *args);
 static void cliHold(cli_args_t *args);
+static void cliInput(cli_args_t *args);
 #endif
 
 MODULE_DEF(input)
@@ -27,6 +30,8 @@ static const char *const names[BUTTON_PIN_MAX] = {"up", "down", "left", "right",
 static volatile uint32_t inj_hold  = 0;         // hold — 풀 때까지
 static volatile uint32_t inj_key   = 0;         // key — inj_until 까지
 static volatile uint32_t inj_until = 0;
+static volatile bool     is_grab   = false;     // 컨트롤러 모드: 실제 입력을 런처 · 게임에 넣지 않는다
+static input_dev_t       last_dev;              // 터치를 뗐을 때 마지막 자리
 
 
 
@@ -36,13 +41,14 @@ bool inputModuleInit(void)
 #if CLI_USE(HW_BUTTON)
   cliAdd("key", cliKey);
   cliAdd("hold", cliHold);
+  cliAdd("input", cliInput);
 #endif
   return true;
 }
 
 uint32_t inputGet(void)
 {
-  uint32_t mask = buttonGetData() | inj_hold;
+  uint32_t mask = (is_grab ? 0 : buttonGetData()) | inj_hold;
 
   if ((int32_t)(inj_until - millis()) > 0)
     mask |= inj_key;
@@ -68,6 +74,47 @@ uint32_t inputGetHold(void)
 const char *inputName(uint8_t btn)
 {
   return btn < BUTTON_PIN_MAX ? names[btn] : "?";
+}
+
+bool inputReadDevice(input_dev_t *p)
+{
+  touch_info_t ti;
+  imu_raw_t    raw;
+  imu_config_t cfg;
+
+  *p         = last_dev;
+  p->buttons = (uint8_t)buttonGetData();
+  if (touchGetInfo(&ti))                        // 실패하면 앞 값 그대로 (34)
+  {
+    p->touch_down = ti.count > 0;
+    if (p->touch_down)
+    {
+      p->touch_x = (int16_t)ti.point[0].x;
+      p->touch_y = (int16_t)ti.point[0].y;
+    }
+  }
+  p->tilt_ok = imuRead(&raw);
+  if (p->tilt_ok)
+  {
+    imuGetConfig(&cfg);
+    p->tilt[0] = (int16_t)((int)(raw.acc[MONO42_TILT_X_AXIS] * cfg.acc_scale * 1000.0f) * MONO42_TILT_X_SIGN);
+    p->tilt[1] = (int16_t)((int)(raw.acc[MONO42_TILT_Y_AXIS] * cfg.acc_scale * 1000.0f) * MONO42_TILT_Y_SIGN);
+    p->tilt[2] = (int16_t)((int)(raw.acc[MONO42_TILT_Z_AXIS] * cfg.acc_scale * 1000.0f) * MONO42_TILT_Z_SIGN);
+  }
+  last_dev = *p;
+  return true;
+}
+
+void inputSetGrab(bool grab)
+{
+  if (grab != is_grab)
+    logPrintf("[OK] input grab %s\n", grab ? "on" : "off");
+  is_grab = grab;
+}
+
+bool inputIsGrab(void)
+{
+  return is_grab;
 }
 
 
@@ -114,6 +161,24 @@ void cliKey(cli_args_t *args)
   }
   inputKey(mask, args->argc >= 2 ? args->getData(1) : 100);
   cliPrintf("key 0x%02X\n", (int)mask);
+}
+
+void cliInput(cli_args_t *args)
+{
+  input_dev_t d;
+  uint32_t    t0;
+
+  if (args->argc == 2 && args->isStr(0, "grab"))
+    inputSetGrab(args->isStr(1, "on"));
+  t0 = micros();
+  inputReadDevice(&d);
+  t0 = micros() - t0;
+  cliPrintf("buttons : 0x%02X, grab %s\n", d.buttons, is_grab ? "on" : "off");
+  cliPrintf("touch   : %s %d,%d\n", d.touch_down ? "down" : "up", d.touch_x, d.touch_y);
+  cliPrintf("tilt    : %s %d %d %d mg\n", d.tilt_ok ? "OK" : "FAIL", d.tilt[0], d.tilt[1], d.tilt[2]);
+  cliPrintf("read    : %d us\n", (int)t0);
+  if (args->argc == 0)
+    cliPrintf("input grab on|off : device input not given to launcher / game\n");
 }
 
 void cliHold(cli_args_t *args)

@@ -93,6 +93,51 @@ update · draw 를 나눈 시간과 Lua 명령 수 (ops) 는 없다 — 기기�
 
 화면: ![](images/62-pause.png)
 
+## 3-1. 컨트롤러 입력 INPUT · INPUT_EVENT (2026-12-19, V261219R10 ~ R12)
+
+studio 요청: 기기를 PC 시뮬레이터의 패드로 쓴다. 기기의 **실제** 버튼 · 터치 · 기울기를 읽어 보내고, 원하면 그동안 기기 자신은 그 입력을 쓰지 않는다 (GRAB).
+
+| 명령 | 번호 | 요청 | 응답 |
+|---|---|---|---|
+| INPUT | 0x0308 | — | `input_wire` 14 B |
+| INPUT_EVENT | 0x0309 | `[period_ms u16 (0 끔)][flags u8]` | — (짧으면 0x0068 BAD_ARG) |
+
+- flags: b0 **GRAB**, b1 **바뀔 때만** (버튼 · 터치 · 기울기 30 mg 넘게 바뀌었을 때만, 그래도 1 초마다 한 번).
+- 주기는 16 ms 아래면 16 ms. 켜면 바로 한 번 보낸다.
+- 이벤트는 `DEV_EVENT` code 7 **INPUT** + `input_wire`. DEV_INFO flags b8 **INPUT** 이 지원 표시.
+
+`input_wire` (14 B, little endian, 뒤에 더하기만):
+
+| 자리 | 형 | 뜻 |
+|---|---|---|
+| 0 | u16 seq | 읽을 때마다 +1 (이벤트를 놓쳤는지) |
+| 2 | u8 buttons | KEY 와 같은 비트 — up down left right a b start select |
+| 3 | u8 flags | b0 터치 눌림 · b1 기울기 읽힘 · b2 GRAB 중 |
+| 4 | i16 touch_x, touch_y | 화면 좌표, 뗐으면 마지막 자리 |
+| 8 | i16 tilt_x, tilt_y, tilt_z | mg, 런타임과 같은 축. 실제 IMU 값 (TILT 로 넣은 값이 아님) |
+
+GRAB 동안:
+- 런처 · 게임 버튼 (`inputGet`) 에서 실제 버튼을 뺀다. KEY · CLI `key` 로 넣은 버튼은 그대로 들어간다 (studio 가 받은 입력을 되돌려 넣을 수 있다).
+- 게임에는 터치 뗌 · 기울기 0,0,-1000 (평평) 을 준다. TOUCH · TILT 로 넣은 값은 그대로.
+- 런처 상단 제목이 **Studio 컨트롤러**.
+- 풀리는 때: `INPUT_EVENT` period 0 · PING 이 3 초 끊김 · CDC 1 닫힘. 켠 뒤 3 초는 첫 PING 을 기다린다.
+- CLI `input grab on|off` 로도 켜고 끈다 (시험용 — 이것은 PING 과 상관없이 남는다).
+
+CLI: `input` (한 번 읽기 · 읽는 시간), `game info` 의 `input` 줄 (주기 · GRAB · 보낸 수 · seq). 도구: `tools/game.py input` · `input-watch [-t 10] [--ms 33] [--grab] [--changes]`.
+
+검증 (V261219R12):
+- `INPUT` — 평평하게 둔 기기 tilt −9 −16 −972 mg.
+- 33 ms → 3 초에 94 개 (31 Hz), 16 ms → 190 개 (63 Hz). 한 번 읽는 데 약 0.5 ms (I2C 터치 + IMU).
+- 기기를 기울이면 `--changes` 에서 기울기가 바뀔 때마다 옴.
+- `--grab` — 이벤트 123 개 모두 GRAB 표시, 끝나면 풀림. CLI 로 켜 상단 제목 「Studio 컨트롤러」 확인 (화면 캡처).
+- 패킷으로 GRAB 을 켜고 끄지 않은 채 포트를 닫음 → 풀림.
+
+막혔던 곳:
+- 처음 판 (R10) 은 이벤트가 하나도 오지 않았다 — 도구가 PING 보다 INPUT_EVENT 를 먼저 보내, 기기가 「PING 없음」 으로 보고 바로 껐다. 켠 뒤 3 초 기다림 (R11) + 도구는 PING 먼저.
+- CLI 로 켠 GRAB 도 PING 이 없다고 바로 풀렸다 (R11) — 자동 풀기는 패킷으로 켠 것에만 (R12).
+
+확인 필요: GRAB 중 실제 버튼을 손으로 눌러 런처가 움직이지 않는지 (손으로 볼 것), studio 쪽 사용.
+
 ## 4. 막혔던 곳
 
 - **PING 응답이 사라짐** (오류 순간 · 리셋 직후 시험에서 몇 번) — 펌웨어가 아니라 **studio 가 같은 CDC 1 을 열고 있었다** (lsof). macOS 는 두 쪽이 데이터를 나눠 가진다. studio (Rust serialport) 는 독점 열기지만 PC 도구 (pyserial) 는 아니어서, 도구가 먼저 열면 studio 가 뒤에 열 수 있었다 → `dev.py` (files · game 이 씀) · `download.py` 를 `exclusive=True` 로. 이제 겹치면 바로 Resource busy (「studio 가 쥐고 있을 수 있음」).

@@ -257,6 +257,7 @@ static void statusMake(char *buf, size_t len)
 {
   rtc_info_t t;
   int        bat = batteryIsInit() ? batteryGetPercent() : -1;
+  size_t     n;
 
   if (rtcIsTimeSet() && rtcGetInfo(&t))
     snprintf(buf, len, "%d%02d%02d|%d|%d|%d|%d|%d", t.date.day, t.time.hours, t.time.minutes, bat, i2sGetVolume(),
@@ -264,6 +265,8 @@ static void statusMake(char *buf, size_t len)
   else
     snprintf(buf, len, "--:--|%d|%d|%d|%d|%d", bat, i2sGetVolume(), batteryIsInit() && batteryIsCharging(), studioIsConnect(),
              storageIsReady());
+  n = strlen(buf);
+  snprintf(buf + n, len - n, "|%d", inputIsGrab());   // 컨트롤러 모드가 바뀌면 다시 그린다
 }
 
 // studio 연결 아이콘: 작은 모니터 (14 x 13) — 화면 테두리 · 받침
@@ -666,7 +669,8 @@ static void draw(void)
   char        title[32];
 
   snprintf(filter_item, sizeof(filter_item), "보기  ◀ %s ▶", filter_name[filter]);
-  snprintf(title, sizeof(title), "%s", filter == FILTER_ALL ? "MONO42" : filter_name[filter]);   // 거르면 구역 이름만
+  snprintf(title, sizeof(title), "%s", inputIsGrab()        ? "Studio 컨트롤러" :            // 기기 버튼이 PC 로만 간다 (63)
+                                       filter == FILTER_ALL ? "MONO42" : filter_name[filter]);   // 거르면 구역 이름만
   gfxClear(p_fb, GFX_WHITE);
   drawStatus(title);
   if (page == PAGE_SETTINGS)

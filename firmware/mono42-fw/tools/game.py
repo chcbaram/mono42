@@ -10,6 +10,8 @@
   python3 tools/game.py touch <x> <y> [ms]             터치 넣기 (기본 100 ms 탭, 0 = 풀 때까지) · touch off
   python3 tools/game.py tilt <x> <y> <z> [ms]          기울기 넣기 mg (기본 1000 ms, 0 = 풀 때까지) · tilt off
   python3 tools/game.py watch [-t 30] [--stat 1000]   PING 을 보내며 GAME_LOG · GAME_STAT · 이벤트를 찍는다
+  python3 tools/game.py input                          기기의 실제 버튼 · 터치 · 기울기 한 번 (63)
+  python3 tools/game.py input-watch [-t 10] [--ms 33] [--grab] [--changes]   INPUT 이벤트를 받아 찍는다 (PING 을 보내며)
 """
 import argparse
 import os
@@ -77,12 +79,21 @@ def print_stat(s):
         f"{s['psram_kb']}), snd under {s['snd_under']}, hold 0x{s['hold']:02X}, log drop {s['log_drop']}", flush=True)
 
 
+def print_input(e, t=""):
+  btn = "+".join(n for k, n in enumerate(GAME_BTN) if e["buttons"] >> k & 1) or "-"
+  print(f"{t}#{e['seq']:<5} btn {btn:<14} touch {'down' if e['touch'] else 'up  '} {e['touch_x']:4},{e['touch_y']:<4} "
+        f"tilt {'OK' if e['tilt_ok'] else '--'} {e['tilt_x']:6} {e['tilt_y']:6} {e['tilt_z']:6} mg"
+        f"{'  GRAB' if e['grab'] else ''}", flush=True)
+
+
 def on_event(p):
   e = parse_event(p)
   t = time.strftime("%H:%M:%S")
   if e["name"] == "GAME_LOG":
     for line in e["text"].splitlines():
       print(f"{t} LOG  {line}", flush=True)
+  elif e["name"] == "INPUT":
+    print_input(e, f"{t} IN ")
   elif e["name"] == "GAME_STAT":
     print(f"{t} STAT ", end="")
     print_stat(e)
@@ -103,6 +114,9 @@ def main():
   s = sub.add_parser("touch"); s.add_argument("v", nargs="+")
   s = sub.add_parser("tilt");  s.add_argument("v", nargs="+")
   s = sub.add_parser("watch"); s.add_argument("-t", type=float, default=30); s.add_argument("--stat", type=int, default=0)
+  sub.add_parser("input")
+  s = sub.add_parser("input-watch"); s.add_argument("-t", type=float, default=10); s.add_argument("--ms", type=int, default=33)
+  s.add_argument("--grab", action="store_true"); s.add_argument("--changes", action="store_true")
   a = ap.parse_args()
   ch, port = open_ch(a, on_event=on_event)
 
@@ -138,6 +152,17 @@ def main():
       body = struct.pack("<B" + "h" * n + "H", 1, *v, ms)
       print(f"{a.what} {v} {ms} ms")
     req(ch, GAME_CMD_TILT if tilt else GAME_CMD_TOUCH, body)
+  elif a.what == "input":
+    print_input(parse_input(req(ch, GAME_CMD_INPUT)["data"]))
+  elif a.what == "input-watch":
+    ch.request(DEV_CMD_PING)                       # PING 이 먼저 (기기는 PING 이 끊기면 이벤트를 끈다)
+    req(ch, GAME_CMD_INPUT_EVENT, struct.pack("<HB", a.ms, (1 if a.grab else 0) | (2 if a.changes else 0)))
+    t_end = time.time() + a.t
+    while time.time() < t_end:
+      t0 = time.time()
+      ch.request(DEV_CMD_PING)
+      ch.poll(max(0.0, 1.0 - (time.time() - t0)))
+    req(ch, GAME_CMD_INPUT_EVENT, struct.pack("<HB", 0, 0))
   elif a.what == "watch":
     req(ch, GAME_CMD_STAT_EVENT, struct.pack("<H", a.stat))
     t_end = time.time() + a.t

@@ -5,7 +5,9 @@
 #include "ui/app/game/game.h"
 #include "service/input/input.h"
 #include "lcd/st7305.h"
+#include "cdc.h"
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 
 
@@ -20,6 +22,15 @@ static uint32_t log_events  = 0;
 static uint32_t log_bytes   = 0;
 static uint32_t stat_events = 0;
 static char     log_buf[CMD_MAX_DATA_LENGTH - 8];
+static uint16_t in_ms       = 0;              // 0 = 입력 이벤트 끔
+static uint8_t  in_flags    = 0;              // b0 GRAB · b1 바뀔 때만
+static uint32_t in_pre_ms   = 0;
+static uint32_t in_start_ms = 0;              // 켠 때 — 그 뒤 GAME_INPUT_GRACE_MS 는 PING 을 기다린다
+static uint32_t in_keep_ms  = 0;
+static uint16_t in_seq      = 0;
+static uint32_t in_events   = 0;
+static uint32_t in_read_us  = 0;              // 마지막 읽기 시간
+static input_wire_t in_last;                  // 마지막으로 보낸 것
 
 
 
@@ -48,6 +59,39 @@ static void statMake(game_stat_wire_t *w)
   w->psram_kb = (uint16_t)st.psram_kb;
   w->log_drop = (uint16_t)gameLogDropped();
   w->snd_under = st.snd_under;
+}
+
+static void inputMake(input_wire_t *w)
+{
+  input_dev_t d;
+  uint32_t    t0 = micros();
+
+  inputReadDevice(&d);
+  in_read_us = micros() - t0;
+  memset(w, 0, sizeof(*w));
+  w->seq     = ++in_seq;
+  w->buttons = d.buttons;
+  w->flags   = (d.touch_down ? INPUT_FLAG_TOUCH : 0) | (d.tilt_ok ? INPUT_FLAG_TILT_OK : 0) |
+               (inputIsGrab() ? INPUT_FLAG_GRAB : 0);
+  w->touch_x = d.touch_x;
+  w->touch_y = d.touch_y;
+  w->tilt_x  = d.tilt[0];
+  w->tilt_y  = d.tilt[1];
+  w->tilt_z  = d.tilt[2];
+}
+
+static bool inputChanged(const input_wire_t *a, const input_wire_t *b)
+{
+  return a->buttons != b->buttons || a->flags != b->flags || a->touch_x != b->touch_x || a->touch_y != b->touch_y ||
+         abs(a->tilt_x - b->tilt_x) > GAME_INPUT_TILT_STEP || abs(a->tilt_y - b->tilt_y) > GAME_INPUT_TILT_STEP ||
+         abs(a->tilt_z - b->tilt_z) > GAME_INPUT_TILT_STEP;
+}
+
+static void inputStop(void)
+{
+  in_ms    = 0;
+  in_flags = 0;
+  inputSetGrab(false);
 }
 
 // RUN: [id] — 다른 게임이 돌면 GAME_RUNNING (먼저 STOP)
@@ -170,6 +214,43 @@ bool cmdGameProcess(cmd_t *p_cmd)
       cmdSendResp(p_cmd, GAME_CMD_STAT_EVENT, CMD_OK, NULL, 0);
       break;
 
+    case GAME_CMD_INPUT:                            // → input_wire
+    {
+      input_wire_t w;
+      inputMake(&w);
+      cmdSendResp(p_cmd, p_cmd->packet.cmd, CMD_OK, (uint8_t *)&w, sizeof(w));
+      break;
+    }
+
+    case GAME_CMD_INPUT_EVENT:                      // [period_ms u16][flags u8]
+    {
+      cmd_packet_t *pkt = &p_cmd->packet;
+      uint16_t      ms  = 0;
+
+      if (pkt->length < 2)
+      {
+        cmdSendResp(p_cmd, pkt->cmd, ERR_FILE_BAD_ARG, NULL, 0);
+        break;
+      }
+      memcpy(&ms, &pkt->data[0], 2);
+      if (ms == 0)
+      {
+        inputStop();
+      }
+      else
+      {
+        in_ms     = ms < GAME_INPUT_EVENT_MIN_MS ? GAME_INPUT_EVENT_MIN_MS : ms;
+        in_flags  = pkt->length >= 3 ? pkt->data[2] : 0;
+        in_pre_ms = millis() - in_ms;               // 바로 한 번
+        in_start_ms = millis();
+        in_keep_ms = 0;
+        memset(&in_last, 0xFF, sizeof(in_last));     // 바뀔 때만이어도 처음 것은 보낸다
+        inputSetGrab((in_flags & 1) != 0);
+      }
+      cmdSendResp(p_cmd, pkt->cmd, CMD_OK, NULL, 0);
+      break;
+    }
+
     case GAME_CMD_TOUCH:                            // [mode u8][x i16][y i16][ms u16]
     case GAME_CMD_TILT:                             // [mode u8][x i16][y i16][z i16][ms u16]
     {
@@ -223,11 +304,38 @@ void cmdGameLogFlush(cmd_t *p_cmd)
   }
 }
 
+static void inputUpdate(cmd_t *p_cmd, bool host)
+{
+  input_wire_t w;
+
+  if (in_ms == 0)                                  // 패킷으로 켠 것만 맡는다 (CLI `input grab` 은 그대로 둔다)
+    return;
+  if (!host && millis() - in_start_ms < GAME_INPUT_GRACE_MS)
+    host = true;                                   // 켠 바로 뒤 — 첫 PING 을 기다린다
+  if (!host || !cdcIsConnect(HW_CDC_CH_DATA))      // PING 3 초 끊김 · 포트 닫힘 → 풀린다
+  {
+    logPrintf("[OK] input event off (%s)\n", host ? "port closed" : "no ping");
+    inputStop();
+    return;
+  }
+  if (millis() - in_pre_ms < in_ms)
+    return;
+  in_pre_ms = millis();
+  inputMake(&w);
+  if ((in_flags & 2) && !inputChanged(&w, &in_last) && millis() - in_keep_ms < GAME_INPUT_KEEP_MS)
+    return;
+  cmdDevEvent(p_cmd, DEV_EVT_INPUT, &w, sizeof(w));
+  in_last    = w;
+  in_keep_ms = millis();
+  in_events++;
+}
+
 void cmdGameUpdate(cmd_t *p_cmd)
 {
   bool host = cmdDevIsHostAlive();
 
   cmdGameLogFlush(p_cmd);
+  inputUpdate(p_cmd, host);
 
   if (stat_ms == 0 || !host)
     return;
@@ -255,6 +363,8 @@ void cmdGameCliInfo(void)
   cliPrintf("shot     : %d, last %d us\n", (int)shot_cnt, (int)shot_us);
   cliPrintf("log      : %d events, %d B, dropped %d lines\n", (int)log_events, (int)log_bytes, (int)gameLogDropped());
   cliPrintf("stat evt : every %d ms, %d sent\n", stat_ms, (int)stat_events);
+  cliPrintf("input    : every %d ms%s, grab %s, %d events, seq %d, read %d us\n", in_ms, (in_flags & 2) ? " (changes)" : "",
+            inputIsGrab() ? "on" : "off", (int)in_events, in_seq, (int)in_read_us);
 }
 
 #endif

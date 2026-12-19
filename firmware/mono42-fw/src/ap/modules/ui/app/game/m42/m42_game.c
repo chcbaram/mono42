@@ -763,6 +763,8 @@ static void hostInput(void)
       ty = ti.point[0].y;
     }
   }
+  if (inputIsGrab())                                 // 컨트롤러 모드: 실제 터치는 게임에 넣지 않는다
+    down = false;
   if (injectGet(&inj_touch, iv))                     // 넣은 터치가 실제 것을 가린다 (62)
   {
     down = iv[0] != 0;
@@ -783,6 +785,14 @@ static void hostInput(void)
   {
     host.tilt_ok = true;
     memcpy(host.tilt, iv, sizeof(iv));
+    m42_tilt_set(host.tilt[0], host.tilt[1], host.tilt[2]);
+  }
+  else if (inputIsGrab())                            // 컨트롤러 모드: 수평으로 (1 g 아래)
+  {
+    host.tilt_ok = true;
+    host.tilt[0] = 0;
+    host.tilt[1] = 0;
+    host.tilt[2] = -1000;
     m42_tilt_set(host.tilt[0], host.tilt[1], host.tilt[2]);
   }
   else if ((host.tilt_ok = imuRead(&raw)))
