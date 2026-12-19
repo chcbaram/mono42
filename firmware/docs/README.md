@@ -33,12 +33,14 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 1. **63 studio 쪽 연결** — studio f7237c0 (2026-12-19): 기기 연결 (PING · TIME_SET · DEV_EVENT), Device games 창, 도구 줄 Run · Stop · Push · Shot, GAME_LOG → CONSOLE. 실기기에서 Run · Shot · Stop 확인 (R6). STAT · KEY · TOUCH · TILT 는 studio 가 아직 안 씀. 펌웨어 쪽은 studio 가 부탁하는 것을 받는다
 2. **다른 에뮬레이터 · 이식 후보 정하기** (Pokémon mini · Supervision · NES · SMS/GG · DOOM · 페르시아의 왕자 — 라이선스 (GPL) 를 사용자가 정한다). 56 남은 것: GBC 표지, SELECT+START 를 쓰는 게임 ([56](56-gb-emulator.md) 끝)
-3. **런처 같은 id 합치기 + 「어디서 실행」 팝업** (64 뒤 사용자와 정함) — 내장 · 플래시 · SD 에 같은 id 가 있으면 한 줄로, 줄에 있는 자리를 보이고 A 에서 실행 위치 고르기. 64 남은 확인 ([64](64-flash-ram-games.md) 8절)
-4. **확인 남은 것 (60 · 61 · 62)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘 ([60](60-device-protocol.md) 끝). 62: 로그가 많은 게임, SHOT 이 프레임을 늦추는지 ([62](62-game-commands.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
-5. **확인 남은 것 (손으로)** — 53: SD 꽂고 빼기 · 게임 중 SD 빼기 · 보기 거르기 · 구역 접기, RESET 버튼 뒤 폴트 기록 ([53](53-cart-runner.md) 끝). 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
-6. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
-7. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
-8. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+3. **확인 남은 것 (60 · 61 · 62)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘 ([60](60-device-protocol.md) 끝). 62: 로그가 많은 게임, SHOT 이 프레임을 늦추는지 ([62](62-game-commands.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
+4. **확인 남은 것 (손으로)** — 53: SD 꽂고 빼기 · 게임 중 SD 빼기 · 보기 거르기 · 구역 접기, RESET 버튼 뒤 폴트 기록 ([53](53-cart-runner.md) 끝). 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
+5. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
+6. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+7. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+
+TODO (보류, 2026-12-19 사용자 결정 — 차례에 넣지 않는다):
+- **런처 같은 id 합치기 + 「어디서 실행」 팝업** — 내장 · FLASH · SD 에 같은 id 가 있으면 한 줄로, 줄에 있는 자리를 보이고 A 에서 실행 위치 고르기. 지금은 구역마다 따로 나오고, studio 는 RUN where 로 고른다. 64 남은 확인 ([64](64-flash-ram-games.md) 8절)
 
 나중에 정할 것 (사용자가 생각 중): ap 모듈 이름 규칙 (00-context 열린 질문).
 
@@ -113,7 +115,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 | 61 | 파일 주고받기 | studio 가 CDC 1 로 게임을 보낸다: `ls` · `put` (CRC32, 임시 파일 → 이름 바꾸기) · `get`. 게임이 도는 중에도 된다. **평소 게임 내려받기는 이 길**. **기기 게임 관리** (studio Device games… 창, 2026-12-19 사용자 요청): `rm` 게임 폴더 지우기 (안의 파일까지, `save.m42` 를 남길지 고름) · 게임 목록 응답 (폴더마다 cart.json id · title · version, 전체 크기, 저장 있음, 내장 여부 — 내장 게임도 저장 상태) · 내장 게임은 폴더 지우기를 막고 저장만 지움 (내장 저장은 lfs `save/<id>.m42`) · 저장 받기. 형식은 61 때 studio 와 정한다 | ✅ **완료** 2026-12-19 ([61](61-file-transfer.md)) — studio 추가 요청 (ABORT · 설치 중 감추기 · TIME_SET) 포함, ~300 KB/s |
 | 62 | RUN / STOP / SHOT / LOG | studio 에서 실행 · 멈춤 · 화면 캡처 | ✅ **완료** 2026-12-19 ([62](62-game-commands.md)) — KEY · STAT · STAT_EVENT · TOUCH · TILT 더함 |
 | 63 | studio 쪽 연결 | `crates/proto` 를 패킷으로 (studio 에서 보류 중 — 꺼내기 전에 묻는다) | 🔄 studio 쪽 진행 (f7237c0, Run · Shot · Stop 실기기 확인) |
-| 64 | 플래시 게임 설치 · RAM 실행 | SD 없이 플래시 게임 영역에 설치 · RAM 에서 바로 실행 (studio 요청 2026-12-19) | ✅ **완료** 2026-12-19 ([64](64-flash-ram-games.md)) — 런처 합치기 · 실행 위치 팝업은 다음 |
+| 64 | 플래시 게임 설치 · RAM 실행 | SD 없이 플래시 게임 영역에 설치 · RAM 에서 바로 실행 (studio 요청 2026-12-19) | ✅ **완료** 2026-12-19 ([64](64-flash-ram-games.md)) — 런처 합치기 · 실행 위치 팝업은 TODO (보류) |
 | 65 | USB 드라이브 모드 (MSC) | 설정에서 켜면 SD 카드가 PC 에 드라이브로 뜬다. 큰 파일을 한꺼번에 넣을 때. ★ PC 와 기기가 같이 쓰면 파일 시스템이 깨진다 → 켜는 동안 게임 · 저장을 멈추고 FatFs 를 뗀다, 끝나면 다시 붙인다. 컴포짓에 MSC 를 더하는 방식 (늘 있고 "카드 없음" 으로 답하기 / 모드에 들어갈 때 다시 열거) 은 그때 정한다. 풀 스피드 USB 라 1 MB/s 안팎. 설정 화면 (52) 뒤 (2026-12-16 사용자 결정) | |
 
 ### 순서 근거
