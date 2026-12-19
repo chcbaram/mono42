@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "hardware/clocks.h"
+#include "hardware/structs/xip_ctrl.h"
 
 
 /*
@@ -41,6 +42,7 @@ typedef struct
   int      done;
   uint32_t load_us, avg_us, max_us, max_frame, peak_kb;
   uint32_t sram_peak, psram_peak, spill, move;
+  uint32_t xip_acc, xip_hit;                   // 프레임 구간의 XIP 캐시 접근 · 적중 (두 코어 · DMA 모두)
   char     err[96];
 } res_t;
 
@@ -202,6 +204,8 @@ static void runOne(int i)
   }
   r->load_us = micros() - t0;
 
+  xip_ctrl_hw->ctr_acc = 0;                    // 쓰면 지워진다 (WC)
+  xip_ctrl_hw->ctr_hit = 0;
   for (int f = 0; f < w->frames && !m42_is_abort; f++)
   {
     uint32_t us;
@@ -227,6 +231,8 @@ static void runOne(int i)
     n_sum++;
     if (us > r->max_us) { r->max_us = us; r->max_frame = f; }
   }
+  r->xip_acc = xip_ctrl_hw->ctr_acc;
+  r->xip_hit = xip_ctrl_hw->ctr_hit;
   if (n_sum > 0)
   {
     r->avg_us  = (uint32_t)(sum_us / n_sum);
@@ -353,17 +359,37 @@ static void printWork(int i)
     cliPrintf("%-9s ERROR %s\n", works[i].name, r->err);
     return;
   }
-  cliPrintf("%-9s %8d.%d %5d.%02d %5d.%02d %5d %6d %6d %6d %6d\n", works[i].name,
+  uint32_t miss = r->xip_acc - r->xip_hit;
+
+  cliPrintf("%-9s %8d.%d %5d.%02d %5d.%02d %5d %6d %6d %6d %6d %5d.%02d %8d\n", works[i].name,
             (int)(r->load_us / 1000), (int)(r->load_us / 100 % 10),
             (int)(r->avg_us / 1000), (int)(r->avg_us / 10 % 100),
             (int)(r->max_us / 1000), (int)(r->max_us / 10 % 100), (int)r->max_frame,
-            (int)r->peak_kb, (int)(r->sram_peak / 1024), (int)(r->psram_peak / 1024), (int)r->spill);
+            (int)r->peak_kb, (int)(r->sram_peak / 1024), (int)(r->psram_peak / 1024), (int)r->spill,
+            (int)(r->xip_acc ? (uint64_t)r->xip_hit * 10000 / r->xip_acc / 100 : 0),
+            (int)(r->xip_acc ? (uint64_t)r->xip_hit * 10000 / r->xip_acc % 100 : 0),
+            (int)(r->done ? miss / r->done : 0));
   if (r->err[0])
     cliPrintf("%-9s   (%d frames, then %s)\n", "", r->done, r->err);
 }
 
 bool m42BenchCli(cli_args_t *args)
 {
+  if (args->argc >= 1 && args->isStr(0, "xip"))    // 지금 도는 것 (게임 없으면 코어 0 백그라운드) 의 XIP 캐시 miss
+  {
+    uint32_t ms = args->argc >= 2 ? (uint32_t)args->getData(1) : 1000;
+    uint32_t acc, hit;
+
+    if (ms < 10 || ms > 10000) ms = 1000;
+    xip_ctrl_hw->ctr_acc = 0;
+    xip_ctrl_hw->ctr_hit = 0;
+    delay(ms);
+    acc = xip_ctrl_hw->ctr_acc;
+    hit = xip_ctrl_hw->ctr_hit;
+    cliPrintf("xip %d ms: acc %u hit %u miss %u (%u per 17 ms)\n", (int)ms, (unsigned)acc, (unsigned)hit,
+              (unsigned)(acc - hit), (unsigned)((uint64_t)(acc - hit) * 17 / ms));
+    return true;
+  }
   if (args->argc >= 1 && args->isStr(0, "bench"))
   {
     int work = -1;
@@ -406,7 +432,7 @@ bool m42BenchCli(cli_args_t *args)
       delay(10);
     }
 
-    cliPrintf("%-9s %10s %8s %8s %5s %6s %6s %6s %6s\n", "work", "load_ms", "avg_ms", "max_ms", "at", "heapKB", "sramKB", "psramKB", "spill");
+    cliPrintf("%-9s %10s %8s %8s %5s %6s %6s %6s %6s %8s %8s\n", "work", "load_ms", "avg_ms", "max_ms", "at", "heapKB", "sramKB", "psramKB", "spill", "xipHit%", "miss/fr");
     for (int i = 0; i < WORK_CNT; i++)
     {
       if (work < 0 || work == i)
@@ -465,6 +491,7 @@ void m42BenchHelp(void)
 {
   cliPrintf("m42 bench [sram_kb] [psram_kb] [work]\n");
   cliPrintf("m42 frames cube4|cube5|cube7\n");
+  cliPrintf("m42 xip [ms] : XIP cache access/hit/miss over ms\n");
   cliPrintf("m42 gc incremental|generational a b | off\n");
 }
 #endif
