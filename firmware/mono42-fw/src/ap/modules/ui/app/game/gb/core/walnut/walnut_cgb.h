@@ -1933,7 +1933,10 @@ WGB_HOT void __gb_write(struct gb_s *gb, uint_fast16_t addr, uint8_t val)
 			/* Only bits 5 and 4 are R/W.
 			 * The lower bits are overwritten later, and the two most
 			 * significant bits are unused. */
-			gb->hram_io[IO_JOYP] = val;
+			/* [mono42] 실제 하드웨어는 bit 7 · 6 을 늘 1 로, 아래 4 비트는 읽기 전용으로 읽는다.
+			 * 쓴 값을 그대로 두면 P1 = 0x30 을 읽어 0x3F 가 되어, 0xFF 와 견주는 SGB 감지
+			 * (Donkey Kong '94 등) 가 SGB 가 있다고 보고 테두리 전송 화면 (깨진 화면) 을 몇 초 보여 준다 (56). */
+			gb->hram_io[IO_JOYP] = (val & 0x30) | 0xC0;
 
 			/* Direction keys selected */
 			if((gb->hram_io[IO_JOYP] & 0x10) == 0)
