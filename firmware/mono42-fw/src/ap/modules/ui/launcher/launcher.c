@@ -1348,7 +1348,7 @@ static void launcherUpdate(void)
   handleKeys(readKeys());
   removePoll();
   volumeSave();
-  if (page == PAGE_INFO || gameIsRunning())
+  if (page == PAGE_INFO || gameIsRunning() || gameIsBenchRunning())   // 벤치도 게임처럼 — 재는 동안 코어 0 이 캐시를 덜 밀어낸다
     return;
 
   uint32_t cm = coverMask();

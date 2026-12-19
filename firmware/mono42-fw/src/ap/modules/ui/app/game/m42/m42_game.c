@@ -489,6 +489,11 @@ bool gameIsRunning(void)
   return is_busy && req == REQ_PLAY;
 }
 
+bool gameIsBenchRunning(void)
+{
+  return is_busy && req == REQ_BENCH;
+}
+
 void gameStop(void)
 {
   uint32_t t0 = millis();

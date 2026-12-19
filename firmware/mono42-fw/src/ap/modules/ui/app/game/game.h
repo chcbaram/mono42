@@ -66,6 +66,7 @@ bool               gameRunningAt(game_where_t where, const char *dir);  // 도�
 int                gameRunningIndex(void);                               // 도는 게임의 목록 번호 (-1 = 없음, RAM 묶음 = 목록 밖 번호)
 bool               gameRescanBusy(void);                                 // 목록 다시 읽기가 남았거나 도는 중 (64)
 bool               gameIsRunning(void);                      // 요청부터 끝날 때까지
+bool               gameIsBenchRunning(void);                 // m42 bench 가 도는 중 — 런처는 게임 중처럼 쉰다 (55)
 void               gameStop(void);                           // 끝날 때까지 기다린다 (최대 3 초)
 // 장치 프로토콜 (60) 이 PC 에 알리는 것
 typedef struct
