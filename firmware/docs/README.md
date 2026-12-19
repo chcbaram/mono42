@@ -30,11 +30,12 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 1. **63 studio 쪽 연결** — studio f7237c0 (2026-12-19): 기기 연결 (PING · TIME_SET · DEV_EVENT), Device games 창, 도구 줄 Run · Stop · Push · Shot, GAME_LOG → CONSOLE. 실기기에서 Run · Shot · Stop 확인 (R6). STAT · KEY · TOUCH · TILT 는 studio 가 아직 안 씀. 펌웨어 쪽은 studio 가 부탁하는 것을 받는다
 2. **Studio 컨트롤러 입력** (studio 요청 2026-12-19) — 기기 버튼 · 기울기 · 터치를 읽는 INPUT · INPUT_EVENT (DEV_EVENT 7) · GRAB (기기 입력을 런처 · 게임에 넣지 않음, PING 이 끊기면 풀림). 그 다음 **다른 에뮬레이터 · 이식 후보 정하기** (Pokémon mini · Supervision · NES · SMS/GG · DOOM · 페르시아의 왕자 — 라이선스 (GPL) 를 사용자가 정한다). 56 남은 것: GBC 표지, SELECT+START 를 쓰는 게임 ([56](56-gb-emulator.md) 끝)
-3. **확인 남은 것 (60 · 61 · 62)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘 ([60](60-device-protocol.md) 끝). 62: 로그가 많은 게임, SHOT 이 프레임을 늦추는지 ([62](62-game-commands.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
-4. **확인 남은 것 (손으로)** — 53: SD 꽂고 빼기 · 게임 중 SD 빼기 · 보기 거르기 · 구역 접기, RESET 버튼 뒤 폴트 기록 ([53](53-cart-runner.md) 끝). 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
-5. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
-6. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
-7. VID:PID 정하기 ([00](00-context.md) 열린 질문)
+3. **화면 미러 스트림** (studio 요청 2026-12-19, 원격 플레이) — 켜고 끄는 명령 (mode · max_fps) + 이벤트로 프레임을 기기가 밀어 보낸다: 다 그린 뒤 이전과 바뀐 줄만 ([y][n][n × 50 B], SHOT 과 같은 형식), 켤 때 · GAME_START · 런처로 바뀔 때 · 조각을 버렸을 때 전체 한 장. 보내기가 밀리면 그 프레임은 버린다 (게임을 늦추지 않게). mode 0 · PING 3 초 · USB 끊김이면 풀린다, DEV_INFO 에 지원 비트. 런처 화면도. 잴 것: molly · cube 에서 켬 / 끔 프레임 ms 차이와 실제 보내지는 fps. ★ studio 가 제안한 번호 0x0308 · 0x0309 는 INPUT 제안 (0x0308 · 0x0309) 과 겹친다 — 둘을 같이 정해 알린다
+4. **확인 남은 것 (60 · 61 · 62)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘 ([60](60-device-protocol.md) 끝). 62: 로그가 많은 게임, SHOT 이 프레임을 늦추는지 ([62](62-game-commands.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
+5. **확인 남은 것 (손으로)** — 53: SD 꽂고 빼기 · 게임 중 SD 빼기 · 보기 거르기 · 구역 접기, RESET 버튼 뒤 폴트 기록 ([53](53-cart-runner.md) 끝). 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
+6. **35 BLE nRF52840** (UART 연결). 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
+7. 출력 핀 극성 BLE_RST 회로도 확인 ([31](31-lcd.md) 5절). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
+8. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 
 나중에 정할 것 (사용자가 생각 중): ap 모듈 이름 규칙 (00-context 열린 질문).
 
