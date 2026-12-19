@@ -3,6 +3,7 @@
 
   python3 tools/dev.py info            DEV_INFO 를 받아 푼다
   python3 tools/dev.py hw              DEV_HW (66) 모델 · 판 · 부품
+  python3 tools/dev.py hw-set MODEL REV [--serial S]   공장 설정 쓰기 (66). MODEL 0 = 지우기
   python3 tools/dev.py ping [-n 5]     PING 을 1 초마다 (런처 studio 아이콘이 켜진다)
   python3 tools/dev.py listen [-t 30]  PING 을 보내며 EVENT · LOG 를 찍는다 (studio 흉내)
   python3 tools/dev.py nocmd           모르는 0x01xx 명령에 ERR_CMD_NO_CMD 가 오는지
@@ -11,6 +12,7 @@
 """
 import argparse
 import os
+import struct
 import sys
 import time
 
@@ -44,7 +46,8 @@ def cmd_info(args):
   print(f"port      : {port}, {len(p['data'])} B, {ms:.1f} ms")
   print(f"proto     : {i['proto']}, flags 0x{i['flags']:08X} ({flags_str(i['flags'])})")
   print(f"uid       : {i['uid']}")
-  print(f"model     : {i['model']} {i['version']}, id 0x{i['model_id']:04X} rev {i['hw_rev']}")
+  src = DEV_HW_REV_SRC[i['hw_rev_src']] if i['hw_rev_src'] < len(DEV_HW_REV_SRC) else "?"
+  print(f"model     : {i['model']} {i['version']}, id 0x{i['model_id']:04X} rev {i['hw_rev']} ({src}) serial '{i['serial']}'")
   print(f"runtime   : {i['runtime_rev']}, api {i['api']}, {i['screen_w']}x{i['screen_h']} {i['fps']} fps, "
         f"lua heap {i['lua_heap_kb']} KB (sram {i['lua_sram_kb']})")
   print(f"games     : {i['game_count']} (builtin {i['game_builtin']}), running '{i['cur_game']}'")
@@ -99,6 +102,17 @@ def cmd_hw(args):
     print(f"  {x['kind_str']:<9} chip {x['chip']:2d} {x['name']:<14} {x['state_str']:<8} attr {x['attr']}")
 
 
+def cmd_hw_set(args):
+  ch, port = open_ch(args)
+  data = struct.pack(DEV_HW_SET_FMT, DEV_HW_SET_MAGIC, args.model, args.rev, 0, args.serial.encode()[:23],
+                     int(time.time()))
+  p = ch.request(DEV_CMD_HW_SET, data)
+  what = "clear" if args.model == 0 else f"model 0x{args.model:04X} rev {args.rev} serial '{args.serial}'"
+  print(f"hw-set {what}: {'OK' if p['err'] == 0 else err_str(p['err'])}")
+  if p["err"]:
+    sys.exit(1)
+
+
 def cmd_nocmd(args):
   ch, _ = open_ch(args)
   for c in (0x01FE, 0x01FF):
@@ -112,11 +126,13 @@ def main():
   sub = ap.add_subparsers(dest="what", required=True)
   sub.add_parser("info")
   sub.add_parser("hw")
+  s = sub.add_parser("hw-set"); s.add_argument("model", type=lambda x: int(x, 0)); s.add_argument("rev", type=int)
+  s.add_argument("--serial", default="")
   s = sub.add_parser("ping");   s.add_argument("-n", type=int, default=5)
   s = sub.add_parser("listen"); s.add_argument("-t", type=float, default=30); s.add_argument("--log", action="store_true")
   sub.add_parser("nocmd")
   args = ap.parse_args()
-  {"info": cmd_info, "hw": cmd_hw, "ping": cmd_ping, "listen": cmd_listen, "nocmd": cmd_nocmd}[args.what](args)
+  {"info": cmd_info, "hw": cmd_hw, "hw-set": cmd_hw_set, "ping": cmd_ping, "listen": cmd_listen, "nocmd": cmd_nocmd}[args.what](args)
 
 
 if __name__ == "__main__":

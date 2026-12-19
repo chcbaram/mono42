@@ -144,9 +144,11 @@ static void devInfoMake(dev_info_t *p)
     p->asset_ver = ah->ver;
     p->asset_crc = ah->crc;
   }
-  p->model_id   = MONO42_MODEL_ID;
-  p->hw_rev     = MONO42_HW_REV;
-  p->hw_rev_src = DEV_HW_REV_SRC_BUILD;
+  p->model_id   = factoryGetModelId();
+  p->hw_rev     = factoryGetHwRev();
+  p->hw_rev_src = factoryIsValid() ? DEV_HW_REV_SRC_FACTORY : DEV_HW_REV_SRC_BUILD;
+  if (factoryIsValid())
+    snprintf(p->serial, sizeof(p->serial), "%s", factoryGet()->serial);
 }
 
 // DEV_HW 항목 하나. 넘치면 넣지 않는다
@@ -180,9 +182,9 @@ static uint32_t devHwMake(uint8_t *p_buf, uint32_t buf_len)
 
   memset(head, 0, sizeof(*head));
   head->ver        = DEV_HW_VER;
-  head->model_id   = MONO42_MODEL_ID;
-  head->hw_rev     = MONO42_HW_REV;
-  head->hw_rev_src = DEV_HW_REV_SRC_BUILD;
+  head->model_id   = factoryGetModelId();
+  head->hw_rev     = factoryGetHwRev();
+  head->hw_rev_src = factoryIsValid() ? DEV_HW_REV_SRC_FACTORY : DEV_HW_REV_SRC_BUILD;
   snprintf(head->model, sizeof(head->model), "%s", _DEF_BOARD_MODEL);
 
   cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_MCU, DEV_CHIP_RP2350B, DEV_HW_ST_OK, clockGetSysMhz(), "RP2350B");
@@ -236,6 +238,30 @@ bool cmdDevProcess(cmd_t *p_cmd)
       uint32_t       len = devHwMake(buf, sizeof(buf));
 
       cmdSendResp(p_cmd, DEV_CMD_HW, CMD_OK, buf, len);
+      return true;
+    }
+
+    case DEV_CMD_HW_SET:
+    {
+      dev_hw_set_t req;
+      uint16_t     err = CMD_OK;
+
+      if (p_cmd->packet.length < sizeof(req))
+      {
+        err = ERR_PARAM_RANGE;
+      }
+      else
+      {
+        memcpy(&req, p_cmd->packet.data, sizeof(req));
+        req.serial[sizeof(req.serial) - 1] = 0;
+        if (req.magic != DEV_HW_SET_MAGIC)
+          err = ERR_PARAM_RANGE;
+        else if (req.model_id == 0 ? !factoryClear() : !factoryWrite(req.model_id, req.hw_rev, req.serial, req.epoch))
+          err = ERR_BOOT_FLASH_WRITE;               // 공용 오류 번호 (플래시 쓰기 실패)
+        logPrintf("[%s] DEV_HW_SET model 0x%04X rev %d '%s'\n", err == CMD_OK ? "OK" : "E_", req.model_id, req.hw_rev,
+                  req.serial);
+      }
+      cmdSendResp(p_cmd, DEV_CMD_HW_SET, err, NULL, 0);
       return true;
     }
 
@@ -359,8 +385,8 @@ void cliDev(cli_args_t *args)
     cliPrintf("proto    : %d, flags 0x%08X\n", info.proto, (unsigned)info.flags);
     cliPrintf("uid      : %02X%02X%02X%02X%02X%02X%02X%02X\n", info.uid[0], info.uid[1], info.uid[2], info.uid[3],
               info.uid[4], info.uid[5], info.uid[6], info.uid[7]);
-    cliPrintf("model    : %s %s, id 0x%04X rev %d (src %d)\n", info.model, info.version, info.model_id, info.hw_rev,
-              info.hw_rev_src);
+    cliPrintf("model    : %s %s, id 0x%04X rev %d (src %d) serial '%s'\n", info.model, info.version, info.model_id,
+              info.hw_rev, info.hw_rev_src, info.serial);
     cliPrintf("runtime  : %s, api %d, %dx%d %d fps, heap %d KB (sram %d)\n", info.runtime_rev, info.api,
               info.screen_w, info.screen_h, info.fps, info.lua_heap_kb, info.lua_sram_kb);
     cliPrintf("games    : %d (builtin %d), running '%s'\n", info.game_count, info.game_builtin, info.cur_game);

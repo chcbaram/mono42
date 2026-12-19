@@ -49,6 +49,9 @@ DEV_EVT   = {0: "GAME_START", 1: "GAME_END", 2: "SD_IN", 3: "SD_OUT", 4: "LIST_C
 GAME_END_REASON = ("exit", "error", "stop")
 DEV_CMD_TIME_SET = 0x0102
 DEV_CMD_HW       = 0x0103                         # 66: 모델 · 판 · 부품 목록
+DEV_CMD_HW_SET   = 0x0104                         # 66: 공장 설정 쓰기 · 지우기 (model 0)
+DEV_HW_SET_MAGIC = 0x4632344D                     # "M42F"
+DEV_HW_SET_FMT   = "<IHBB24sI"                    # 36 B
 
 #-- 파일 · 게임 · 저장 (61, docs/61-file-transfer.md · 펌웨어 cmd_file.h)
 FILE_CMD_LS, FILE_CMD_CRC = 0x0200, 0x0201
@@ -261,8 +264,8 @@ DEV_INFO_KEYS = ("proto", "flags", "uid", "model", "version", "runtime_rev", "ap
                  "asset_ver", "asset_crc")
 DEV_PING_FMT = "<III"                             # proto 2: flags u32
 # 66: dev_info_t 뒤에 붙은 것. 예전 펌웨어 (174 B) 면 없다 → model_id 0
-DEV_INFO_EXT_FMT  = "<HBB"
-DEV_INFO_EXT_KEYS = ("model_id", "hw_rev", "hw_rev_src")
+DEV_INFO_EXT_FMT  = "<HBB24s"                     # 178 B 판 (serial 없음) 도 읽는다
+DEV_INFO_EXT_KEYS = ("model_id", "hw_rev", "hw_rev_src", "serial")
 
 # 66: DEV_HW — dev_hw_head_t + 항목 [kind u8][len u8][chip u16][state u8][rev u8][attr u32][name\0]
 DEV_HW_HEAD_FMT = "<BBHBB32sH"                    # 40 B
@@ -270,7 +273,7 @@ DEV_HW_BODY_FMT = "<HBBI"                         # 8 B
 DEV_HW_KIND  = {1: "mcu", 2: "display", 3: "touch", 4: "imu", 5: "rtc", 6: "fuel", 7: "audio", 8: "vibrator",
                 9: "sd", 10: "psram", 11: "flash", 12: "ble", 13: "wifi"}
 DEV_HW_STATE = ("none", "ok", "fail", "unknown")
-DEV_HW_REV_SRC = ("build", "pins", "otp")
+DEV_HW_REV_SRC = ("default", "pins", "otp", "factory")
 
 
 def flags_str(f):
@@ -284,11 +287,11 @@ def parse_dev_info(d):
   for k in ("model", "version", "runtime_rev", "cur_game"):
     out[k] = _z(out[k])
   out["uid"] = out["uid"].hex().upper()
-  ext = struct.calcsize(DEV_INFO_EXT_FMT)
-  if len(d) >= DEV_INFO_SZ + ext:
-    out.update(zip(DEV_INFO_EXT_KEYS, struct.unpack(DEV_INFO_EXT_FMT, d[DEV_INFO_SZ:DEV_INFO_SZ + ext])))
-  else:
-    out.update(model_id=0, hw_rev=0, hw_rev_src=0)
+  out.update(model_id=0, hw_rev=0, hw_rev_src=0, serial="")
+  if len(d) >= DEV_INFO_SZ + 4:
+    out.update(zip(DEV_INFO_EXT_KEYS[:3], struct.unpack("<HBB", d[DEV_INFO_SZ:DEV_INFO_SZ + 4])))
+  if len(d) >= DEV_INFO_SZ + 28:
+    out["serial"] = _z(d[DEV_INFO_SZ + 4:DEV_INFO_SZ + 28])
   return out
 
 

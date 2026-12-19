@@ -24,6 +24,7 @@
 #define DEV_CMD_PING          0x0101
 #define DEV_CMD_TIME_SET      0x0102          // [epoch u32 (UTC)][tz_min i16] — RTC 를 PC 시각으로 (61, studio 요청)
 #define DEV_CMD_HW            0x0103          // → dev_hw_head_t + 부품 항목 n 개 (66)
+#define DEV_CMD_HW_SET        0x0104          // dev_hw_set_t → 공장 설정 쓰기 · 지우기 (66)
 #define DEV_CMD_EVENT         0x0130          // TYPE = EVENT
 
 #define DEV_FLAG_BOOTLOADER   (1U << 0)        // 부트로더가 답했다 (부트로더는 DEV_INFO 를 받지 않는다 — INFO 의 mode)
@@ -85,7 +86,8 @@ typedef struct __attribute__((packed))
   uint16_t model_id;                          // 66: 제품 번호 (MONO42 = 1)
   uint8_t  hw_rev;                            // 66: 기판 판, 0 = 모름
   uint8_t  hw_rev_src;                        // 66: DEV_HW_REV_SRC_*
-} dev_info_t;                                 // 178 B. 뒤에 더하기만 한다
+  char     serial[24];                        // 66: 공장 설정의 생산 일련번호, 없으면 ""
+} dev_info_t;                                 // 202 B. 뒤에 더하기만 한다
 
 typedef struct __attribute__((packed))
 {
@@ -101,9 +103,12 @@ typedef struct __attribute__((packed))
 // 부품은 "기능" 마다 한 항목이다 — 한 칩이 BLE 와 WiFi 를 같이 하면 두 항목에 같은 chip 이 온다.
 #define DEV_HW_VER              1
 
-#define DEV_HW_REV_SRC_BUILD    0             // 빌드가 정한 값 (보드 헤더)
+#define DEV_HW_REV_SRC_BUILD    0             // 공장 설정이 없어 보드 헤더의 기본값
 #define DEV_HW_REV_SRC_PINS     1             // 기판 ID 핀 (자리만)
 #define DEV_HW_REV_SRC_OTP      2             // OTP (자리만)
+#define DEV_HW_REV_SRC_FACTORY  3             // 공장 설정 (플래시 맨 끝 4 KB, factory.h)
+
+#define DEV_HW_SET_MAGIC        0x4632344DU   // "M42F" — 실수로 쓰지 않게 요청에 같이 보낸다
 
 typedef enum
 {
@@ -166,6 +171,16 @@ typedef struct __attribute__((packed))
   uint8_t  rev;                               // 칩 · 모듈 판, 0 = 모름
   uint32_t attr;                              // kind 마다 뜻 (위 dev_hw_kind_t)
 } dev_hw_body_t;                              // 8 B, 뒤에 이름
+
+typedef struct __attribute__((packed))
+{
+  uint32_t magic;                             // DEV_HW_SET_MAGIC, 다르면 ERR_PARAM_RANGE
+  uint16_t model_id;                          // 0 = 공장 설정 지우기 (보드 헤더 기본값으로)
+  uint8_t  hw_rev;
+  uint8_t  rsv;
+  char     serial[24];                        // 생산 일련번호, 없으면 ""
+  uint32_t epoch;                             // 쓴 시각 (UTC), 모르면 0
+} dev_hw_set_t;                               // 36 B
 
 
 void cmdDevInit(void);

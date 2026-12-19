@@ -50,6 +50,8 @@
 #define MONO42_FLASH_ASSET_SIZE  0x200000
 #define MONO42_FLASH_GAME_OFS    0x820000
 #define MONO42_FLASH_NVS_OFS     0xF80000
+#define MONO42_FLASH_FACTORY_OFS  0xFFF000     // 맨 끝 4 KB — 공장 설정 (모델 · 판 · 일련번호, 66). 어떤 업데이트 · 초기화도 지우지 않는다
+#define MONO42_FLASH_FACTORY_SIZE 0x001000
 
 // pico_cmake_set_default PICO_FLASH_SIZE_BYTES = (16 * 1024 * 1024)
 #ifndef PICO_FLASH_SIZE_BYTES

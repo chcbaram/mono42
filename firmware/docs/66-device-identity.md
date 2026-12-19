@@ -1,6 +1,6 @@
 # 66 기기 모델 · 판 · 부품 알리기 (DEV_HW)
 
-2026-12-19 · V261219R30
+2026-12-19 · V261219R30 · R31 (공장 설정 영역, 7절) · 부트로더 B261219R2
 
 부품이 바뀐 파생 모델이 나올 수 있다 (예: BLE 모듈을 nRF52840 → ESP32 로 바꿔 BLE · WiFi 를 같이). studio 가 기기마다 인터페이스를 맞출 수 있도록, 기기가 자기를 **세 겹**으로 알린다 (사용자 결정, 2026-12-19).
 
@@ -82,6 +82,29 @@ V261219R30, 보드 SER 4FA650B94175F3E0.
 ## 6. 확인 필요
 
 - 옛 펌웨어 (174 B DEV_INFO) 에 새 `dev.py` 를 붙였을 때 model_id 0 으로 읽히는지 — 코드로만 봤다.
-- **판을 기판에서 읽는 방법** — ID 핀 (저항 분배 ADC · GPIO 묶기) 과 OTP 중 사용자가 고민 중 (00-context 열린 질문). 정하면 `hw_rev_src` 를 1 · 2 로.
-- **펌웨어 이미지에 model_id** — 부트로더가 다른 모델의 펌웨어를 거부하고, 부트로더 모드에서도 model_id · hw_rev 를 답하게. 이번에는 하지 않았다 (부트로더 · 이미지 TAG 변경).
+- ~~판을 기판에서 읽는 방법~~ → 공장 설정 영역으로 정했다 (7절). ID 핀 · OTP 는 쓰지 않는다 (GPIO 0 ~ 47 이 모두 쓰여 빈 핀도 없다).
+- 이미지는 하나라 이미지 model_id 검사는 필요 없다. 부트로더 모드에서도 공장 기록을 읽어 답하게 하는 일은 남았다.
+- 무선 모듈 감지 (35): 모듈 펌웨어끼리 같은 UART 규약에 「누구냐」 명령, 공장 기록과 견주기. ESP32 판 기판: IO0 외부 풀업, 감지 전 모듈 핀 high-Z.
 - studio 쪽: DEV_HW 읽기 · 기기 정보 창 (studio 세션에 형식 전달).
+
+
+## 7. 공장 설정 영역 (R31)
+
+이미지는 하나로 둔다 (사용자 결정). 모델 · 판은 **생산 · 처음 굽기 때 도구가 플래시의 공장 설정 영역에 한 번 써 두고**, 펌웨어가 부팅 때 읽는다.
+모듈 (nRF52840 / ESP32) 이 비어 있어도 모델을 알 수 있어서 기판 ID 핀 · EEPROM 이 필요 없다. 무선 모듈이 정상이면 나중에 (35) 모듈의 답과 견줘 다르면 알린다.
+
+- 자리: 플래시 맨 끝 `0xFFF000` 4 KB (`MONO42_FLASH_FACTORY_OFS`, 사용자 선택). 앱 · 부트로더 · 자산 · 게임 업데이트, lfs, 설정 초기화가 지우지 않는다. 칩 전체 지우기 (picotool erase) 만 지운다.
+- 그 자리를 쓰던 `flash test` 시험 섹터는 비어 있는 업데이트 슬롯 끝 `0x61F000` 으로 옮겼다 (앱 · 부트로더 둘 다 — 옛 부트로더의 flash test 는 0xFFF000 을 지우므로 B261219R2 로 바꿨다). lfs 는 그대로 0xF80000 ~ 0xFFF000 508 KB (크기가 바뀌면 빌드가 멈추게 `_Static_assert`).
+- 형식 `factory_t` 112 B (`hw/driver/factory.h`): magic "M42F" · ver 1 · size · model_id · hw_rev · serial[24] · made_epoch · write_cnt · rsv[64] · crc32. 뒤에 더하기만 한다 (size 로 판단).
+- 기록이 없거나 깨졌으면 보드 헤더 값 (모델 1 · 판 1), `hw_rev_src` 0 (default). 기록이 있으면 3 (factory).
+- DEV_INFO 끝에 `serial[24]` (178 → 202 B).
+- `DEV_HW_SET` 0x0104: `[magic u32 "M42F"][model_id u16][hw_rev u8][rsv u8][serial 24][epoch u32]` 36 B. model 0 = 지우기. magic 이 다르거나 짧으면 PARAM_RANGE, 쓰기 실패면 0x000E.
+- CLI `factory info | set <model> <rev> [serial] yes | clear yes`, `tools/dev.py hw-set MODEL REV [--serial S]`.
+
+### 검증 (V261219R31 · B261219R2, SER 4FA650B94175F3E0)
+
+- 기록 없을 때: `factory info` none (FFFFFFFF), DEV_INFO id 1 rev 1 (src 0).
+- `dev.py hw-set 1 1 --serial TEST-0001` → OK, DEV_INFO · DEV_HW src factory, serial 'TEST-0001'. 잘못된 magic · 짧은 요청 → PARAM_RANGE.
+- 리셋 뒤 · 앱 전체 다시 굽기 (`download.py --app --full`) 뒤 · 부트로더 BOOTSEL 굽기 뒤 · 부트로더 `flash test` 뒤 기록 그대로 (crc 695976D7).
+- 앱 · 부트로더 `flash test` 는 0x61F000. lfs 508 KB, 빈 양 492 KB 그대로 (설정 · 저장 지워지지 않음). cube 실행 정상.
+- 보드에는 시험 기록 (모델 1 · 판 1 · TEST-0001) 이 남아 있다.

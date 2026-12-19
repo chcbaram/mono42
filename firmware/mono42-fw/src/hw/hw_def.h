@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261219R30"
+#define _DEF_FIRMWATRE_VERSION    "V261219R31"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 #define _DEF_DEV_MODE             HW_DEV_MODE_APP
@@ -77,16 +77,21 @@
 #define      HW_FLASH_SIZE          (16*1024*1024)
 #define      HW_FLASH_SECTOR_SIZE   4096              // 지우기 단위
 #define      HW_FLASH_PAGE_SIZE     256               // 쓰기 단위
-#define      HW_FLASH_USER_BEGIN    0xF80000          // 맨 끝 512 KB — 설정 · 게임 저장 (53 에서 64 → 512 KB)
-#define      HW_FLASH_USER_SIZE     0x080000
+#define      HW_FLASH_USER_BEGIN    0xF80000          // 맨 끝 512 KB 에서 공장 설정 4 KB 를 뺀 것 — 설정 · 게임 저장 (53 에서 64 → 512 KB)
+#define      HW_FLASH_USER_SIZE     (MONO42_FLASH_FACTORY_OFS - HW_FLASH_USER_BEGIN)
 #define      HW_FLASH_GAME_BEGIN    MONO42_FLASH_GAME_OFS         // 게임 영역 — 플래시 설치 게임 (64, m42_store)
 #define      HW_FLASH_GAME_SIZE     (MONO42_FLASH_NVS_OFS - MONO42_FLASH_GAME_OFS)         // 7552 KB (0xF80000 까지)
-#define      HW_FLASH_TEST_ADDR     0xFFF000          // `flash test` 전용 (user 맨 끝 4 KB)
+#define      HW_FLASH_SLOT_BEGIN    MONO42_FLASH_SLOT_OFS         // 업데이트 받는 슬롯 (아직 비어 있음)
+#define      HW_FLASH_SLOT_SIZE     (MONO42_FLASH_ASSET_OFS - MONO42_FLASH_SLOT_OFS)
+#define      HW_FLASH_TEST_ADDR     (MONO42_FLASH_ASSET_OFS - 0x1000)   // `flash test` 전용 — 슬롯 맨 끝 4 KB (66 에서 0xFFF000 → 여기, 그 자리는 공장 설정)
 
-//-- FS — littlefs, 설정 (36) · 내장 게임 저장 (53). user 영역에서 flash test 몫을 뺀 508 KB. ★ 자리를 바꾸면 설정이 지워진다
+//-- FS — littlefs, 설정 (36) · 내장 게임 저장 (53). user 영역 전부 508 KB (끝 4 KB 는 공장 설정). ★ 자리 · 크기를 바꾸면 설정이 지워진다
 #define _USE_HW_FS
 #define      HW_FS_FLASH_OFFSET     HW_FLASH_USER_BEGIN
-#define      HW_FS_MAX_SIZE         (HW_FLASH_TEST_ADDR - HW_FLASH_USER_BEGIN)
+#define      HW_FS_MAX_SIZE         HW_FLASH_USER_SIZE
+
+//-- FACTORY — 공장 설정 (66), 플래시 맨 끝 4 KB. 모델 · 판 · 일련번호
+#define _USE_HW_FACTORY
 
 //-- MPOOL — 두 단계 풀 SRAM → PSRAM (30). 50 의 Lua 할당기
 #define _USE_HW_MPOOL
@@ -200,6 +205,7 @@
 #define _USE_CLI_HW_BUTTON          1
 #define _USE_CLI_HW_FAULT           1
 #define _USE_CLI_HW_FLASH           1
+#define _USE_CLI_HW_FACTORY         1
 #define _USE_CLI_HW_CLOCK           1
 #define _USE_CLI_HW_PSRAM           1
 #define _USE_CLI_HW_MEM             1

@@ -26,7 +26,8 @@
 #define FS_BLOCK_COUNT      (FS_MAX_SIZE / FS_BLOCK_SIZE)
 
 _Static_assert(HW_FS_FLASH_OFFSET >= HW_FLASH_USER_BEGIN, "fs is outside of the user area");
-_Static_assert(HW_FS_FLASH_OFFSET + HW_FS_MAX_SIZE <= HW_FLASH_TEST_ADDR, "fs overlaps the flash test sector");
+_Static_assert(HW_FS_FLASH_OFFSET + HW_FS_MAX_SIZE <= MONO42_FLASH_FACTORY_OFS, "fs overlaps the factory sector");
+_Static_assert(HW_FS_FLASH_OFFSET + HW_FS_MAX_SIZE == 0xFFF000, "fs size changed — settings would be wiped");
 
 
 static int fsDeviceRead(const struct lfs_config *c, lfs_block_t block, lfs_off_t off, void *buffer, lfs_size_t size);

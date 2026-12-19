@@ -20,6 +20,7 @@
 #include "swtimer.h"
 #include "button.h"
 #include "flash.h"
+#include "factory.h"
 #include "fs.h"
 #include "nvs.h"
 #include "clock.h"

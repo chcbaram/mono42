@@ -50,7 +50,7 @@ cmd 스레드 (cmd_m.c)
 
 ## 3. 명령
 
-### DEV_INFO 0x0100 — 요청 DATA 없음, 응답 178 B (proto 2, 66 부터. 그 전 174 B)
+### DEV_INFO 0x0100 — 요청 DATA 없음, 응답 202 B (proto 2. 66 R31 부터, R30 178 B, 그 전 174 B)
 
 | 자리 | 형 | 이름 | |
 |---|---|---|---|
@@ -74,7 +74,8 @@ cmd 스레드 (cmd_m.c)
 | 158 | u32 · u32 | lfs_total_kb · lfs_free_kb | 내장 저장 · 설정 자리 |
 | 166 | u32 · u32 | asset_ver · asset_crc | 자산 (M42A) 머리, 없으면 0 |
 | 174 | u16 | model_id | 66: 제품 번호 (MONO42 = 1). 174 B 응답 (66 전) 이면 0 으로 본다 |
-| 176 | u8 · u8 | hw_rev · hw_rev_src | 66: 기판 판 (0 = 모름) · 어디서 읽었나 (0 빌드 · 1 ID 핀 · 2 OTP) |
+| 176 | u8 · u8 | hw_rev · hw_rev_src | 66: 기판 판 (0 = 모름) · 어디서 읽었나 (0 기본값 (보드 헤더) · 1 ID 핀 · 2 OTP · 3 공장 설정) |
+| 178 | char[24] | serial | 66 R31: 공장 설정의 생산 일련번호, 없으면 "" |
 
 구조는 **뒤에 더하기만** 한다. PC 는 아는 길이보다 길면 앞부분만 읽고, 짧으면 없는 필드를 기본값으로 둔다. proto 가 2 가 아니면 옛 펌웨어 — 업데이트를 권한다.
 
@@ -111,6 +112,10 @@ epoch u32 (UTC) · tz_min i16 → RTC. 형식 · 오류는 [61](61-file-transfer
 
 자세한 것은 [66](66-device-identity.md). 머리 `ver u8 · count u8 · model_id u16 · hw_rev u8 · hw_rev_src u8 · model char[32] · rsv u16`,
 항목 `[kind u8][len u8][chip u16 · state u8 · rev u8 · attr u32 · 이름 NUL]`. 모르는 kind · 늘어난 본문은 len 으로 건너뛴다.
+
+### DEV_HW_SET 0x0104 — 요청 36 B, 응답 DATA 없음 (66 R31)
+
+`magic u32 (0x4632344D "M42F") · model_id u16 · hw_rev u8 · rsv u8 · serial char[24] · epoch u32` → 플래시 맨 끝 4 KB 공장 설정에 쓴다. model_id 0 = 지우기. magic 이 다르거나 짧으면 PARAM_RANGE, 쓰기 실패 0x000E. 생산 · 처음 굽기 도구용 ([66](66-device-identity.md) 7절).
 
 ### DEV_EVENT 0x0130 — TYPE EVENT, DATA = code u8 + 내용
 

@@ -34,7 +34,7 @@
 
 #define FLASH_LOCKOUT_TIMEOUT_MS    1000
 
-#define FLASH_TBL_MAX               3
+#define FLASH_TBL_MAX               4
 
 
 typedef struct
@@ -54,10 +54,11 @@ typedef struct
 
 static const flash_tbl_t flash_tbl[FLASH_TBL_MAX] =
 {
-  { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 64 KB)
+  { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 512 KB - 공장 설정 4 KB, 66)
   // 부트로더만 (43): 앱 (TAG + 이미지) · 자산. 부트로더 자리 (0 ~ 256 KB) 는 쓰지 않는다
   { MONO42_FLASH_APP_OFS,   MONO42_FLASH_SLOT_OFS - MONO42_FLASH_APP_OFS, "app" },
   { MONO42_FLASH_ASSET_OFS, MONO42_FLASH_ASSET_SIZE,                      "asset" },
+  { HW_FLASH_TEST_ADDR,     0x1000,                                        "test" },    // flash test 섹터 (66). 공장 설정 (맨 끝 4 KB) 은 쓰지 않는다
 };
 
 extern char __flash_binary_start;
@@ -418,7 +419,7 @@ void cliCmd(cli_args_t *args)
     ret = true;
   }
 
-  // 시험 섹터 (HW_FLASH_TEST_ADDR, user 영역 맨 끝 4 KB) 를 지우고 쓰고 검증 · 다시 지운다.
+  // 시험 섹터 (HW_FLASH_TEST_ADDR, 업데이트 슬롯 맨 끝 4 KB — 66) 를 지우고 쓰고 검증 · 다시 지운다.
   // 인터럽트가 막힌 시간은 1 ms 틱 사이 가장 긴 간격으로 본다.
   if (args->argc == 1 && args->isStr(0, "test"))
   {

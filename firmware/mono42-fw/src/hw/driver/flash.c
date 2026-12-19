@@ -40,7 +40,7 @@
 #define FLASH_HEAP_LOW              (6 * 1024)   // RTOS 힙이 이만큼 아래면 idle 에 양보 (flashExecute)
 #define FLASH_YIELD_MAX             20           // 양보 최대 틱
 
-#define FLASH_TBL_MAX               2
+#define FLASH_TBL_MAX               4
 
 
 typedef struct
@@ -60,8 +60,10 @@ typedef struct
 
 static const flash_tbl_t flash_tbl[FLASH_TBL_MAX] =
 {
-  { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 512 KB)
+  { HW_FLASH_USER_BEGIN, HW_FLASH_USER_SIZE, "user" },     // 설정 저장 등 (맨 끝 512 KB - 4 KB)
   { HW_FLASH_GAME_BEGIN, HW_FLASH_GAME_SIZE, "game" },     // 플래시 설치 게임 (64)
+  { HW_FLASH_SLOT_BEGIN, HW_FLASH_SLOT_SIZE, "slot" },     // 업데이트 슬롯 (지금은 flash test 섹터만, 66)
+  { MONO42_FLASH_FACTORY_OFS, MONO42_FLASH_FACTORY_SIZE, "factory" },   // 공장 설정 (66) — factory.c 만 쓴다
 };
 
 extern char __flash_binary_start;
@@ -435,7 +437,7 @@ void cliCmd(cli_args_t *args)
     ret = true;
   }
 
-  // 시험 섹터 (HW_FLASH_TEST_ADDR, user 영역 맨 끝 4 KB) 를 지우고 쓰고 검증 · 다시 지운다.
+  // 시험 섹터 (HW_FLASH_TEST_ADDR, 업데이트 슬롯 맨 끝 4 KB — 66) 를 지우고 쓰고 검증 · 다시 지운다.
   // 인터럽트가 막힌 시간은 1 ms 틱 사이 가장 긴 간격으로 본다.
   if (args->argc == 1 && args->isStr(0, "test"))
   {

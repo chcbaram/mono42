@@ -13,7 +13,7 @@
  */
 
 // B<YYMMDD>R<n> — 앱 (V…) 과 구분한다 (xiao 와 같다)
-#define _DEF_FIRMWATRE_VERSION    "B261219R1"
+#define _DEF_FIRMWATRE_VERSION    "B261219R2"
 #define _DEF_BOARD_NAME           "MONO42-BOOT"
 #define _DEF_BOARD_MODEL          "MONO42"
 #define _DEF_DEV_MODE             HW_DEV_MODE_BOOT
@@ -37,8 +37,8 @@
 #define      HW_FLASH_SECTOR_SIZE   4096
 #define      HW_FLASH_PAGE_SIZE     256
 #define      HW_FLASH_USER_BEGIN    0xF80000          // 앱과 같다 (53 에서 512 KB). 부트로더는 앱 · 자산 자리도 쓴다 (flash.c, 43)
-#define      HW_FLASH_USER_SIZE     0x080000
-#define      HW_FLASH_TEST_ADDR     0xFFF000
+#define      HW_FLASH_USER_SIZE     (MONO42_FLASH_FACTORY_OFS - HW_FLASH_USER_BEGIN)   // 끝 4 KB 는 공장 설정 (66)
+#define      HW_FLASH_TEST_ADDR     (MONO42_FLASH_ASSET_OFS - 0x1000)   // 슬롯 맨 끝 4 KB (66 에서 0xFFF000 → 여기)
 
 //-- ST7305 — 4.2" RLCD 400x300 1비트 (앱과 같은 드라이버)
 #define _USE_HW_ST7305
