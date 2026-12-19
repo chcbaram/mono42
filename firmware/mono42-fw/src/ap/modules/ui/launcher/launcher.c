@@ -1155,7 +1155,14 @@ static void handleKeys(uint32_t key)
   {
     case PAGE_HOME:
       if (key & (1 << BTN_START))  { page = PAGE_MENU; menu_sel = 0; break; }
-      if (key & (1 << BTN_SELECT)) { page = PAGE_CATEGORY; cat_sel = filter; break; }
+      if (key & (1 << BTN_SELECT))                     // 분류 팝업: 커서는 지금 목록 커서가 있는 분류에서
+      {
+        page    = PAGE_CATEGORY;
+        cat_sel = filter;
+        if (filter == FILTER_ALL && row_cnt > 0 && rows[0] < 0 && vis_cnt > 0)
+          cat_sel = 1 + (head_sel != 0 ? headSec(head_sel) : secOf(visInfo(sel)));   // filter_t = sec_t + 1
+        break;
+      }
       if (vis_cnt == 0)
         break;
       if (key & ((1 << BTN_LEFT) | (1 << BTN_RIGHT)))  // 목록 안에서 이전 · 다음 분류로
