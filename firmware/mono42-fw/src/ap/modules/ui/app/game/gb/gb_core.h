@@ -53,5 +53,9 @@ void        gbCoreGetCgbThr(uint8_t thr[4]);
 void        gbCoreCgbPal(uint8_t luma[64], uint16_t rgb[64]);   // 지금 팔레트 (BG 32 · OBJ 32) 의 밝기 · RGB565
 uint32_t    gbCoreAudioGetFrame(int16_t *p_buf);    // 1 프레임 분량 스테레오 샘플 생성, 반환 = 샘플 수 (L+R)
 uint32_t    gbCoreAudioFrameSamples(void);          // gbCoreAudioGetFrame() 이 만드는 샘플 수
+uint32_t    gbCoreSnapSize(void);                   // 상태 저장 크기 (카트 RAM 은 빼고)
+uint32_t    gbCoreSnapTag(void);                    // 상태 배치 표식 — 다르면 옛 상태를 읽지 않는다
+void        gbCoreSnapSave(uint8_t *p_out);         // gbCoreSnapSize() 바이트를 쓴다 (프레임 사이에서)
+bool        gbCoreSnapLoad(const uint8_t *p_in, uint32_t len);
 
 #endif

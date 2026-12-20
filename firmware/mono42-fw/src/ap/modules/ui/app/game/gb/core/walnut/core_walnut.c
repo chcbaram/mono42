@@ -13,6 +13,7 @@
 #include "gb_core.h"
 
 #include <string.h>
+#include <stddef.h>
 
 
 #define ENABLE_SOUND                1
@@ -252,4 +253,94 @@ uint32_t gbCoreSaveSize(void)
 void gbCoreTitle(char *p_out)                   // 16 자 + 0
 {
   gb_get_rom_name(p_gbs, p_out);
+}
+
+// ── 상태 저장 (56, V261220R1) ──
+//   struct gb_s · APU · 타이밍 정적 변수를 그대로 쓴다 (통째 방식). 그래서 코어 소스 (walnut_cgb.h) 를 고쳐
+//   구조체 배치가 바뀌면 옛 상태는 gbCoreSnapTag() 가 달라 거절된다 (게임 자체 저장 .sav 는 상관없다).
+//   불러올 때 함수 포인터 · priv 는 지금 펌웨어의 것으로 되돌리고, 속도용 캐시 (대기 루프 · BG 표) 는 비운다.
+typedef struct
+{
+  uint32_t tick_pending;
+  uint32_t tick_next;
+  uint32_t tick_seq;
+} snap_extra_t;
+
+uint32_t gbCoreSnapSize(void)
+{
+  return sizeof(struct gb_s) + sizeof(struct minigb_apu_ctx) + sizeof(snap_extra_t);
+}
+
+uint32_t gbCoreSnapTag(void)                    // 배치 표식: 크기 · 주요 칸 위치 · 빌드 선택
+{
+  const uint32_t v[] = {sizeof(struct gb_s), sizeof(struct minigb_apu_ctx), sizeof(snap_extra_t),
+                        offsetof(struct gb_s, cpu_reg), offsetof(struct gb_s, counter), offsetof(struct gb_s, wram),
+                        offsetof(struct gb_s, vram), offsetof(struct gb_s, hram_io), offsetof(struct gb_s, display),
+                        offsetof(struct gb_s, direct), GB_CGB_SUPPORT, WALNUT_GB_HIGH_LCD_ACCURACY};
+  uint32_t h = 2166136261u;
+
+  for (uint32_t k = 0; k < sizeof(v) / sizeof(v[0]); k++)
+    h = (h ^ v[k]) * 16777619u;
+  return h;
+}
+
+void gbCoreSnapSave(uint8_t *p_out)
+{
+  snap_extra_t ex = {wgb_tick_pending, wgb_tick_next, wgb_tick_seq};
+
+  memcpy(p_out, p_gbs, sizeof(struct gb_s));
+  p_out += sizeof(struct gb_s);
+  memcpy(p_out, &apu, sizeof(apu));
+  p_out += sizeof(apu);
+  memcpy(p_out, &ex, sizeof(ex));
+}
+
+bool gbCoreSnapLoad(const uint8_t *p_in, uint32_t len)
+{
+  struct gb_s *g = p_gbs;
+  snap_extra_t ex;
+
+  if (g == NULL || len != gbCoreSnapSize())
+    return false;
+
+  // 이 펌웨어의 주소들 (저장한 펌웨어와 다를 수 있다)
+  __typeof__(g->gb_rom_read)           rd8   = g->gb_rom_read;
+  __typeof__(g->gb_rom_read_16bit)     rd16  = g->gb_rom_read_16bit;
+  __typeof__(g->gb_rom_read_32bit)     rd32  = g->gb_rom_read_32bit;
+  __typeof__(g->gb_cart_ram_read)      crd   = g->gb_cart_ram_read;
+  __typeof__(g->gb_cart_ram_write)     cwr   = g->gb_cart_ram_write;
+  __typeof__(g->gb_error)              err   = g->gb_error;
+  __typeof__(g->gb_serial_tx)          stx   = g->gb_serial_tx;
+  __typeof__(g->gb_serial_rx)          srx   = g->gb_serial_rx;
+  __typeof__(g->gb_bootrom_read)       boot  = g->gb_bootrom_read;
+  __typeof__(g->display.lcd_draw_line) line  = g->display.lcd_draw_line;
+  void                                *priv  = g->direct.priv;
+
+  memcpy(g, p_in, sizeof(struct gb_s));
+  p_in += sizeof(struct gb_s);
+  memcpy(&apu, p_in, sizeof(apu));
+  p_in += sizeof(apu);
+  memcpy(&ex, p_in, sizeof(ex));
+
+  g->gb_rom_read           = rd8;
+  g->gb_rom_read_16bit     = rd16;
+  g->gb_rom_read_32bit     = rd32;
+  g->gb_cart_ram_read      = crd;
+  g->gb_cart_ram_write     = cwr;
+  g->gb_error              = err;
+  g->gb_serial_tx          = stx;
+  g->gb_serial_rx          = srx;
+  g->gb_bootrom_read       = boot;
+  g->display.lcd_draw_line = line;
+  g->direct.priv           = priv;
+
+  wgb_tick_pending = ex.tick_pending;
+  wgb_tick_next    = ex.tick_next;
+  wgb_tick_seq     = ex.tick_seq;
+  wgb_idle_start   = 0xFFFF;                    // 대기 루프 찾기는 처음부터
+  wgb_idle_jr      = 0xFFFF;
+  wgb_idle_bank    = 0;
+  wgb_idle_cyc     = 0;
+  wgb_bg_lut_pal   = 0xFFFFFFFF;                // BG 표를 다시 만든다
+  return true;
 }

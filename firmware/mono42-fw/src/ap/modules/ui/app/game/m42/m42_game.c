@@ -25,6 +25,7 @@
  *   gameRun(i)        런처 · CLI `m42 run id` → 실제 버튼 (input) 으로 돌리고 LCD 에 낸다
  *                     LCD TE (26.7 Hz) 에 맞춰 한 프레임씩. 게임 중 화면은 이 스레드만 쓴다
  *   SELECT+START      일시정지 메뉴 (계속하기 · 다시 시작 · 나가기). 게임 프레임 위에 덮어 그린다
+ *                     GB 는 「상태 저장 · 상태 불러오기」 가 더 있다 (롬 옆 <이름>.st1, 칸 하나, V261220R1)
  *   표지              놀 때 게임을 화면 없이 COVER_FRAMES 돌려 찍고 반으로 줄인다 (game.h)
  *   m42 bench         m42_bench.c 가 이 스레드에서 잰다
  *
@@ -35,6 +36,8 @@
 
 
 #define PAUSE_ITEM_CNT    3
+#define GB_PAUSE_CNT      5                   // 계속하기 · 상태 저장 · 상태 불러오기 · 다시 시작 · 나가기
+#define GBST_WAIT_MS      5000                // CLI m42 gbst 가 게임 스레드를 기다리는 시간
 #define COVER_FRAMES      30                  // 표지를 찍는 프레임 (약 1.1 초 — 제목 화면이 자리 잡는다)
 #define LOG_RING_SIZE     4096                // 게임 로그 고리 (62, PSRAM)
 #define SND_TARGET_MS_DEF 80                  // 쌓아 둘 소리. 늦은 프레임 (CUBE 최대 56 ms) + TE 기다림을 덮는다
@@ -134,6 +137,8 @@ static play_t           play        = {.cart = -1};
 static uint32_t         stack_free  = 0;
 static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
 static int              pause_drawn = -1;       // 일시정지 메뉴에 그려 둔 줄 (-1 = 다시 그린다)
+static volatile int     gbst_req    = 0;        // CLI m42 gbst → 게임 스레드: 1 저장 · 2 불러오기 · 3 정보 (끝나면 0)
+static char             gbst_msg[96];           // 그 결과 (영문)
 
 // 표지 표는 PSRAM (정적 SRAM 을 늘리면 Lua 몫이 8 KB 단위로 준다)
 static volatile uint8_t cover_state[M42_CART_MAX] PSRAM_BSS;
@@ -653,10 +658,10 @@ static void playClose(void)
 }
 
 // 일시정지 화면: 게임 화면을 흐리게 깔고 가운데에 메뉴
-static void pauseDraw(int sel, const uint8_t *src)
+//   items · cnt = 항목, dis = 고를 수 없는 항목 (비트, 빗금), note = 아래 안내 줄 (NULL = 없음)
+static void pauseDraw(int sel, const uint8_t *src, const char *const *items, int cnt, uint32_t dis, const char *note)
 {
-  static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "다시 시작", "나가기"};
-  const int w = 168, ih = 24, h = 40 + PAUSE_ITEM_CNT * ih + 8;
+  const int w = note != NULL ? 208 : 168, ih = 24, h = 40 + cnt * ih + 8 + (note != NULL ? 22 : 0);
   const int x = (GFX_W - w) / 2, y = (GFX_H - h) / 2;
   uint8_t  *fb = p_pause_fb;
 
@@ -667,7 +672,7 @@ static void pauseDraw(int sel, const uint8_t *src)
   gfxRect(fb, x, y, w, h, 2, GFX_BLACK);
   gfxText(fb, x + 12, y + 8, GFX_FONT_TEXT, GFX_BLACK, "일시 정지");
   gfxFill(fb, x + 8, y + 30, w - 16, 1, GFX_BLACK);
-  for (int k = 0; k < PAUSE_ITEM_CNT; k++)
+  for (int k = 0; k < cnt; k++)
   {
     int yy = y + 36 + k * ih;
     if (k == sel)
@@ -677,9 +682,23 @@ static void pauseDraw(int sel, const uint8_t *src)
     }
     else
     {
+      if (dis & (1u << k))
+        gfxDither(fb, x + 6, yy, w - 12, ih - 2);
       gfxText(fb, x + 16, yy + 4, GFX_FONT_TEXT, GFX_BLACK, items[k]);
     }
   }
+  if (note != NULL)
+  {
+    gfxFill(fb, x + 8, y + 36 + cnt * ih + 4, w - 16, 1, GFX_BLACK);
+    gfxText(fb, x + 12, y + 36 + cnt * ih + 9, GFX_FONT_SMALL, GFX_BLACK, note);
+  }
+}
+
+static void pauseDrawLua(int sel, const uint8_t *src)
+{
+  static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "다시 시작", "나가기"};
+
+  pauseDraw(sel, src, items, PAUSE_ITEM_CNT, 0, NULL);
 }
 
 // ── 호스트: 소리 · 진동 · 기울기 · 터치 · 시각 (54) ──
@@ -989,7 +1008,7 @@ static void runPlay(int i)
       {
         if (sel != pause_drawn)                       // 바뀔 때만 그린다 — 매번 그리면 (TE 기다림 포함) 한 바퀴가 100 ms 가까워
         {                                             // 짧은 누름 (KEY 100 ms) 을 놓쳤다
-          pauseDraw(sel, m42_fb());
+          pauseDrawLua(sel, m42_fb());
           st7305Write(p_pause_fb);
           pause_drawn = sel;
         }
@@ -1123,14 +1142,72 @@ static void gbSound(void)
   }
 }
 
+// GB 상태 저장 (1) · 불러오기 (2) · 정보 (3) — 멈춤 메뉴와 CLI m42 gbst 가 같이 쓴다. msg = 결과 (영문)
+static bool gbStateDo(int what, char *msg, size_t n)
+{
+  char     err[40] = "";
+  uint32_t t0      = millis();
+  bool     ok;
+
+  if (what == 3)
+  {
+    gb_state_info_t st;
+
+    if (!gbGameStateInfo(&st))
+    {
+      snprintf(msg, n, "state: none");
+      return false;
+    }
+    snprintf(msg, n, "state: %d B, %s, saved %s%02d-%02d-%02d %02d:%02d:%02d", (int)st.size,
+             st.usable ? "usable" : "not usable (other core layout)", st.year ? "20" : "", st.year, st.month, st.day,
+             st.hour, st.min, st.sec);
+    return true;
+  }
+  ok = what == 1 ? gbGameStateSave(err, sizeof(err)) : gbGameStateLoad(err, sizeof(err));
+  snprintf(msg, n, "state %s %s (%d ms)", what == 1 ? "save" : "load", ok ? "OK" : err, (int)(millis() - t0));
+  logPrintf("[%s] gb %s\n", ok ? "OK" : "E_", msg);
+  return ok;
+}
+
+// GB 멈춤 메뉴 아래 줄 (저장한 시각 · 없음 · 맞지 않음). 반환 = 고를 수 없는 항목 비트
+static uint32_t gbStateNote(char *note, size_t n)
+{
+  gb_state_info_t st;
+
+  if (play.is_error)
+  {
+    snprintf(note, n, "오류로 멈춤");
+    return (1u << 1) | (1u << 2);
+  }
+  if (!gbGameStateInfo(&st))
+  {
+    snprintf(note, n, "저장한 상태 없음");
+    return 1u << 2;
+  }
+  if (!st.usable)
+  {
+    snprintf(note, n, "맞지 않는 상태 (코어가 바뀜)");
+    return 1u << 2;
+  }
+  if (st.year == 0)
+    snprintf(note, n, "저장한 상태 있음 (시각 모름)");
+  else
+    snprintf(note, n, "저장: %02d/%02d %02d:%02d", st.month, st.day, st.hour, st.min);
+  return 0;
+}
+
 static void runPlayGb(int i)
 {
+  static const char *const items[GB_PAUSE_CNT] = {"계속하기", "상태 저장", "상태 불러오기", "다시 시작", "나가기"};
   const uint32_t combo    = (1 << BTN_SELECT) | (1 << BTN_START);
   uint32_t       pre_mask = 0xFFFFFFFF;
   uint32_t       ignore   = 0;
   uint64_t       t0       = 0;
   uint32_t       emu      = 0;                      // t0 부터 돌린 GB 프레임
   int            sel      = 0;
+  uint32_t       dis      = 0;                      // 멈춤 메뉴에서 고를 수 없는 항목
+  char           note[48] = "";
+  char           msg[96];
   char           path[M42_ENT_STR];
 
   memset(&play, 0, sizeof(play));
@@ -1164,6 +1241,28 @@ static void runPlayGb(int i)
 
     pre_mask = mask;
 
+    if (gbst_req != 0)                              // CLI m42 gbst — 프레임 사이에서
+    {
+      bool ok = (gbst_req == 3 || !play.is_error) && gbStateDo(gbst_req, msg, sizeof(msg));
+
+      if (gbst_req != 3 && play.is_error)
+        snprintf(msg, sizeof(msg), "game error");
+      if (ok && gbst_req == 2)
+      {
+        play.is_paused = false;
+        hostQuiet();
+      }
+      if (play.is_paused)
+      {
+        dis         = gbStateNote(note, sizeof(note));
+        pause_drawn = -1;
+      }
+      strlcpy(gbst_msg, msg, sizeof(gbst_msg));
+      gbst_req = 0;
+      t0       = time_us_64();
+      emu      = 0;
+    }
+
     if ((mask & combo) == combo && (pressed & combo))
     {
       play.is_paused = !play.is_paused;
@@ -1172,6 +1271,8 @@ static void runPlayGb(int i)
       hostQuiet();
       if (play.is_paused && !play.is_error && !gbGameSaveFlush())
         logPrintf("[E_] gb save\n");
+      if (play.is_paused)
+        dis = gbStateNote(note, sizeof(note));
       ignore  = mask;
       pressed = 0;
     }
@@ -1180,8 +1281,10 @@ static void runPlayGb(int i)
     {
       int act = -1;
 
-      if (pressed & (1 << BTN_UP))   sel = (sel + PAUSE_ITEM_CNT - 1) % PAUSE_ITEM_CNT;
-      if (pressed & (1 << BTN_DOWN)) sel = (sel + 1) % PAUSE_ITEM_CNT;
+      if (pressed & (1 << BTN_UP))
+        do { sel = (sel + GB_PAUSE_CNT - 1) % GB_PAUSE_CNT; } while (dis & (1u << sel));
+      if (pressed & (1 << BTN_DOWN))
+        do { sel = (sel + 1) % GB_PAUSE_CNT; } while (dis & (1u << sel));
       if (pressed & (1 << BTN_A))    act = sel;
       if (pressed & (1 << BTN_B))    act = 0;
 
@@ -1190,7 +1293,32 @@ static void runPlayGb(int i)
         play.is_paused = false;
         ignore         = mask;
       }
-      else if (act == 1)
+      else if (act == 1 || act == 2)                // 상태 저장 · 불러오기
+      {
+        snprintf(note, sizeof(note), act == 1 ? "저장하는 중..." : "불러오는 중...");
+        pauseDraw(sel, gbGameFb(), items, GB_PAUSE_CNT, dis, note);
+        st7305Write(p_pause_fb);
+        if (gbStateDo(act, msg, sizeof(msg)))
+        {
+          if (act == 2)                             // 불러오면 바로 이어서 한다
+          {
+            play.is_paused = false;
+            ignore         = mask;
+          }
+          else
+          {
+            dis = gbStateNote(note, sizeof(note));
+            sel = 0;
+          }
+        }
+        else
+        {
+          dis = gbStateNote(note, sizeof(note));
+          snprintf(note, sizeof(note), "실패: %s", msg + 6);   // msg = "state save <까닭> (N ms)"
+        }
+        pause_drawn = -1;
+      }
+      else if (act == 3)
       {
         gbGameClose();
         play.is_paused = false;
@@ -1204,13 +1332,13 @@ static void runPlayGb(int i)
         }
         play.start_ms = millis();
       }
-      else if (act == 2)
+      else if (act == 4)
       {
         break;
       }
       else if (sel != pause_drawn)                    // 바뀔 때만 그린다 (runPlay 와 같은 까닭)
       {
-        pauseDraw(sel, play.is_error ? p_pause_fb : gbGameFb());
+        pauseDraw(sel, play.is_error ? p_pause_fb : gbGameFb(), items, GB_PAUSE_CNT, dis, note);
         st7305Write(p_pause_fb);
         pause_drawn = sel;
       }
@@ -1531,6 +1659,29 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  if (args->argc == 2 && args->isStr(0, "gbst"))        // GB 상태 저장 · 불러오기 · 정보 (V261220R1) — 게임 스레드가 프레임 사이에서
+  {
+    int      what = args->isStr(1, "save") ? 1 : args->isStr(1, "load") ? 2 : args->isStr(1, "info") ? 3 : 0;
+    uint32_t t0   = millis();
+
+    if (what == 0 || !gbGameIsOpen() || !play.is_gb)
+    {
+      cliPrintf(what == 0 ? "m42 gbst save|load|info\n" : "no gb game running\n");
+      return;
+    }
+    gbst_msg[0] = 0;
+    gbst_req    = what;
+    while (gbst_req != 0 && millis() - t0 < GBST_WAIT_MS)
+      delay(5);
+    if (gbst_req != 0)
+    {
+      gbst_req = 0;
+      cliPrintf("timeout\n");
+      return;
+    }
+    cliPrintf("%s\n", gbst_msg);
+    return;
+  }
   if (args->argc == 2 && args->isStr(0, "gbopt"))       // GB 코어 시험 옵션 (56): 도는 중에도 바로
   {
     gbGameSetOption(args->argv[1]);
@@ -1789,6 +1940,7 @@ void cliCmd(cli_args_t *args)
   cliPrintf("m42 run id|# | stop | stat\n");
   cliPrintf("m42 gbopt idle|noidle|single|dual : gb core test options\n");
   cliPrintf("m42 gbthr [w l m d]      : gbc luma (0~255) edges for white/25/50/75%% (default %s)\n", "200 150 100 50");
+  cliPrintf("m42 gbst save|load|info  : gb save state (<rom>.st1, one slot)\n");
   cliPrintf("m42 touch x y [ms] | off    : put a touch (ms 0 = until off, default 100)\n");
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");

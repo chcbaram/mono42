@@ -15,6 +15,8 @@
 
 #define AUDIO_BUF_MAX   640                                  // 스테레오 표본 (16 kHz 한 프레임 = 534)
 #define ALIGN8(x)       (((x) + 7u) & ~7u)
+#define STATE_MAGIC     0x3153344Du                          // "M4S1" — 상태 저장 파일 (<이름>.st1)
+#define STATE_VER       1
 
 
 static bool      is_open   = false;
@@ -30,6 +32,24 @@ static int16_t   audio_buf[AUDIO_BUF_MAX];
 static uint32_t  audio_n   = 0;
 static uint8_t   dither[2][256];                             // 4 화소 (2 비트씩, 왼쪽이 위 비트) → 위 · 아래 줄 1 바이트
 static gb_game_info_t info;
+static char      state_path[STORAGE_PATH_MAX];
+static uint32_t  rom_hash  = 0;                              // 0 = 아직 안 셈 (상태 저장 때 한 번)
+
+// 상태 저장 파일 머리 (56, V261220R1). 뒤에 코어 상태 (gbCoreSnapSize) + 카트 RAM (cart_size)
+typedef struct
+{
+  uint32_t magic;
+  uint16_t ver;
+  uint16_t hdr_size;
+  uint32_t core_tag;                                         // 코어 배치 표식 — 다르면 거절
+  uint32_t core_size;
+  uint32_t cart_size;
+  uint32_t rom_size;                                         // 롬 크기 · 해시 — 다른 게임이면 거절
+  uint32_t rom_hash;
+  uint32_t data_hash;                                        // 머리 뒤 전부 (FNV-1a) — 깨졌으면 거절
+  uint8_t  year, month, day, hour, min, sec;                 // 저장한 시각 (year 0 = 모름)
+  uint8_t  rsv[2];
+} state_hdr_t;
 
 
 
@@ -94,13 +114,23 @@ static void onLine(uint8_t line, const uint8_t *pixels)
   }
 }
 
-void gbGameSavePath(const char *rom_path, char *out, uint32_t n)
+static void pathExt(const char *rom_path, const char *ext, char *out, uint32_t n)
 {
   const char *dot   = strrchr(rom_path, '.');
   const char *slash = strrchr(rom_path, '/');
   int         len   = (dot != NULL && (slash == NULL || dot > slash)) ? (int)(dot - rom_path) : (int)strlen(rom_path);
 
-  snprintf(out, n, "%.*s.sav", len, rom_path);
+  snprintf(out, n, "%.*s%s", len, rom_path, ext);
+}
+
+void gbGameSavePath(const char *rom_path, char *out, uint32_t n)
+{
+  pathExt(rom_path, ".sav", out, n);
+}
+
+void gbGameStatePath(const char *rom_path, char *out, uint32_t n)
+{
+  pathExt(rom_path, ".st1", out, n);
 }
 
 uint32_t gbGameStateSize(void)
@@ -177,6 +207,8 @@ bool gbGameOpen(const char *path, bool save, void *p_mem, uint32_t mem_size, cha
   if (save_size > GB_CART_RAM_MAX)
     save_size = GB_CART_RAM_MAX;
   gbGameSavePath(path, save_path, sizeof(save_path));
+  gbGameStatePath(path, state_path, sizeof(state_path));
+  rom_hash = 0;
   if (save_size > 0 && storageLoad(save_path, p_cart, save_size, &len) && len != save_size)
     memset(p_cart, 0xFF, GB_CART_RAM_MAX);                   // 크기가 다르면 버린다 (다른 롬의 것)
   save_hash = hashMem(p_cart, save_size);
@@ -310,4 +342,130 @@ void gbGameCover(uint8_t *dst, int dst_stride)
 void gbGameGetInfo(gb_game_info_t *p)
 {
   *p = info;
+}
+
+// ── 상태 저장 (56, V261220R1) ──
+//   <이름>.st1 = 머리 + 코어 상태 (통째) + 카트 RAM. 칸은 하나. 쓰기는 storageSave (중간에 꺼져도 앞의 것이 남는다).
+//   불러오면 카트 RAM 도 그 시점으로 돌아가고, 다음 gbGameSaveFlush 때 .sav 에도 쓴다 (다른 에뮬레이터와 같다).
+
+static uint32_t romHash(void)
+{
+  if (rom_hash == 0)
+  {
+    rom_hash = hashMem(p_rom, info.rom_size);
+    if (rom_hash == 0)
+      rom_hash = 1;
+  }
+  return rom_hash;
+}
+
+bool gbGameStateSave(char *err, uint32_t n)
+{
+  uint32_t     core  = gbCoreSnapSize();
+  uint32_t     total = sizeof(state_hdr_t) + core + save_size;
+  uint8_t     *buf;
+  state_hdr_t *h;
+  bool         ok;
+
+  if (!is_open)
+  {
+    snprintf(err, n, "not open");
+    return false;
+  }
+  if ((buf = memMalloc(total)) == NULL)
+  {
+    snprintf(err, n, "no mem %d KB", (int)(total / 1024));
+    return false;
+  }
+  h = (state_hdr_t *)buf;
+  memset(h, 0, sizeof(*h));
+  h->magic     = STATE_MAGIC;
+  h->ver       = STATE_VER;
+  h->hdr_size  = sizeof(*h);
+  h->core_tag  = gbCoreSnapTag();
+  h->core_size = core;
+  h->cart_size = save_size;
+  h->rom_size  = info.rom_size;
+  h->rom_hash  = romHash();
+  gbCoreSnapSave(buf + sizeof(*h));
+  memcpy(buf + sizeof(*h) + core, p_cart, save_size);
+  h->data_hash = hashMem(buf + sizeof(*h), core + save_size);
+#ifdef _USE_HW_RTC
+  rtc_info_t t;
+  if (rtcIsTimeSet() && rtcGetInfo(&t))
+  {
+    h->year = t.date.year; h->month = t.date.month; h->day = t.date.day;
+    h->hour = t.time.hours; h->min = t.time.minutes; h->sec = t.time.seconds;
+  }
+#endif
+  ok = storageSave(state_path, buf, total);
+  memFree(buf);
+  if (!ok)
+    snprintf(err, n, "sd write");
+  return ok;
+}
+
+bool gbGameStateLoad(char *err, uint32_t n)
+{
+  uint32_t     core = gbCoreSnapSize();
+  uint32_t     max  = sizeof(state_hdr_t) + core + GB_CART_RAM_MAX;
+  uint32_t     len  = 0;
+  uint8_t     *buf;
+  state_hdr_t *h;
+  bool         ok = false;
+
+  if (!is_open)
+  {
+    snprintf(err, n, "not open");
+    return false;
+  }
+  if ((buf = memMalloc(max)) == NULL)
+  {
+    snprintf(err, n, "no mem %d KB", (int)(max / 1024));
+    return false;
+  }
+  h = (state_hdr_t *)buf;
+  if (!storageLoad(state_path, buf, max, &len))
+    snprintf(err, n, "no state");
+  else if (len < sizeof(*h) || h->magic != STATE_MAGIC || h->ver != STATE_VER || h->hdr_size != sizeof(*h))
+    snprintf(err, n, "bad file");
+  else if (h->rom_size != info.rom_size || h->rom_hash != romHash())
+    snprintf(err, n, "other game");
+  else if (h->core_tag != gbCoreSnapTag() || h->core_size != core)
+    snprintf(err, n, "old core");
+  else if (h->cart_size != save_size || len != sizeof(*h) + core + save_size)
+    snprintf(err, n, "bad size");
+  else if (h->data_hash != hashMem(buf + sizeof(*h), core + save_size))
+    snprintf(err, n, "broken");
+  else if (!gbCoreSnapLoad(buf + sizeof(*h), core))
+    snprintf(err, n, "core load");
+  else
+  {
+    memcpy(p_cart, buf + sizeof(*h) + core, save_size);
+    ok = true;
+  }
+  memFree(buf);
+  return ok;
+}
+
+bool gbGameStateInfo(gb_state_info_t *p)
+{
+  FIL         f;
+  UINT        br = 0;
+  state_hdr_t h;
+
+  memset(p, 0, sizeof(*p));
+  if (!is_open || f_open(&f, state_path, FA_READ) != FR_OK)
+    return false;
+  if (f_read(&f, &h, sizeof(h), &br) == FR_OK && br == sizeof(h) && h.magic == STATE_MAGIC)
+  {
+    p->exists = true;
+    p->size   = (uint32_t)f_size(&f);
+    p->usable = h.ver == STATE_VER && h.hdr_size == sizeof(h) && h.rom_size == info.rom_size &&
+                h.core_tag == gbCoreSnapTag() && h.core_size == gbCoreSnapSize() && h.cart_size == save_size;
+    p->year = h.year; p->month = h.month; p->day = h.day;
+    p->hour = h.hour; p->min = h.min; p->sec = h.sec;
+  }
+  f_close(&f);
+  return p->exists;
 }

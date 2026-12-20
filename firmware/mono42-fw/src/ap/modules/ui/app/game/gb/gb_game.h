@@ -18,6 +18,7 @@ extern "C" {
  *   화면    160x144 4 단계 → 2 배 + 2x2 무늬 (흰 · 25 % · 50 % · 검정), 400x300 가운데 (40, 6)
  *   소리    minigb_apu 16 kHz 스테레오, 한 프레임 = AUDIO_SAMPLES_TOTAL
  *   저장    카트 RAM ↔ 롬 옆 <이름>.sav (바뀌었을 때만 storageSave)
+ *   상태    멈춤 메뉴 「상태 저장 · 불러오기」 ↔ 롬 옆 <이름>.st1 (코어 상태 통째 + 카트 RAM, 칸 하나)
  */
 
 #define GB_SCR_X        40
@@ -35,6 +36,14 @@ typedef struct
   uint32_t load_ms;                                      // 롬 읽기
 } gb_game_info_t;
 
+typedef struct
+{
+  bool     exists;                                       // <이름>.st1 이 있다
+  bool     usable;                                       // 이 롬 · 이 코어 배치의 것 (롬 해시는 불러올 때 본다)
+  uint32_t size;
+  uint8_t  year, month, day, hour, min, sec;             // 저장한 시각 (year 0 = 모름, 2000 + year)
+} gb_state_info_t;
+
 
 bool           gbGameOpen(const char *path, bool can_save, void *p_mem, uint32_t mem_size, char *err, uint32_t err_len);   // can_save = false: 표지 찍기 (저장을 읽기만)
 void           gbGameClose(void);                        // 저장을 쓰고 롬을 돌려준다
@@ -46,6 +55,10 @@ const uint8_t *gbGameFb(void);                           // 400x300 1 비트 (1 
 bool           gbGameSaveFlush(void);                    // 바뀌었으면 쓴다. 쓴 게 없거나 성공 = true
 void           gbGameGetInfo(gb_game_info_t *p);
 void           gbGameSavePath(const char *rom_path, char *out, uint32_t n);
+void           gbGameStatePath(const char *rom_path, char *out, uint32_t n);
+bool           gbGameStateSave(char *err, uint32_t n);   // 프레임 사이에서 (게임 스레드)
+bool           gbGameStateLoad(char *err, uint32_t n);   // err: no state · bad file · other game · old core · bad size · broken
+bool           gbGameStateInfo(gb_state_info_t *p);      // 머리만 읽는다
 uint32_t       gbGameStateSize(void);
 void           gbGameSetOption(const char *p_opt);        // 코어 시험 옵션: idle · noidle (대기 루프 건너뛰기) · single · dual
 void           gbGameSetCgbThr(const uint8_t thr[4]);    // GBC 밝기 (0 ~ 255) → 5 단계 경계, 내림차순
