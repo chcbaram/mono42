@@ -1083,5 +1083,15 @@ bool m42EntSaveDelItem(const game_item_t *it)
   }
   itemSavePath(it, path, sizeof(path));
   FRESULT fr = f_unlink(path);
+  if (it->kind == GAME_KIND_GB)                     // 상태 저장 <이름>.st1 도 (V261220R2). 없으면 그만
+  {
+    char st[STORAGE_PATH_MAX];
+    FRESULT fs;
+
+    gbGameStatePath(it->dir, st, sizeof(st));
+    fs = f_unlink(st);
+    if (fs != FR_OK && fs != FR_NO_FILE)
+      return false;
+  }
   return fr == FR_OK || fr == FR_NO_FILE;
 }

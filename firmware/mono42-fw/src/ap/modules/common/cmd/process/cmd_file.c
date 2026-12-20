@@ -883,12 +883,16 @@ static uint16_t gameRemove(const game_item_t *p_it, bool keep_save)
     return ERR_FILE_GAME_RUNNING;
   if (sdCheck() != CMD_OK)
     return ERR_FILE_NO_SD;
-  if (p_it->kind == GAME_KIND_GB)                   // 롬 파일 하나 + 저장 <이름>.sav (56)
+  if (p_it->kind == GAME_KIND_GB)                   // 롬 파일 하나 + 저장 <이름>.sav (56) · 상태 저장 <이름>.st1 (V261220R2)
   {
     fr = f_unlink(p_it->dir);
-    gbGameSavePath(p_it->dir, path, sizeof(path));
-    if (fr == FR_OK && !keep_save && f_unlink(path) == FR_NO_FILE)
-      fr = FR_OK;
+    if (fr == FR_OK && !keep_save)                  // 저장 남기기면 둘 다 남긴다. 없거나 못 지운 것은 그대로 둔다
+    {
+      gbGameSavePath(p_it->dir, path, sizeof(path));
+      f_unlink(path);
+      gbGameStatePath(p_it->dir, path, sizeof(path));
+      f_unlink(path);
+    }
   }
   else
   {
