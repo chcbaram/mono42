@@ -22,6 +22,9 @@ static volatile uint32_t isr_cnt[2] = {0, 0};        // 코어마다. 한쪽만 
 static uint32_t          tx_timeout = 0;
 static bool              is_open    = false;
 static SemaphoreHandle_t sem_rx     = NULL;
+static SemaphoreHandle_t sem_tx     = NULL;
+static const uint8_t *volatile tx_ptr  = NULL;       // 인터럽트가 FIFO 를 채운다. PSRAM 이어도 된다 (플래시를 지우는 동안은 인터럽트도 멈춘다)
+static volatile uint32_t       tx_left = 0;
 
 
 
@@ -29,8 +32,23 @@ static SemaphoreHandle_t sem_rx     = NULL;
 static void rfUartIsr(void)
 {
   BaseType_t woken = pdFALSE;
+  uint32_t   mis   = uart_get_hw(RF_UART)->mis;
 
   isr_cnt[get_core_num()]++;
+
+  if (mis & UART_UARTMIS_TXMIS_BITS)
+  {
+    while (tx_left > 0 && uart_is_writable(RF_UART))
+    {
+      uart_get_hw(RF_UART)->dr = *tx_ptr++;
+      tx_left--;
+    }
+    if (tx_left == 0)
+    {
+      hw_clear_bits(&uart_get_hw(RF_UART)->imsc, UART_UARTIMSC_TXIM_BITS);
+      xSemaphoreGiveFromISR(sem_tx, &woken);
+    }
+  }
 
   while (uart_is_readable(RF_UART))
   {
@@ -47,7 +65,8 @@ static void rfUartIsr(void)
     rx_buf[rx_in & RF_RX_MASK] = (uint8_t)dr;
     rx_in++;
   }
-  xSemaphoreGiveFromISR(sem_rx, &woken);
+  if (mis & (UART_UARTMIS_RXMIS_BITS | UART_UARTMIS_RTMIS_BITS))
+    xSemaphoreGiveFromISR(sem_rx, &woken);
   portYIELD_FROM_ISR(woken);
 }
 
@@ -58,6 +77,8 @@ static bool rfOpen(void *args)
   if (is_open)
     return true;
   if (sem_rx == NULL && (sem_rx = xSemaphoreCreateBinary()) == NULL)
+    return false;
+  if (sem_tx == NULL && (sem_tx = xSemaphoreCreateBinary()) == NULL)
     return false;
 
   rx_in = rx_out = 0;
@@ -81,6 +102,9 @@ static bool rfOpen(void *args)
     is_irq = true;
   }
   uart_set_irqs_enabled(RF_UART, true, false);
+  // 보내기 : 4 바이트 남으면 채운다. 받기 : 16 바이트마다 (RTS 도 이 문턱에서 막힌다 — SDK 기본 4 바이트면 선이 자주 선다)
+  hw_write_masked(&uart_get_hw(RF_UART)->ifls, (0 << UART_UARTIFLS_TXIFLSEL_LSB) | (2 << UART_UARTIFLS_RXIFLSEL_LSB),
+                  UART_UARTIFLS_TXIFLSEL_BITS | UART_UARTIFLS_RXIFLSEL_BITS);
   is_open = true;
   return true;
 }
@@ -132,34 +156,51 @@ static uint8_t rfRead(void *args)
   return ret;
 }
 
+// 다 FIFO 에 넣을 때까지 기다린다 (자면서). 한 번에 한 스레드만 부른다 (rf.c 의 mutex_tx)
 static uint32_t rfWrite(void *args, uint8_t *p_data, uint32_t length)
 {
   uint32_t pre  = millis();
   uint32_t wait = 0;                                    // 이 코드가 실제로 돌며 기다린 시간
+  uint32_t i    = 0;
 
   if (!is_open)
     return 0;
-  for (uint32_t i = 0; i < length; i++)
-  {
-    while (!uart_is_writable(RF_UART))
-    {
-      // 플래시를 지우는 동안은 두 코어가 멈춘다 (수백 ms). 그 시간을 세면 멀쩡한 모듈에 보내던 패킷을 버린다
-      uint32_t now = millis();
+  while (i < length && uart_is_writable(RF_UART))
+    uart_get_hw(RF_UART)->dr = p_data[i++];
+  if (i == length)
+    return length;
 
-      wait += now - pre < RF_UART_TX_STEP_MS ? now - pre : RF_UART_TX_STEP_MS;
-      pre   = now;
-      if (wait >= RF_UART_TX_MS + length / 50)
-      {
-        // FIFO 에 남은 조각을 버린다 — 나중에 모듈이 살아났을 때 쓰레기가 나가지 않게
-        uart_set_fifo_enabled(RF_UART, false);
-        uart_set_fifo_enabled(RF_UART, true);
-        tx_timeout++;
-        return i;
-      }
-      if (length > 64)
-        delay(1);
+  // 여기 오면 FIFO 가 찼다 → 4 바이트까지 비는 순간 인터럽트가 난다
+  xSemaphoreTake(sem_tx, 0);
+  tx_ptr  = &p_data[i];
+  tx_left = length - i;
+  __dmb();
+  hw_set_bits(&uart_get_hw(RF_UART)->imsc, UART_UARTIMSC_TXIM_BITS);
+
+  while (xSemaphoreTake(sem_tx, pdMS_TO_TICKS(RF_UART_TX_STEP_MS)) != pdTRUE)
+  {
+    // 플래시를 지우는 동안은 두 코어가 멈춘다 (수백 ms). 그 시간을 세면 멀쩡한 모듈에 보내던 패킷을 버린다
+    uint32_t now = millis();
+
+    wait += now - pre < RF_UART_TX_STEP_MS ? now - pre : RF_UART_TX_STEP_MS;
+    pre   = now;
+    if (wait >= RF_UART_TX_MS + length / 50)
+    {
+      uint32_t left;
+
+      taskENTER_CRITICAL();                             // 두 코어의 인터럽트 중 하나가 채우는 중일 수 있다 → 끄고 읽는다
+      hw_clear_bits(&uart_get_hw(RF_UART)->imsc, UART_UARTIMSC_TXIM_BITS);
+      left    = tx_left;
+      tx_left = 0;
+      taskEXIT_CRITICAL();
+      if (left == 0)
+        break;                                          // 막 끝났다
+      // FIFO 에 남은 조각을 버린다 — 나중에 모듈이 살아났을 때 쓰레기가 나가지 않게
+      uart_set_fifo_enabled(RF_UART, false);
+      uart_set_fifo_enabled(RF_UART, true);
+      tx_timeout++;
+      return length - left;
     }
-    uart_get_hw(RF_UART)->dr = p_data[i];
   }
   return length;
 }

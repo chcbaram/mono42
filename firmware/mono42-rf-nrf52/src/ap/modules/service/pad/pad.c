@@ -1,11 +1,11 @@
 #include "service/pad/pad.h"
 #include "service/link/link.h"
+#include "service/ble/ble.h"
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/uuid.h>
-#include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 
 /*
@@ -57,7 +57,7 @@ K_MSGQ_DEFINE(q_input, sizeof(rf_pad_input_t), 16, 4);
 static K_MUTEX_DEFINE(mutex_state);
 
 static rf_pad_state_t  pad;                     // mutex_state
-static bool            is_enabled = false;      // bt_enable 을 했다 (한 번만)
+static bool            is_enabled = false;      // bleEnable 을 했다
 static volatile bool   is_radio   = false;      // 앱이 켰다
 static volatile uint8_t scan_mode = RF_PAD_SCAN_OFF;
 static int64_t         scan_end   = 0;
@@ -225,8 +225,17 @@ static void scanStart(uint8_t mode, uint32_t sec)
 
 //-- 연결 콜백 — 신호만 준다
 //
+static bool isMine(struct bt_conn *conn)         // PC 쪽 연결 (peripheral, pc.c) 은 건드리지 않는다
+{
+  struct bt_conn_info info;
+
+  return bt_conn_get_info(conn, &info) == 0 && info.role == BT_CONN_ROLE_CENTRAL;
+}
+
 static void onConnected(struct bt_conn *conn, uint8_t err)
 {
+  if (!isMine(conn))
+    return;
   conn_err = err;
   is_link  = err == 0;
   k_event_post(&evt, EVT_CONN);
@@ -234,6 +243,8 @@ static void onConnected(struct bt_conn *conn, uint8_t err)
 
 static void onDisconnected(struct bt_conn *conn, uint8_t reason)
 {
+  if (!isMine(conn))
+    return;
   conn_err = reason;
   is_link  = false;
   k_event_post(&evt, EVT_CONN);
@@ -242,12 +253,16 @@ static void onDisconnected(struct bt_conn *conn, uint8_t reason)
 
 static void onSecurity(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
 {
+  if (!isMine(conn))
+    return;
   sec_err = err ? err : (level < BT_SECURITY_L2 ? 0xFF : 0);
   k_event_post(&evt, EVT_SEC);
 }
 
 static void onParam(struct bt_conn *conn, uint16_t interval, uint16_t latency, uint16_t timeout)
 {
+  if (!isMine(conn))
+    return;
   logPrintf("[  ] pad : interval %d.%02d ms, latency %d\n", interval * 5 / 4, (interval * 125) % 100, latency);
 }
 
@@ -651,21 +666,13 @@ bool padCommand(uint16_t cmd, const uint8_t *p_data, uint32_t length)
 
 static bool radioOn(void)
 {
-  int err;
-
   if (is_enabled)
     return true;
-  err = bt_enable(NULL);
-  if (err == 0)
-    err = settings_load();                      // 등록된 패드
-  if (err)
-  {
-    logPrintf("[E_] pad : bt enable %d\n", err);
+  if (!bleEnable())
     return false;
-  }
   bt_le_scan_cb_register(&scan_cb);
   is_enabled = true;
-  logPrintf("[OK] pad : bt on, bonds %d\n", bondCount());
+  logPrintf("[OK] pad : on, bonds %d\n", bondCount());
   return true;
 }
 

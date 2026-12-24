@@ -21,7 +21,7 @@
  */
 
 #define CLI_RX_LEN        256
-#define LINK_RX_LEN       4096
+#define LINK_RX_LEN       16384         // ★ RF_LINK_WINDOW (12 KB) + 머리보다 커야 한다. DMA 가 늘 비우므로 RTS 로는 막히지 않는다 → 작으면 넘쳐 잃는다
 #define LINK_DMA_LEN      256
 #define LINK_RX_IDLE_US   100           // 이만큼 조용하면 받은 데까지 넘긴다
 #define LINK_TX_MS        2500          // 앱이 플래시를 64 KB 단위로 지우는 동안 (수백 ms) CTS 가 막힌다. 짧으면 보내던 패킷이 깨진다

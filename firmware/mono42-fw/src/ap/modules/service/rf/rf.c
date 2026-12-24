@@ -1,6 +1,7 @@
 #include "module.h"
 #include "service/rf/rf.h"
 #include "service/rf/rf_flash.h"
+#include "service/rf/rf_link.h"
 #include "service/storage/storage.h"
 #include "ff.h"
 
@@ -85,7 +86,7 @@ bool rfModuleInit(void)
   mutex_tx  = xSemaphoreCreateMutex();
   mutex_req = xSemaphoreCreateMutex();
   sem_resp  = xSemaphoreCreateBinary();
-  if (p_cmd == NULL || mutex_tx == NULL || mutex_req == NULL || sem_resp == NULL)
+  if (p_cmd == NULL || mutex_tx == NULL || mutex_req == NULL || sem_resp == NULL || !rfLinkInit())
     return false;
   memset(p_cmd, 0, sizeof(cmd_t));
   memset(log_buf, 0, sizeof(log_buf));
@@ -134,7 +135,7 @@ uint8_t rfGetInfo(rf_info_t *p_info)
   return (uint8_t)state;
 }
 
-static bool rfSend(uint16_t cmd, const void *p_data, uint32_t length)
+bool rfSend(uint16_t cmd, const void *p_data, uint32_t length)
 {
   bool ret;
 
@@ -217,6 +218,8 @@ static bool rfProcess(bool *p_info, bool *p_ping)
     state = RF_ST_PROBE;
     return true;
   }
+  if (pkt->type == PKT_TYPE_EVENT)
+    rfLinkProcess(pkt);
   if (pkt->type != PKT_TYPE_RESP)
     return true;
 
@@ -515,6 +518,11 @@ void cliRf(cli_args_t *args)
     cliRfTest(args->argc == 2 ? (uint32_t)args->getData(1) : 5);
     return;
   }
+  if (args->argc >= 1 && args->isStr(0, "link"))
+  {
+    rfLinkCli(args);
+    return;
+  }
   if (args->argc == 1 && args->isStr(0, "reset"))
   {
     rfReset();
@@ -589,6 +597,7 @@ void cliRf(cli_args_t *args)
   }
   cliPrintf("rf info\n");
   cliPrintf("rf test [sec]          : echo over uart\n");
+  cliPrintf("rf link                : BLE to pc, speed test\n");
   cliPrintf("rf reset               : pulse reset pin\n");
   cliPrintf("rf log [on|off]        : module log (on : also to CDC 1 log)\n");
   cliPrintf("rf raw                 : last 64 bytes received, pin levels\n");

@@ -1,5 +1,6 @@
 #include "service/link/link.h"
 #include "service/pad/pad.h"
+#include "service/pc/pc.h"
 #include "uart_link.h"
 #include "rf_cmd.h"
 #include <zephyr/drivers/hwinfo.h>
@@ -183,6 +184,23 @@ static void linkProcess(void)
     {
       rf_pad_state_t st;
       padGetState(&st);
+      linkSend(PKT_TYPE_RESP, pkt->cmd, OK, &st, sizeof(st));
+      break;
+    }
+
+    case RF_CMD_LINK_DATA:                      // 응답하지 않는다. 치운 양은 LINK_CREDIT 로
+      pcWrite(pkt->data, pkt->length);
+      break;
+
+    case RF_CMD_LINK_ADV:
+    case RF_CMD_LINK_TEST:
+      linkSend(PKT_TYPE_RESP, pkt->cmd, pcCommand(pkt->cmd, pkt->data, pkt->length) ? OK : ERR_CMD_NO_CMD, NULL, 0);
+      break;
+
+    case RF_CMD_LINK_GET:
+    {
+      rf_link_state_t st;
+      pcGetState(&st);
       linkSend(PKT_TYPE_RESP, pkt->cmd, OK, &st, sizeof(st));
       break;
     }
