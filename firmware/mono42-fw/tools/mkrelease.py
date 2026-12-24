@@ -105,11 +105,17 @@ def licenses():
   return "\n".join(out)
 
 
+def changes(ver):
+  """docs/changelog.md 에서 이 판의 절 (없으면 빈 글)."""
+  t = open(os.path.join(ROOT, "docs/changelog.md"), encoding="utf-8").read()
+  m = re.search(rf"^## {ver}\n(.*?)(?=^## |\Z)", t, re.S | re.M)
+  return m.group(1).strip() if m else ""
+
+
 def main():
   ap = argparse.ArgumentParser(description="GitHub 릴리스 묶음 만들기")
   ap.add_argument("--no-build", action="store_true")
   ap.add_argument("--publish",  action="store_true", help="GitHub 에 올린다 (공개)")
-  ap.add_argument("--notes",    default="", help="릴리스 설명 (한 줄)")
   a = ap.parse_args()
 
   # 고친 채로 낸 판은 나중에 무엇이었는지 알 수 없다
@@ -121,6 +127,9 @@ def main():
 
   lic = licenses()
   ver = version_of(FILES[0][3])
+  notes = changes(ver)
+  if not notes and a.publish:
+    sys.exit(f"docs/changelog.md 에 {ver} 의 변경사항이 없다 — 적고 커밋한 뒤 올린다")
   out = os.path.join(FW, "build/release", ver)
   shutil.rmtree(out, ignore_errors=True)
   os.makedirs(out)
@@ -139,13 +148,13 @@ def main():
   man = dict(format=1, version=ver, date=datetime.date.today().isoformat(), commit=run("git", "rev-parse", "HEAD"), files=files)
   open(os.path.join(out, "manifest.json"), "w").write(json.dumps(man, indent=2) + "\n")
   open(os.path.join(out, "LICENSES.txt"), "w", encoding="utf-8").write(lic)
+  print(f"notes     :\n{notes or '(docs/changelog.md 에 없다)'}")
   print(f"release   : {os.path.relpath(out)}{'  (커밋하지 않은 것이 있다 — 시험용)' if dirty else ''}")
 
   if a.publish:
     run("git", "fetch", "-q", "origin")
     if man["commit"] != run("git", "rev-parse", "origin/main"):
       sys.exit("이 커밋이 origin/main 이 아니다 — 먼저 푸시한다")
-    notes = a.notes or "MONO42 firmware images. MONO42 Studio: Device > Device update."
     print(run("gh", "release", "create", ver, "-R", REPO, "--target", man["commit"], "--title", ver, "--notes", notes,
               *[os.path.join(out, n) for n in sorted(os.listdir(out))]))
 

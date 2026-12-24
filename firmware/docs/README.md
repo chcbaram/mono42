@@ -94,6 +94,7 @@ TODO (보류, 2026-12-19 사용자 결정 — 차례에 넣지 않는다):
 | [41-boot-skeleton.md](41-boot-skeleton.md) | 부트로더 골격 — 독립 프로젝트 · RTOS 없음 · 256 KB 자리 · 화면 |
 | [42-app-jump.md](42-app-jump.md) | 앱 점프 — TAG · 머무는 조건 · `mono42-fw-app.uf2` |
 | [46-boot-progress.md](46-boot-progress.md) | 부트로더 진행 표시 — 블록 지도 · 상태/그리기 나눔 · TE 동기 끔 · 데모 CLI |
+| [changelog.md](changelog.md) | 릴리스마다 변경사항 (한국어, 릴리스 설명으로 올라간다) |
 | [47-release.md](47-release.md) | GitHub 릴리스 — 묶음 파일 · 내는 법 · 라이선스 고지 |
 | [43-usb-download.md](43-usb-download.md) | USB 다운로드 — cmd 패킷 표 · 바뀐 블록만 · `download.py` · delay 중 모듈 돌리기 · CDC 받기 캐시 · 시간 |
 | [52-launcher.md](52-launcher.md) | 런처 · 카드/목록 보기 · START 메뉴 · 표지 · 일시정지 · gfx (.m42f 글꼴) · input |

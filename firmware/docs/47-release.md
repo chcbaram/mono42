@@ -14,7 +14,7 @@
 | `LICENSES.txt` | | 이 저장소와 이미지에 들어간 오픈소스의 고지 |
 
 - 태그 · 릴리스 이름 = **앱 판** (`V261224R17`). 모듈이나 부트로더만 바뀌어도 앱 판을 올려서 낸다
-- 최신 목록의 주소는 늘 같다: `https://github.com/chcbaram/mono42/releases/latest/download/manifest.json`. API 를 쓰지 않아 횟수 제한이 없다. **파일 이름을 바꾸지 않는다**
+- studio 는 GitHub API 로 최신 판을 찾아 그 릴리스의 `manifest.json` 을 받는다. API 가 안 될 때만 `releases/latest/download/` 를 쓴다 (새 릴리스를 몇 분 늦게 알았다). **릴리스 태그 = manifest 의 `version`**, 파일 이름도 바꾸지 않는다
 - `format` 이 1 이 아니면 studio 가 거절한다. 모르는 `kind` 는 건너뛴다 → 파일을 더하는 것은 `format` 을 그대로 두고 해도 된다
 
 ## 내는 법
@@ -27,7 +27,9 @@ python3 tools/mkrelease.py --publish    # 위 + GitHub 릴리스 (공개!)
 
 모듈 빌드에 NCS v3.1.0 이 있어야 한다 (다른 자리면 `NCS_ROOT`). `--publish` 는 `gh` 로그인을 쓴다.
 
-도구가 막는 것: 이미지 안의 판이 `hw_def.h` 와 다름 · 이미지에 개인 경로 (`/Users/` · `/home/`) · 라이선스 파일 없음 · (올릴 때) 커밋하지 않은 것 · `origin/main` 이 아닌 커밋.
+올리기 전에 [changelog.md](changelog.md) 에 그 판의 변경사항을 한국어로 짧게 적는다. 그 절이 릴리스 설명이 된다.
+
+도구가 막는 것: 변경사항이 없음 (올릴 때) · 이미지 안의 판이 `hw_def.h` 와 다름 · 이미지에 개인 경로 (`/Users/` · `/home/`) · 라이선스 파일 없음 · (올릴 때) 커밋하지 않은 것 · `origin/main` 이 아닌 커밋.
 
 올리기 전에 studio 로 먼저 본다: `python3 -m http.server -d build/release/<판>` 을 띄우고 `MONO42_RELEASE_URL=http://127.0.0.1:8000/ mono42-studio`.
 
