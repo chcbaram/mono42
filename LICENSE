@@ -19,11 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party components keep their own licenses:
-
-- runtime/lua/            Lua 5.4.9, MIT License (Lua.org, PUC-Rio) — see runtime/lua/src/lua.h
-- runtime/fonts/*.m42f    Galmuri fonts, SIL Open Font License 1.1 — see runtime/fonts/OFL-Galmuri.txt
-- crates/app/assets/fonts BaramCanMono (D2Coding based), SIL Open Font License 1.1 — see crates/app/assets/fonts/D2Coding-OFL.txt
