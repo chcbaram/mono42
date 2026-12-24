@@ -95,9 +95,11 @@ cmd 스레드 (cmd_m.c)
 | 10 | FLASH_GAMES | /flash/games · STORE_INFO (64) |
 | 11 | RAM_RUN | /ram/games · RUN where=RAM (64) |
 | 12 | HW_INFO | DEV_HW · DEV_INFO model_id · hw_rev (66) |
-| 13 | BLE | BLE 를 쓸 수 있다. 칩이 있어도 펌웨어가 다루기 전에는 0 (66 자리) |
+| 13 | BLE | 무선으로 붙을 수 있는 기기다 (모듈이 답하고 기능이 있다). 켜져 있는지는 아니다 ([35](35-ble.md) 14절) |
 | 14 | WIFI | WiFi 를 쓸 수 있다 (66 자리, 지금 모델에는 없다) |
 | 15 | RF_UPDATE | 무선 모듈 굽기 0x04xx ([35](35-ble.md) 8절) |
+
+**BLE 로 붙으면** (67, [35](35-ble.md) 14절) 같은 패킷을 쓰되 펌웨어 · RESET · DEV_HW_SET · 모듈 굽기는 `0x0079 USB_ONLY`. PC 는 한 번에 하나라 다른 길로 붙은 PC 가 쓰는 중이면 `0x0078 CH_BUSY`.
 
 (2026-12-19, 66: 이 표의 4 ~ 7 이 6 ~ 9 로 잘못 적혀 있던 것을 코드 `cmd_dev.h` 에 맞게 고쳤다.)
 

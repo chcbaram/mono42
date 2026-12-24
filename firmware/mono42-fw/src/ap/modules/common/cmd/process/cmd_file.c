@@ -1,4 +1,5 @@
 #include "cmd_file.h"
+#include "cmd_dev.h"
 #include "cdc.h"
 #include "mem.h"
 #include "ui/app/game/game.h"
@@ -1098,11 +1099,20 @@ bool cmdFileProcess(cmd_t *p_cmd)
   return true;
 }
 
+// PC 가 다른 길로 바뀌었다 — 앞 PC 가 하던 전송을 새 PC 의 자료와 섞지 않는다 (67)
+void cmdFileDrop(void)
+{
+  if (put.is_open)
+    drop_cnt++;
+  xferDrop(&put);
+  xferDrop(&get);
+}
+
 void cmdFileUpdate(void)
 {
-  bool dtr = cdcIsConnect(HW_CDC_CH_DATA);
+  bool dtr = cmdDevIsLinkUp();
 
-  // 끊김: 포트가 닫혔거나 (DTR 이 켜져 있다가 꺼짐) 오래 조용하면 모은 것을 버린다
+  // 끊김: 포트가 닫혔거나 (DTR 이 켜져 있다가 꺼짐, BLE 가 끊김) 오래 조용하면 모은 것을 버린다
   if ((pre_dtr && !dtr) || (put.is_open && millis() - put.last_ms > FILE_IDLE_MS))
   {
     if (put.is_open)

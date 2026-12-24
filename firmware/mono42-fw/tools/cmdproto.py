@@ -99,6 +99,7 @@ ERR_STR = {
   0x0060: "NO_SD", 0x0061: "NOT_FOUND", 0x0062: "EXISTS", 0x0063: "NO_SPACE", 0x0064: "BUILTIN", 0x0065: "GAME_RUNNING",
   0x0066: "CRC", 0x0067: "IO", 0x0068: "BAD_ARG", 0x0069: "NO_MEM", 0x006A: "NOT_EMPTY", 0x006B: "NO_SESSION",
   0x0070: "RF_NO_MODULE", 0x0071: "RF_LOCKED", 0x0072: "RF_BAD_IMAGE", 0x0073: "RF_BUSY", 0x0074: "RF_WRITE", 0x0075: "RF_BOOT",
+  0x0078: "CH_BUSY", 0x0079: "USB_ONLY",
   0x0015: "FLASH_READ", 0x0016: "NO_PENDING", 0x0017: "NO_SLOT", 0x0020: "CMD_MAX_LENGTH", 0x0021: "CMD_CHECKSUM", 0x0023: "CMD_NO_CMD",
 }
 
@@ -190,21 +191,27 @@ class CmdChannel:
         continue
       return {"type": typ, "cmd": cmd, "err": err, "data": pkt[9:-1]}
 
-  def request(self, cmd, data=b"", timeout=3.0):
+  def send(self, cmd, data=b""):
     self.t.write(build(cmd, data))
 
+  def wait(self, cmd, timeout=3.0):
+    """cmd 의 응답 하나를 기다린다. send 를 여러 번 했으면 온 차례대로 하나씩"""
     t0 = time.time()
-    while time.time() - t0 < timeout:
-      self.buf += self.t.read(2048)
-      while True:
-        p = self._next_packet()
-        if p is None:
-          break
-        if self._side(p):
-          continue
-        if p["type"] == PKT_TYPE_RESP and p["cmd"] == cmd:
-          return p
-    raise TimeoutError(f"cmd 0x{cmd:04X} 응답 없음")
+    while True:
+      p = self._next_packet()
+      if p is None:
+        if time.time() - t0 >= timeout:
+          raise TimeoutError(f"cmd 0x{cmd:04X} 응답 없음")
+        self.buf += self.t.read(2048)
+        continue
+      if self._side(p):
+        continue
+      if p["type"] == PKT_TYPE_RESP and p["cmd"] == cmd:
+        return p
+
+  def request(self, cmd, data=b"", timeout=3.0):
+    self.send(cmd, data)
+    return self.wait(cmd, timeout)
 
 
 class SerialTransport:

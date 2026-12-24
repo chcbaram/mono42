@@ -261,7 +261,7 @@ static void mirrorSend(cmd_t *p_cmd)
     h->flags = (mir_full ? MIRROR_FLAG_FULL : 0) | (y + n > last ? MIRROR_FLAG_END : 0);
 
     uint32_t tc = millis();
-    if (!cdcIsConnect(HW_CDC_CH_DATA))
+    if (!cmdDevIsLinkUp())
     {
       ok = false;
       break;
@@ -298,7 +298,7 @@ static void mirrorUpdate(cmd_t *p_cmd, bool host)
     return;
   if (!host && millis() - mir_start_ms < GAME_MIRROR_GRACE_MS)
     host = true;
-  if (!host || !cdcIsConnect(HW_CDC_CH_DATA))
+  if (!host || !cmdDevIsLinkUp())
   {
     logPrintf("[OK] mirror off (%s)\n", host ? "port closed" : "no ping");
     mirrorStop();
@@ -574,7 +574,7 @@ static void inputUpdate(cmd_t *p_cmd, bool host)
     return;
   if (!host && millis() - in_start_ms < GAME_INPUT_GRACE_MS)
     host = true;                                   // 켠 바로 뒤 — 첫 PING 을 기다린다
-  if (!host || !cdcIsConnect(HW_CDC_CH_DATA))      // PING 3 초 끊김 · 포트 닫힘 → 풀린다
+  if (!host || !cmdDevIsLinkUp())      // PING 3 초 끊김 · 포트 닫힘 → 풀린다
   {
     logPrintf("[OK] input event off (%s)\n", host ? "port closed" : "no ping");
     inputStop();

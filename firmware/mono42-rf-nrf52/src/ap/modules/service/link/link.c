@@ -120,7 +120,7 @@ static void infoMake(rf_info_t *p)
   memset(p, 0, sizeof(*p));
   p->proto    = RF_PROTO_VER;
   p->chip     = RF_CHIP_NRF52840;
-  p->caps     = 0;                                          // 패드 코드는 있으나 실제 패드로 시험하지 않았다 (35-3 보류). 시험한 뒤 RF_CAP_PAD
+  p->caps     = RF_CAP_STUDIO;                              // 패드 코드는 있으나 실제 패드로 시험하지 않았다 (35-3 보류). 시험한 뒤 RF_CAP_PAD
   p->max_data = RF_MAX_DATA;
   p->mac[0]   = a1 >> 8;
   p->mac[1]   = a1;

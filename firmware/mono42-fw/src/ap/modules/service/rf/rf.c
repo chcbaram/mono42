@@ -216,6 +216,7 @@ static bool rfProcess(bool *p_info, bool *p_ping)
     if (pkt->length >= sizeof(rf_ready_t))
       memcpy(&ready_reason, pkt->data, sizeof(ready_reason));
     state = RF_ST_PROBE;
+    rfLinkReset();
     return true;
   }
   if (pkt->type == PKT_TYPE_EVENT)
@@ -331,6 +332,7 @@ void rfThread(void const *arg)
           miss     = 0;
           is_reset = false;
           pre_ms   = millis();
+          rfLinkReady();
           logPrintf("[OK] rf : chip %d, %s, caps %X\n", info.chip, info.version, (unsigned)info.caps);
           break;
         }

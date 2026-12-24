@@ -39,12 +39,26 @@ class Files:
     self.ch, self.port = open_ch(args, on_event=print_event if getattr(args, "events", False) else None)
     info = parse_dev_info(self.ch.request(DEV_CMD_INFO)["data"])
     self.chunk = info["max_data"] - 24
+    self.ahead = 8 if self.port == "ble" else 1        # 답을 기다리지 않고 먼저 보내는 PUT_DATA 수. 왕복이 30 ms 라 하나씩이면 느리다 (8 KB < 창 12 KB)
 
   def req(self, cmd, data=b"", ok=(0,), timeout=10.0):
     p = self.ch.request(cmd, data, timeout=timeout)
     if p["err"] not in ok:
       raise RuntimeError(f"cmd 0x{cmd:04X}: {err_str(p['err'])}")
     return p
+
+  def pipe(self, cmd, datas, timeout=10.0):
+    """같은 명령 여럿을 ahead 개까지 먼저 보낸다. 기기는 온 차례대로 처리하고 답한다"""
+    out, sent = [], 0
+    while len(out) < len(datas):
+      while sent < len(datas) and sent - len(out) < self.ahead:
+        self.ch.send(cmd, datas[sent])
+        sent += 1
+      p = self.ch.wait(cmd, timeout)
+      if p["err"]:
+        raise RuntimeError(f"cmd 0x{cmd:04X}: {err_str(p['err'])}")
+      out.append(p["data"])
+    return out
 
   # ── SD 파일 ──
   def ls(self, path):
@@ -71,17 +85,14 @@ class Files:
     crc = zlib.crc32(data) & 0xFFFFFFFF
     t0  = time.time()
     self.req(FILE_CMD_PUT_BEGIN, struct.pack("<II", len(data), crc) + path.encode() + b"\0")
-    for off in range(0, len(data), self.chunk):
-      self.req(FILE_CMD_PUT_DATA, struct.pack("<I", off) + data[off:off + self.chunk])
+    self.pipe(FILE_CMD_PUT_DATA, [struct.pack("<I", off) + data[off:off + self.chunk] for off in range(0, len(data), self.chunk)])
     r = self.req(FILE_CMD_PUT_END, timeout=180)["data"]   # 플래시 확정은 지우기 · 쓰기로 수 초 ~ 수십 초
     size, dcrc, ms = struct.unpack("<III", r[:12])
     return time.time() - t0, ms
 
   def get(self, path):
     size, crc = struct.unpack("<II", self.req(FILE_CMD_GET_BEGIN, path.encode() + b"\0", timeout=30)["data"][:8])
-    buf = b""
-    while len(buf) < size:
-      buf += self.req(FILE_CMD_GET_DATA, struct.pack("<IH", len(buf), self.chunk))["data"]
+    buf = b"".join(self.pipe(FILE_CMD_GET_DATA, [struct.pack("<IH", off, min(self.chunk, size - off)) for off in range(0, size, self.chunk)]))
     if zlib.crc32(buf) & 0xFFFFFFFF != crc:
       raise RuntimeError("GET crc 가 다르다")
     return buf

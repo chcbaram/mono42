@@ -78,6 +78,7 @@ bool cmdFileProcess(cmd_t *p_cmd);            // 0x02xx 이면 처리하고 true
 // 런처 관리 메뉴 (64): main 스레드가 요청하면 cmd 스레드가 지운다. Done 이 true 가 될 때까지 기다린다
 bool cmdFileRemoveStart(const game_item_t *p_it, bool save_only, bool keep_save);
 bool cmdFileRemoveDone(uint16_t *p_err);
+void cmdFileDrop(void);                       // 하던 PUT · GET 을 버린다
 void cmdFileUpdate(void);                     // cmd 스레드가 매 바퀴: 버리기 · 다시 읽기
 void cmdFileCliInfo(void);                    // dev file
 

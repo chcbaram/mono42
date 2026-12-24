@@ -14,7 +14,7 @@
  *   pc_rx : PC 에서 온 것 → UART. 앱이 멈추면 여기서 기다린다
  * 하나로 하면 한쪽이 막힐 때 다른 쪽도 선다. 특성 쓰기 콜백 (BT 스레드) 은 담기만 하고 기다리지 않는다
  *
- * ★ 지금은 등록 (암호화) 이 없다. 속도를 재는 용도로 CLI 에서 켤 때만 광고한다 (67 에서 넣는다)
+ * ★ 등록 (암호화) 이 없다. 그래서 앱이 켜라고 할 때만 광고하고, 앱은 부팅 뒤 늘 꺼 둔다 (docs/35-ble.md 4절 보안)
  */
 #define PC_BUF_LEN          16384
 #define PC_CREDIT_STEP      2048
@@ -45,6 +45,7 @@ static struct k_thread tx_thread;
 static struct k_thread rx_thread;
 static K_SEM_DEFINE(sem_tx, 0, 1);
 static K_SEM_DEFINE(sem_rx, 0, 1);
+static K_MUTEX_DEFINE(mutex_state);
 RING_BUF_DECLARE(tx_ring, PC_BUF_LEN);
 RING_BUF_DECLARE(rx_ring, PC_BUF_LEN);
 static struct k_spinlock lock;                  // 두 링버퍼 · 아래 누적 값
@@ -118,6 +119,21 @@ void pcGetState(rf_link_state_t *p_state)
   p_state->taken    = taken;
   p_state->rx_bytes = rx_bytes;
   p_state->rx_lost  = rx_lost;
+}
+
+// 밀린 LINK_STATE 를 보낸다. 자료를 보내기 전에도 부른다 — 앱은 「열림」 을 먼저 알아야 자료를 받는다
+static void stateFlush(void)
+{
+  rf_link_state_t st;
+
+  k_mutex_lock(&mutex_state, K_FOREVER);
+  if (is_state)
+  {
+    is_state = false;
+    pcGetState(&st);
+    linkSendEvent(RF_EVT_LINK_STATE, &st, sizeof(st));
+  }
+  k_mutex_unlock(&mutex_state);
 }
 
 static void stateNotify(void)
@@ -329,6 +345,7 @@ static void advUpdate(void)
   if (conn)
   {
     bt_conn_unref(conn);
+    is_state = true;                            // 앱이 다시 물은 것이다 — 지금 상태를 알린다
     return;
   }
   err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, adv_data, ARRAY_SIZE(adv_data), scan_data, ARRAY_SIZE(scan_data));
@@ -393,14 +410,7 @@ static void txThread(void *a, void *b, void *c)
       uint32_t        max  = conn ? bt_gatt_get_mtu(conn) : PC_MTU_MIN;
       uint32_t        len;
 
-      if (is_state)
-      {
-        rf_link_state_t st;
-
-        is_state = false;
-        pcGetState(&st);
-        linkSendEvent(RF_EVT_LINK_STATE, &st, sizeof(st));
-      }
+      stateFlush();
       len = txMake(buf, MIN(max - 3, sizeof(buf)));
       if (len > 0 && conn != NULL && is_sub)
       {
@@ -445,6 +455,7 @@ static void rxThread(void *a, void *b, void *c)
       k_spin_unlock(&lock, key);
       if (len == 0)
         break;
+      stateFlush();
       linkSendEvent(RF_CMD_LINK_DATA, buf, 1 + len);
     }
   }

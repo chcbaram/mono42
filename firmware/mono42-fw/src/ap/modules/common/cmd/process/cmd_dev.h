@@ -44,6 +44,9 @@
 #define DEV_FLAG_RF_UPDATE    (1U << 15)       // 무선 모듈 굽기 명령 0x04xx (35-5)
 #define DEV_FLAG_WIFI         (1U << 14)       // WiFi 를 쓸 수 있다 (자리만 — 지금 모델에는 없다)
 
+#define ERR_DEV_CH_BUSY       0x0078          // 다른 길 (USB · BLE) 로 붙은 PC 가 쓰는 중 (67)
+#define ERR_DEV_USB_ONLY      0x0079          // BLE 로는 하지 않는 명령 (펌웨어 · 공장 설정 · 모듈 굽기, 67)
+
 typedef enum
 {
   DEV_EVT_GAME_START   = 0,                   // id[32]
@@ -188,6 +191,9 @@ void cmdDevInit(void);
 bool cmdDevProcess(cmd_t *p_cmd);             // 0x01xx 이면 처리하고 true
 void cmdDevUpdate(cmd_t *p_cmd);              // cmd 스레드가 매 바퀴: 이벤트
 bool cmdDevIsHostAlive(void);                 // PING 을 3 초 안에 받았다
+void cmdDevHostClear(void);                   // PC 가 바뀌었다 — 앞 PC 의 PING 을 잊는다 (cmd_m, 67)
+void cmdDevSetLink(bool is_up);               // 지금 쓰는 길 (CDC 1 · BLE) 이 이어져 있는가 — cmd_m 이 매 바퀴
+bool cmdDevIsLinkUp(void);
 void cmdDevEvent(cmd_t *p_cmd, dev_evt_t code, const void *p_data, uint32_t len);   // cmd 스레드에서만
 
 #endif

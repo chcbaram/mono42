@@ -27,6 +27,7 @@ static uint32_t devHwMake(uint8_t *p_buf, uint32_t buf_len);
 
 static volatile uint32_t ping_ms   = 0;
 static volatile bool     is_pinged = false;
+static bool              is_link   = false;
 static uint32_t          ping_cnt  = 0;
 static uint32_t          event_seq = 0;
 static uint32_t          event_cnt[16];
@@ -60,6 +61,10 @@ bool cmdDevIsHostAlive(void)
   return is_pinged && millis() - ping_ms < HOST_ALIVE_MS;
 }
 
+void cmdDevHostClear(void)     { is_pinged = false; }
+void cmdDevSetLink(bool is_up) { is_link = is_up; }
+bool cmdDevIsLinkUp(void)      { return is_link; }
+
 static uint32_t devFlags(void)
 {
   game_status_t st;
@@ -70,7 +75,7 @@ static uint32_t devFlags(void)
   if (st.is_running)                             f |= DEV_FLAG_GAME_RUNNING;
   if (batteryIsInit() && batteryIsCharging())    f |= DEV_FLAG_CHARGING;
   if (cmdDevIsHostAlive())                       f |= DEV_FLAG_HOST;
-  if (rfGetCaps() & RF_CAP_PAD)                  f |= DEV_FLAG_BLE;      // 쓸 수 있는 기능이 있을 때만 (35)
+  if (rfGetCaps() & (RF_CAP_PAD | RF_CAP_STUDIO))                 f |= DEV_FLAG_BLE;      // 쓸 수 있는 기능이 있을 때만 (35)
   return f;
 }
 

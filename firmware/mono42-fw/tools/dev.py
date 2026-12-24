@@ -8,7 +8,7 @@
   python3 tools/dev.py listen [-t 30]  PING 을 보내며 EVENT · LOG 를 찍는다 (studio 흉내)
   python3 tools/dev.py nocmd           모르는 0x01xx 명령에 ERR_CMD_NO_CMD 가 오는지
 
-포트는 보드 CDC 1 을 찾아 쓴다 (--port 로 지정). studio 가 CDC 1 을 쥐고 있으면 열리지 않는다.
+포트는 보드 CDC 1 을 찾아 쓴다 (--port 로 지정, --port ble 은 무선 — ble_transport.py). studio 가 CDC 1 을 쥐고 있으면 열리지 않는다.
 """
 import argparse
 import os
@@ -24,6 +24,12 @@ import serial   # noqa: E402
 
 
 def open_ch(args, on_event=None, on_log=None):
+  if args.port == "ble":                               # 무선 (67). 끝날 때 끊어야 기기가 바로 다시 광고한다
+    import atexit
+    from ble_transport import BleTransport
+    t = BleTransport()
+    atexit.register(t.close)
+    return CmdChannel(t, on_log=on_log, on_event=on_event), "ble"
   port = args.port or find_data_port((PID_APP,))
   if port is None:
     sys.exit("보드 CDC 1 을 찾지 못했다 (앱이 돌고 있는가)")
