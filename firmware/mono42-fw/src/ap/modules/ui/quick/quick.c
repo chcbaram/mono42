@@ -54,6 +54,8 @@ static struct
   drag_t   drag;
   bool     is_down;
   bool     is_moved;
+  int      pull_min;                              // DRAG_PULL: 이만큼 내려와야 창이 나온다
+  bool     is_pulled;
   int      x, y;                                  // 지금 (뗐으면 마지막) 자리
   int      sx, sy;                                // 누른 자리
   int      sel;                                   // 버튼으로 고른 줄, 터치로 쓰면 -1
@@ -155,7 +157,13 @@ static void muteToggle(void)
 
 void quickSave(void)
 {
-  if (!q.is_volume_dirty || millis() - q.volume_ms < VOLUME_SAVE_MS || i2sIsBusy())
+  if (millis() - q.volume_ms >= VOLUME_SAVE_MS && !i2sIsBusy())
+    quickSaveNow();
+}
+
+void quickSaveNow(void)
+{
+  if (!q.is_volume_dirty)
     return;
   q.is_volume_dirty = false;
   if (!i2sCfgSave())
@@ -259,12 +267,12 @@ static bool touchRead(bool *p_down, int *p_x, int *p_y)
   return true;
 }
 
-static drag_t dragPick(bool can_open)
+static drag_t dragPick(void)
 {
   int y = q.y - TOP - (q.pos - PANEL_H);          // 창 안의 자리
 
   if (q.pos == 0)
-    return can_open && q.y < PULL_Y ? DRAG_PULL : DRAG_IGNORE;
+    return q.pull_min > 0 && q.y < PULL_Y ? DRAG_PULL : DRAG_IGNORE;
   if (q.y >= TOP + q.pos)
     return DRAG_OUT;
   if (y >= GRIP_Y)
@@ -284,7 +292,14 @@ static void dragMove(void)
   if ((q.drag == DRAG_MUTE || q.drag == DRAG_RADIO || q.drag == DRAG_OUT) && dy <= -PUSH_MIN)
     q.drag = DRAG_PUSH;
 
-  if (q.drag == DRAG_PULL && q.is_moved)
+  if (q.drag == DRAG_PULL && !q.is_pulled)
+  {
+    if (dy >= q.pull_min)
+      q.is_pulled = true;
+    else if (abs(q.x - q.sx) >= MOVE_MIN && abs(q.x - q.sx) > dy)
+      q.drag = DRAG_IGNORE;                       // 옆으로 그었다
+  }
+  if (q.drag == DRAG_PULL && q.is_pulled)
     q.pos = q.target = constrain(q.y - TOP, 0, PANEL_H);
   if (q.drag == DRAG_PUSH && q.is_moved)
     q.pos = q.target = constrain(PANEL_H + dy, 0, PANEL_H);
@@ -307,7 +322,7 @@ static void dragEnd(void)
   q.drag = DRAG_NONE;
 }
 
-bool quickUpdate(bool can_open)
+bool quickUpdate(int pull_min)
 {
   int  pre_pos = q.pos;
   int  pre_vol = i2sGetVolume();
@@ -324,8 +339,10 @@ bool quickUpdate(bool can_open)
       {
         q.sx       = q.x;
         q.sy       = q.y;
-        q.is_moved = false;
-        q.drag     = dragPick(can_open);
+        q.is_moved  = false;
+        q.is_pulled = false;
+        q.pull_min  = pull_min;
+        q.drag      = dragPick();
         if (q.drag != DRAG_IGNORE && q.sel >= 0)
         {
           q.sel  = -1;
@@ -453,7 +470,7 @@ void cliCmd(cli_args_t *args)
     return;
   }
   cliPrintf("quick info\n");
-  cliPrintf("quick swipe x0 y0 x1 y1 ms : fake finger (launcher only)\n");
+  cliPrintf("quick swipe x0 y0 x1 y1 ms : fake finger (launcher, or the window only in a game)\n");
 }
 #endif
 

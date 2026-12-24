@@ -5,6 +5,7 @@
 #include "ui/app/game/gb/gb_game.h"
 #include "mem.h"
 #include "service/input/input.h"
+#include "ui/quick/quick.h"
 #include "ui/gfx/gfx.h"
 #include "ui/app/info/info.h"
 #include "ui/launcher/launcher.h"
@@ -35,8 +36,8 @@
  */
 
 
-#define PAUSE_ITEM_CNT    3
-#define GB_PAUSE_CNT      5                   // 계속하기 · 상태 저장 · 상태 불러오기 · 다시 시작 · 나가기
+#define PAUSE_ITEM_CNT    4                   // 계속하기 · 설정 · 다시 시작 · 나가기
+#define GB_PAUSE_CNT      6                   // 계속하기 · 상태 저장 · 상태 불러오기 · 설정 · 다시 시작 · 나가기
 #define GBST_WAIT_MS      5000                // CLI m42 gbst 가 게임 스레드를 기다리는 시간
 #define COVER_FRAMES      30                  // 표지를 찍는 프레임 (약 1.1 초 — 제목 화면이 자리 잡는다)
 #define LOG_RING_SIZE     4096                // 게임 로그 고리 (62, PSRAM)
@@ -74,6 +75,7 @@ typedef struct
   int      cart;
   bool     is_error;
   bool     is_paused;
+  bool     is_quick;                          // 설정 창이 열려 있다 (그동안 게임도 멈춘다)
   uint32_t start_ms;
   uint32_t end_ms;                            // 끝난 때 (0 = 도는 중)
   uint32_t frames;
@@ -697,7 +699,7 @@ static void pauseDraw(int sel, const uint8_t *src, const char *const *items, int
 
 static void pauseDrawLua(int sel, const uint8_t *src)
 {
-  static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "다시 시작", "나가기"};
+  static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "설정", "다시 시작", "나가기"};
 
   pauseDraw(sel, src, items, PAUSE_ITEM_CNT, 0, NULL);
 }
@@ -729,6 +731,7 @@ typedef struct
   bool     touch_down;
   int      touch_x, touch_y;
   uint32_t touch_cnt;                         // 닿은 횟수
+  bool     touch_block;                       // 설정 창을 닫은 손가락 — 뗄 때까지 게임에 넣지 않는다
   uint32_t clock_ms;                          // 마지막으로 시각을 넣은 때
   bool     clock_ok;
   float    acc_scale;                         // g / LSB
@@ -841,6 +844,10 @@ static void hostInput(void)
   }
   if (inputIsGrab())                                 // 컨트롤러 모드: 실제 터치는 게임에 넣지 않는다
     down = false;
+  if (!down)
+    host.touch_block = false;
+  else if (host.touch_block)
+    down = false;
   if (injectGet(&inj_touch, iv))                     // 넣은 터치가 실제 것을 가린다 (62)
   {
     down = iv[0] != 0;
@@ -931,6 +938,50 @@ static void hostSound(void)
   if (us > host.snd_us_max) host.snd_us_max = us;
 }
 
+// ── 설정 창 (quick) — 맨 위를 쓸어내리거나 일시정지 메뉴의 「설정」. 열려 있는 동안 게임은 멈춘다 ──
+
+typedef enum { QP_NONE = 0, QP_WAIT, QP_DRAW, QP_CLOSED } quick_play_t;
+
+static quick_play_t quickPlay(uint32_t pressed)
+{
+  bool redraw = quickUpdate(play.is_paused ? QUICK_PULL_UI : QUICK_PULL_GAME);
+
+  if (quickIsOpen())
+  {
+    if (!play.is_quick)
+    {
+      play.is_quick = true;
+      hostQuiet();
+      redraw = true;
+    }
+    else
+    {
+      redraw |= quickKeys(pressed);
+    }
+    return redraw ? QP_DRAW : QP_WAIT;
+  }
+  if (!play.is_quick)
+    return QP_NONE;
+  quickSaveNow();
+  play.is_quick    = false;
+  pause_drawn      = -1;                           // 일시정지 메뉴였으면 다시 그린다
+  host.touch_block = true;
+  return QP_CLOSED;
+}
+
+// p_pause_fb 에 깔린 그림 위에 창과 상단 바를 덧그려 보낸다. game_fb = 게임 화면을 흐리게 깔고 시작 (NULL = 이미 깔았다)
+static void quickPlayDraw(const uint8_t *game_fb)
+{
+  if (game_fb != NULL)
+  {
+    memcpy(p_pause_fb, game_fb, GFX_FB_SIZE);
+    gfxDither(p_pause_fb, 0, 0, GFX_W, GFX_H);
+  }
+  quickDraw(p_pause_fb);
+  launcherDrawStatus(p_pause_fb, "일시 정지");
+  st7305Write(p_pause_fb);
+}
+
 static void runPlay(int i)
 {
   const uint32_t combo = (1 << BTN_SELECT) | (1 << BTN_START);
@@ -960,6 +1011,27 @@ static void runPlay(int i)
     uint32_t pressed = mask & ~pre_mask;
 
     pre_mask = mask;
+
+    quick_play_t qp = p_pause_fb != NULL ? quickPlay(pressed) : QP_NONE;
+    if (qp == QP_CLOSED)
+    {
+      ignore  = mask;
+      pressed = 0;
+      pre_us  = micros();
+    }
+    else if (qp != QP_NONE)
+    {
+      if (qp == QP_WAIT)
+        delay(5);
+      else if (play.is_paused)
+      {
+        pauseDrawLua(sel, m42_fb());
+        quickPlayDraw(NULL);
+      }
+      else
+        quickPlayDraw(m42_fb());
+      continue;
+    }
 
     // SELECT+START: 둘 다 눌린 순간 일시정지 (메뉴에서는 닫기)
     if ((mask & combo) == combo && (pressed & combo) && p_pause_fb != NULL)
@@ -993,6 +1065,11 @@ static void runPlay(int i)
       }
       else if (act == 1)
       {
+        quickOpen();                                  // 닫으면 이 메뉴로 돌아온다
+        continue;
+      }
+      else if (act == 2)
+      {
         playClose();
         play.is_paused = false;
         play.frames = 0; play.sum_us = 0; play.max_us = 0; play.late = 0; play.err[0] = 0;
@@ -1001,7 +1078,7 @@ static void runPlay(int i)
           goto out;
         play.start_ms = millis();
       }
-      else if (act == 2)
+      else if (act == 3)
       {
         break;
       }
@@ -1062,7 +1139,9 @@ out:
   statusEnd(is_stop_req ? GAME_END_STOP : play.is_error ? GAME_END_ERROR : GAME_END_EXIT, play.err);
   play.end_ms    = millis();
   play.is_paused = false;
+  play.is_quick  = false;
   st7305WaitDone(100);
+  quickReset();
   launcherSetEnable(true);
 }
 
@@ -1199,7 +1278,7 @@ static uint32_t gbStateNote(char *note, size_t n)
 
 static void runPlayGb(int i)
 {
-  static const char *const items[GB_PAUSE_CNT] = {"계속하기", "상태 저장", "상태 불러오기", "다시 시작", "나가기"};
+  static const char *const items[GB_PAUSE_CNT] = {"계속하기", "상태 저장", "상태 불러오기", "설정", "다시 시작", "나가기"};
   const uint32_t combo    = (1 << BTN_SELECT) | (1 << BTN_START);
   uint32_t       pre_mask = 0xFFFFFFFF;
   uint32_t       ignore   = 0;
@@ -1264,6 +1343,30 @@ static void runPlayGb(int i)
       emu      = 0;
     }
 
+    // 오류 화면은 p_pause_fb 에만 있어 창을 덧그리지 않는다
+    quick_play_t qp = !play.is_error ? quickPlay(pressed) : QP_NONE;
+    if (qp != QP_NONE)
+    {
+      if (qp == QP_CLOSED)
+      {
+        ignore  = mask;
+        pressed = 0;
+      }
+      else if (qp == QP_WAIT)
+        delay(5);
+      else if (play.is_paused)
+      {
+        pauseDraw(sel, gbGameFb(), items, GB_PAUSE_CNT, dis, note);
+        quickPlayDraw(NULL);
+      }
+      else
+        quickPlayDraw(gbGameFb());
+      t0  = time_us_64();                           // 멈춘 동안은 세지 않는다
+      emu = 0;
+      if (qp != QP_CLOSED)
+        continue;
+    }
+
     if ((mask & combo) == combo && (pressed & combo))
     {
       play.is_paused = !play.is_paused;
@@ -1321,6 +1424,11 @@ static void runPlayGb(int i)
       }
       else if (act == 3)
       {
+        if (!play.is_error)
+          quickOpen();                              // 닫으면 이 메뉴로 돌아온다
+      }
+      else if (act == 4)
+      {
         gbGameClose();
         play.is_paused = false;
         play.is_error  = false;
@@ -1333,7 +1441,7 @@ static void runPlayGb(int i)
         }
         play.start_ms = millis();
       }
-      else if (act == 4)
+      else if (act == 5)
       {
         break;
       }
@@ -1399,7 +1507,9 @@ out:
   statusEnd(is_stop_req ? GAME_END_STOP : play.is_error ? GAME_END_ERROR : GAME_END_EXIT, play.err);
   play.end_ms    = millis();
   play.is_paused = false;
+  play.is_quick  = false;
   st7305WaitDone(100);
+  quickReset();
   launcherSetEnable(true);
 }
 
@@ -1875,7 +1985,7 @@ void cliCmd(cli_args_t *args)
   {
     uint32_t ms = (play.end_ms ? play.end_ms : millis()) - play.start_ms;
 
-    cliPrintf("state  : %s\n", !is_busy ? "idle" : req == REQ_PLAY ? (play.is_paused ? "pause" : "run") : "bench");
+    cliPrintf("state  : %s\n", !is_busy ? "idle" : req == REQ_PLAY ? (play.is_quick ? "quick" : play.is_paused ? "pause" : "run") : "bench");
     if (play.cart >= 0)
     {
       const game_info_t *gi = gameGetInfo(play.cart);
@@ -1962,7 +2072,7 @@ void gameGetStat(game_stat_t *p)
   if (!is_busy || req != REQ_PLAY || play.cart < 0)
     return;
   const game_info_t *gi = gameGetInfo(play.cart);
-  p->state    = play.is_error ? GAME_STATE_ERROR : play.is_paused ? GAME_STATE_PAUSE : GAME_STATE_RUN;
+  p->state    = play.is_error ? GAME_STATE_ERROR : play.is_paused || play.is_quick ? GAME_STATE_PAUSE : GAME_STATE_RUN;
   snprintf(p->id, sizeof(p->id), "%s", gi != NULL ? gi->id : "?");
   p->frames   = play.frames;
   p->run_ms   = millis() - play.start_ms;

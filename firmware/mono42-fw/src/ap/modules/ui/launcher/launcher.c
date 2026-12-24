@@ -167,6 +167,8 @@ bool launcherModuleInit(void)
   return true;
 }
 
+static void drawStatus(uint8_t *fb, const char *title);
+
 void launcherSetEnable(bool enable)
 {
   is_enable = enable;
@@ -174,7 +176,15 @@ void launcherSetEnable(bool enable)
   while (!enable && is_drawing)
     delay(1);
   if (!enable)
+  {
+    quickReset();                                          // 설정 창은 이제 화면을 받은 쪽이 쓴다
     st7305WaitDone(100);
+  }
+}
+
+void launcherDrawStatus(uint8_t *fb, const char *title)
+{
+  drawStatus(fb, title);
 }
 
 bool launcherGetEnable(void)
@@ -276,63 +286,63 @@ static void statusMake(char *buf, size_t len)
 }
 
 // studio 연결 아이콘: 작은 모니터 (14 x 13) — 화면 테두리 · 받침
-static void drawStudioIcon(int x)
+static void drawStudioIcon(uint8_t *fb, int x)
 {
-  gfxRect(p_fb, x, 3, 14, 10, 1, GFX_WHITE);
-  gfxFill(p_fb, x + 2, 5, 10, 6, GFX_WHITE);
-  gfxFill(p_fb, x + 6, 13, 2, 2, GFX_WHITE);
-  gfxFill(p_fb, x + 3, 15, 8, 1, GFX_WHITE);
+  gfxRect(fb, x, 3, 14, 10, 1, GFX_WHITE);
+  gfxFill(fb, x + 2, 5, 10, 6, GFX_WHITE);
+  gfxFill(fb, x + 6, 13, 2, 2, GFX_WHITE);
+  gfxFill(fb, x + 3, 15, 8, 1, GFX_WHITE);
 }
 
 // SD 카드 아이콘 (11 x 14): 오른쪽 위 모서리를 깎은 카드, 위쪽에 접점 줄 3 개
-static void drawSdIcon(int x)
+static void drawSdIcon(uint8_t *fb, int x)
 {
-  gfxFill(p_fb, x, 3, 11, 14, GFX_WHITE);
+  gfxFill(fb, x, 3, 11, 14, GFX_WHITE);
   for (int k = 0; k < 4; k++)                              // 깎은 모서리: 줄마다 오른쪽 4 - k 점
-    gfxFill(p_fb, x + 7 + k, 3 + k, 4 - k, 1, GFX_BLACK);
+    gfxFill(fb, x + 7 + k, 3 + k, 4 - k, 1, GFX_BLACK);
   for (int k = 0; k < 3; k++)                              // 접점
-    gfxFill(p_fb, x + 2 + k * 2, 5, 1, 3, GFX_BLACK);
+    gfxFill(fb, x + 2 + k * 2, 5, 1, 3, GFX_BLACK);
 }
 
 // 상태줄: 왼쪽 MONO42, 오른쪽 끝부터 배터리 아이콘 · 퍼센트 · 안테나 (무선을 켰을 때만) · 시계
-static void drawStatus(const char *title)
+static void drawStatus(uint8_t *fb, const char *title)
 {
   int        bat = batteryIsInit() ? batteryGetPercent() : -1;
   int        bars = quickRadioBars();
   char       buf[8];
   int        x;
 
-  gfxFill(p_fb, 0, 0, GFX_W, BAR_H, GFX_BLACK);
-  x = gfxText(p_fb, 6, 2, GFX_FONT_TEXT, GFX_WHITE, title);
+  gfxFill(fb, 0, 0, GFX_W, BAR_H, GFX_BLACK);
+  x = gfxText(fb, 6, 2, GFX_FONT_TEXT, GFX_WHITE, title);
   x += 8;                                                  // 제목 오른쪽: SD 카드 · studio
   if (storageIsReady())
   {
-    drawSdIcon(x);
+    drawSdIcon(fb, x);
     x += 11 + 6;
   }
   if (studioIsConnect())
-    drawStudioIcon(x);
+    drawStudioIcon(fb, x);
 
   // 배터리 아이콘 (맨 오른쪽)
   x = 372;
-  gfxRect(p_fb, x, 5, 22, 10, 1, GFX_WHITE);
-  gfxFill(p_fb, x + 22, 8, 2, 4, GFX_WHITE);
+  gfxRect(fb, x, 5, 22, 10, 1, GFX_WHITE);
+  gfxFill(fb, x + 22, 8, 2, 4, GFX_WHITE);
   if (bat >= 0)
-    gfxFill(p_fb, x + 2, 7, constrain(bat, 0, 100) * 18 / 100, 6, GFX_WHITE);
+    gfxFill(fb, x + 2, 7, constrain(bat, 0, 100) * 18 / 100, 6, GFX_WHITE);
   if (batteryIsInit() && batteryIsCharging())              // 충전 중: 아이콘 가운데 번개 대신 뒤집은 막대
-    gfxFill(p_fb, x + 9, 6, 4, 8, GFX_INVERT);
+    gfxFill(fb, x + 9, 6, 4, 8, GFX_INVERT);
 
   // 퍼센트 (그 왼쪽)
   if (bat >= 0) snprintf(buf, sizeof(buf), "%d%%", bat);
   else          snprintf(buf, sizeof(buf), "--%%");
   x -= 4 + gfxTextWidth(GFX_FONT_TEXT, buf);
-  gfxText(p_fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
+  gfxText(fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
 
   // 볼륨은 상단 바에 두지 않는다 (사용자 결정 2026-12-24) — 설정 창에서 보고 바꾼다
   if (bars >= 0)                                           // 무선을 켰을 때만
   {
     x -= 6 + ICON_ANTENNA_W;
-    iconAntenna(p_fb, x, 4, 1, GFX_WHITE, bars);
+    iconAntenna(fb, x, 4, 1, GFX_WHITE, bars);
   }
 
   // 시계는 그 왼쪽, 날짜 ("12월 18일 (금)") 는 가운데. 시각을 맞추지 않았으면 --:-- 만
@@ -351,8 +361,8 @@ static void drawStatus(const char *title)
     date[0] = 0;
   }
   x -= 10 + gfxTextWidth(GFX_FONT_TEXT, buf);
-  gfxText(p_fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
-  gfxText(p_fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, date)) / 2, 2, GFX_FONT_TEXT, GFX_WHITE, date);
+  gfxText(fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
+  gfxText(fb, (GFX_W - gfxTextWidth(GFX_FONT_TEXT, date)) / 2, 2, GFX_FONT_TEXT, GFX_WHITE, date);
 }
 
 // 안내줄: 검정 상자 안의 키 이름 + 설명. items = {키, 설명, 키, 설명, …, NULL}
@@ -787,7 +797,7 @@ static void draw(void)
     quickDraw(p_fb);
     drawHintsOver(hints);
   }
-  drawStatus(title);                                     // 내려오는 창의 윗부분을 덮는다
+  drawStatus(p_fb, title);                               // 내려오는 창의 윗부분을 덮는다
 }
 
 // ── 입력 ──
@@ -1293,7 +1303,7 @@ static void launcherUpdate(void)
   {
     uint32_t key = readKeys();
 
-    is_dirty |= quickUpdate(page != PAGE_BUSY);
+    is_dirty |= quickUpdate(page != PAGE_BUSY ? QUICK_PULL_UI : QUICK_PULL_NONE);
     if (quickIsOpen()) is_dirty |= quickKeys(key);
     else               handleKeys(key);
   }
@@ -1327,7 +1337,7 @@ void launcherModuleUpdate(void const *arg)
 
   if (!is_enable || logoIsPlaying() || !st7305IsInit())
   {
-    quickReset();
+    quickSave();                                       // 게임 중에 바꾼 볼륨도 (저장은 main 스레드만)
     pre_mask = 0xFFFFFFFF;                             // 돌아왔을 때 눌려 있던 것은 무시
     is_dirty = true;
     return;

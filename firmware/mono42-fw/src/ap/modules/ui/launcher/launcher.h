@@ -17,6 +17,7 @@ extern "C" {
 
 void launcherSetEnable(bool enable);
 bool launcherGetEnable(void);
+void launcherDrawStatus(uint8_t *fb, const char *title);   // 상단 바 (제목 · 날짜 · 시각 · 배터리) 를 fb 에 — 게임의 설정 창이 쓴다
 
 
 #ifdef __cplusplus
