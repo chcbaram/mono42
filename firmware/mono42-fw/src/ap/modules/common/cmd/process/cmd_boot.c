@@ -162,6 +162,10 @@ void cmdBootFirmCrc(cmd_t *p_cmd)
       base = MONO42_FLASH_APP_OFS;
       size = MONO42_FLASH_SLOT_OFS - MONO42_FLASH_APP_OFS;
       break;
+    case BOOT_TARGET_BOOT:                          // studio 가 든 부트로더가 릴리스 것과 같은지 본다 (읽기만)
+      base = MONO42_FLASH_BOOT_OFS;
+      size = MONO42_FLASH_APP_OFS - MONO42_FLASH_BOOT_OFS;
+      break;
     case BOOT_TARGET_ASSET:
       base = MONO42_FLASH_ASSET_OFS;
       size = MONO42_FLASH_ASSET_SIZE;

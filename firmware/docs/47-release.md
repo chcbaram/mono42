@@ -9,7 +9,7 @@
 | `mono42-fw-app.bin` | firmware | 앱 (TAG 포함) |
 | `mono42-fonts.bin` | fonts | 글꼴 자산 (`asset.bin`) |
 | `mono42-rf-nrf52.bin` | module | 무선 모듈 (`zephyr.bin`) |
-| `mono42-boot.uf2` | boot | 부트로더. 새 보드 · 부트로더 업데이트용 (BOOTSEL 드라이브에 복사). studio 는 아직 쓰지 않는다 → 새 보드 세팅 ([35](35-ble.md) 4절) |
+| `mono42-boot.uf2` | boot | 부트로더. 새 보드 · 부트로더 업데이트용 (BOOTSEL 드라이브에 복사). studio 의 새 보드 세팅이 쓴다 ([35](35-ble.md) 4절) |
 | `manifest.json` | | `format` 1 · 판 · 날짜 · 커밋 · 파일마다 `kind` · `name` · `version` · `size` · `sha256` |
 | `LICENSES.txt` | | 이 저장소와 이미지에 들어간 오픈소스의 고지 |
 
@@ -42,4 +42,4 @@ Nordic 5-Clause 는 Nordic 칩에서만 쓰는 조건이다. nRF52840 모듈용�
 - 로컬 서버의 묶음으로 studio 창에서 V261224R16 (판 글자만 바꾼 시험 빌드) → R17 3.3 초, 글꼴 · 모듈은 same 이라 보내지 않음
 - 새 폴더에서 빌드한 앱과 크기가 같다 (871,824 B)
 - 첫 릴리스 V261224R17 을 올리고 GitHub 에서 받아 확인: `studio device update --latest` 로 R16 → R17
-- 확인 필요: 부트로더 UF2 를 릴리스에서 받아 새 보드에 굽기 (새 보드 세팅 때)
+- 부트로더 UF2 를 릴리스에서 받아 굽기: 첫 보드에서 studio 새 보드 세팅으로 됨. 플래시가 통째로 빈 새 보드는 확인 필요

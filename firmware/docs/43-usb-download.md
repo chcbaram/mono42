@@ -59,7 +59,7 @@ xiao-stm32c5 판 그대로에 ★ 세 가지를 더했다 (공용 헤더, 사용
 | 0x07 | FW_VERIFY | → img_type (TAG 3) | ✔ | – |
 | 0x08 | FW_UPDATE | | ✔ (리셋) | ✔ 부트로더로 |
 | 0x09 | FW_JUMP | | ✔ | – |
-| 0x0A | ★ FW_CRC | [offset:4][len:4][target:1] → [crc:4] (zlib) | ✔ | ✔ |
+| 0x0A | ★ FW_CRC | [offset:4][len:4][target:1] → [crc:4] (zlib). target 0 앱 · 1 부트로더 (앱은 V261224R18 부터) · 3 자산 | ✔ | ✔ |
 | 0x21 | RESET | | ✔ | ✔ |
 
 target: FW 0 (`0x040000`, TAG 포함 2944 KB) · BOOT 1 (읽기만) · DATA 2 (없음) · ★ ASSET 3 (`0x620000`, 2 MB). 범위를 벗어나면 `ERR_BOOT_WRONG_RANGE`.
