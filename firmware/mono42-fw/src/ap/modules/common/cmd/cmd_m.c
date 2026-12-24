@@ -7,6 +7,7 @@
 #include "common/cmd/process/cmd_dev.h"
 #include "common/cmd/process/cmd_file.h"
 #include "common/cmd/process/cmd_game.h"
+#include "common/cmd/process/cmd_rf.h"
 
 
 #define CMD_RX_PER_LOOP_MAX 32
@@ -93,12 +94,13 @@ void cmdThread(void const *arg)
         if (cmd[i].packet.err_code != OK)
           rx_err_cnt++;
 
-        if (!cmdDevProcess(&cmd[i]) && !cmdFileProcess(&cmd[i]) && !cmdGameProcess(&cmd[i]))
+        if (!cmdDevProcess(&cmd[i]) && !cmdFileProcess(&cmd[i]) && !cmdGameProcess(&cmd[i]) && !cmdRfProcess(&cmd[i]))
           cmdBootProcess(&cmd[i]);
       }
       cmdDevUpdate(&cmd[i]);                      // 이벤트 (GAME_START 가 로그보다 먼저, GAME_END 앞에서 로그를 비운다)
       cmdGameUpdate(&cmd[i]);                     // 로그 · 통계 이벤트
       cmdFileUpdate();
+      cmdRfUpdate();                              // 모듈 굽기 (한 페이지씩)
     }
     delay(1); // CDC 받기는 폴링 (cmd 응답은 1 ms 늦어도 된다)
   }

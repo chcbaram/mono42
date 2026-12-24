@@ -19,7 +19,7 @@
 
 // 번호 대역 (60 문서 2절)
 //   0x0000 ~ 0x00FF 부트 · 업데이트 (boot_cmd.h) · 0x0100 ~ 0x01FF 장치 공통 (여기)
-//   0x0200 ~ 0x02FF 파일 (61) · 0x0300 ~ 0x03FF 게임 (62)
+//   0x0200 ~ 0x02FF 파일 (61) · 0x0300 ~ 0x03FF 게임 (62) · 0x0400 ~ 0x04FF 무선 모듈 (35)
 #define DEV_CMD_INFO          0x0100
 #define DEV_CMD_PING          0x0101
 #define DEV_CMD_TIME_SET      0x0102          // [epoch u32 (UTC)][tz_min i16] — RTC 를 PC 시각으로 (61, studio 요청)
@@ -41,6 +41,7 @@
 #define DEV_FLAG_RAM_RUN      (1U << 11)       // RAM 실행 /ram/games/ · RUN where=RAM (64)
 #define DEV_FLAG_HW_INFO      (1U << 12)       // DEV_HW 명령 · DEV_INFO 의 model_id · hw_rev (66)
 #define DEV_FLAG_BLE          (1U << 13)       // BLE 를 쓸 수 있다 (칩이 있어도 펌웨어가 다루기 전에는 0)
+#define DEV_FLAG_RF_UPDATE    (1U << 15)       // 무선 모듈 굽기 명령 0x04xx (35-5)
 #define DEV_FLAG_WIFI         (1U << 14)       // WiFi 를 쓸 수 있다 (자리만 — 지금 모델에는 없다)
 
 typedef enum

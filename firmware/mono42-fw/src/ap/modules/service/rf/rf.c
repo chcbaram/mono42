@@ -1,5 +1,6 @@
 #include "module.h"
 #include "service/rf/rf.h"
+#include "service/rf/rf_flash.h"
 #include "service/storage/storage.h"
 #include "ff.h"
 
@@ -20,7 +21,6 @@
 #define RF_PING_MISS_MAX  3
 #define RF_RX_WAIT_MS     50
 #define RF_TEST_WAIT_MS   4000                  // rf test : 플래시를 지우는 동안의 멈춤이 아니라 잃은 패킷만 세게
-#define RF_IMAGE_MAX      (992 * 1024)          // 모듈의 app_partition — 뒤 32 KB (패드 등록) 는 건드리지 않는다
 
 typedef enum
 {
@@ -108,6 +108,30 @@ bool rfIsReady(void)
 uint32_t rfGetCaps(void)
 {
   return state == RF_ST_READY ? info.caps : 0;
+}
+
+bool rfHold(bool on)
+{
+  uint32_t pre = millis();
+
+  hold_req = on;
+  while (on && state != RF_ST_HOLD)
+  {
+    if (millis() - pre > 1000)
+    {
+      hold_req = false;
+      return false;
+    }
+    delay(5);
+  }
+  return true;
+}
+
+// 0 찾는 중 · 1 준비됨 (*p_info 가 맞다) · 2 답 없음 · 3 SWD 쓰는 중
+uint8_t rfGetInfo(rf_info_t *p_info)
+{
+  *p_info = info;
+  return (uint8_t)state;
 }
 
 static bool rfSend(uint16_t cmd, const void *p_data, uint32_t length)
@@ -357,23 +381,6 @@ void rfThread(void const *arg)
 
 
 #if CLI_USE(HW_RF)
-static bool rfHold(bool on)
-{
-  uint32_t pre = millis();
-
-  hold_req = on;
-  while (on && state != RF_ST_HOLD)
-  {
-    if (millis() - pre > 1000)
-    {
-      hold_req = false;
-      return false;
-    }
-    delay(5);
-  }
-  return true;
-}
-
 static uint32_t crcUpdate(uint32_t crc, const uint8_t *p, uint32_t len)
 {
   crc = ~crc;
@@ -405,56 +412,32 @@ static void cliSwdInfo(void)
   cliPrintf("vector    : %08X %08X%s\n", (unsigned)si.vector[0], (unsigned)si.vector[1], si.vector[0] == 0xFFFFFFFF ? " (blank)" : "");
 }
 
-// SD 의 .bin (플래시 0 부터) 을 굽는다. 바뀐 페이지만. 이미지 밖은 건드리지 않아 패드 등록이 남는다
+// SD 의 .bin (플래시 0 부터) 을 굽는다
 static void cliSwdFlash(const char *p_path)
 {
-  uint8_t *img = NULL, *rd = NULL;
-  uint32_t len = 0, wr_cnt = 0, sp, t0 = millis();
-  bool     ok  = false;
+  rf_flash_prog_t prog;
+  uint8_t  *img  = NULL;
+  uint32_t  len  = 0, t0 = millis();
+  uint16_t  err  = ERR_RF_BAD_IMAGE;
   FILINFO  *p_fi = memMalloc(sizeof(FILINFO));
 
-  if (p_fi != NULL && storageIsReady() && f_stat(p_path, p_fi) == FR_OK && p_fi->fsize > 256 && p_fi->fsize <= RF_IMAGE_MAX)
-  {
-    img = memMalloc((uint32_t)p_fi->fsize);
-    rd  = memMalloc(SWD_NRF_PAGE);
-    if (img != NULL && rd != NULL)
-      ok = storageLoad(p_path, img, (uint32_t)p_fi->fsize, &len);
-  }
-  if (ok)
-  {
-    memcpy(&sp, img, 4);
-    ok = (sp & 0xFFF00000) == 0x20000000;         // 첫 워드가 SRAM 의 스택 자리여야 nRF 이미지다
-  }
-  if (!ok)
-  {
-    cliPrintf("flash fail : bad file %s\n", p_path);
-  }
-  else
+  if (p_fi != NULL && storageIsReady() && f_stat(p_path, p_fi) == FR_OK && p_fi->fsize <= RF_IMAGE_MAX &&
+      (img = memMalloc((uint32_t)p_fi->fsize)) != NULL && storageLoad(p_path, img, (uint32_t)p_fi->fsize, &len))
   {
     cliPrintf("image %s : %d B, crc %08X\n", p_path, (int)len, (unsigned)crcUpdate(0, img, len));
-    ok = swdNrfHalt();
-    for (uint32_t a = 0; ok && a < len; a += SWD_NRF_PAGE)
+    err = rfFlashBegin(img, len, false);
+    if (err == OK)
     {
-      uint32_t n = len - a < SWD_NRF_PAGE ? len - a : SWD_NRF_PAGE;
-
-      ok = swdNrfRead(a, rd, n);
-      if (!ok || memcmp(rd, &img[a], n) == 0)
-        continue;
-      wr_cnt++;
-      ok = swdNrfErasePage(a) && swdNrfWrite(a, &img[a], n) && swdNrfRead(a, rd, n) && memcmp(rd, &img[a], n) == 0;
-      if (!ok)
-        cliPrintf("flash fail : 0x%05X (ack %d)\n", (unsigned)a, swdGetAck());
-      cliPrintf("\r%d %%", (int)((a + n) * 100 / len));
-    }
-    if (ok)
-    {
-      swdNrfRun();
-      cliPrintf("\rflash OK : %d pages of %d, %d ms\n", (int)wr_cnt, (int)((len + SWD_NRF_PAGE - 1) / SWD_NRF_PAGE), (int)(millis() - t0));
+      while (!rfFlashStep(&prog, &err))
+        cliPrintf("\r%d %%", (int)(prog.done * 100 / prog.total));
     }
   }
+  if (err == OK)
+    cliPrintf("\rflash OK : %d pages of %d, %d ms\n", (int)prog.written, (int)prog.total, (int)(millis() - t0));
+  else
+    cliPrintf("\rflash fail : err 0x%04X%s\n", err, err == ERR_RF_LOCKED ? " (locked, rf swd unlock yes)" : err == ERR_RF_BAD_IMAGE ? " (bad file)" : "");
   memFree(p_fi);
   memFree(img);
-  memFree(rd);
 }
 
 // 모듈 플래시 전체 + UICR 4 KB (0x10001000) 를 SD 파일로 — 덮어쓰기 전에 남겨 둔다
@@ -567,15 +550,11 @@ void cliRf(cli_args_t *args)
   {
     uint32_t addr = (uint32_t)strtoul(args->getStr(2), NULL, 0), cnt = args->argc == 4 ? (uint32_t)args->getData(3) : 1, v;
 
-    if (rfHold(true))
+    if (rfSwdLock())
     {
-      if (swdOpen())
-      {
-        for (uint32_t i = 0; i < cnt; i++)
-          cliPrintf("%08X : %s%08X\n", (unsigned)(addr + i * 4), swdNrfRd32(addr + i * 4, &v) ? "" : "fail ", (unsigned)v);
-        swdClose();
-      }
-      rfHold(false);
+      for (uint32_t i = 0; i < cnt; i++)
+        cliPrintf("%08X : %s%08X\n", (unsigned)(addr + i * 4), swdNrfRd32(addr + i * 4, &v) ? "" : "fail ", (unsigned)v);
+      rfSwdUnlock();
     }
     return;
   }
@@ -586,30 +565,25 @@ void cliRf(cli_args_t *args)
     bool is_unlock = args->argc == 3 && args->isStr(1, "unlock") && args->isStr(2, "yes");
     bool is_info   = args->argc == 2 && args->isStr(1, "info");
 
-    if (is_flash || is_dump || is_unlock || is_info)
+    if (is_flash)
     {
-      if (!rfHold(true))
+      cliSwdFlash(args->getStr(2));
+      return;
+    }
+    if (is_dump || is_unlock || is_info)
+    {
+      if (!rfSwdLock())
       {
-        cliPrintf("rf busy\n");
+        cliPrintf("swd : %s (ack %d)\n", rfSwdLockErr() == ERR_RF_BUSY ? "busy" : "no answer", swdGetAck());
         return;
       }
-      if (!swdOpen())
-      {
-        cliPrintf("swd : no answer (ack %d)\n", swdGetAck());
-      }
-      else
-      {
-        if (is_info)
-          cliSwdInfo();
-        if (is_unlock)
-          cliPrintf("unlock : %s\n", swdNrfUnlock() ? "OK (all erased)" : "fail");
-        if (is_dump)
-          cliSwdDump(args->getStr(2));
-        if (is_flash)
-          cliSwdFlash(args->getStr(2));
-        swdClose();
-      }
-      rfHold(false);
+      if (is_info)
+        cliSwdInfo();
+      if (is_unlock)
+        cliPrintf("unlock : %s\n", swdNrfUnlock() ? "OK (all erased)" : "fail");
+      if (is_dump)
+        cliSwdDump(args->getStr(2));
+      rfSwdUnlock();
       return;
     }
   }

@@ -298,6 +298,35 @@ static void drawSdIcon(int x)
     gfxFill(p_fb, x + 2 + k * 2, 5, 1, 3, GFX_BLACK);
 }
 
+// 볼륨 아이콘 (11 x 11): 스피커 + 물결 0 ~ 2 개. 0 이면 물결 자리에 x (음소거)
+static void drawSpeakerIcon(int x, int vol)
+{
+  static const uint8_t body[11] = {1, 2, 3, 5, 5, 5, 5, 5, 3, 2, 1};    // 줄마다 오른쪽 끝 (x + 4) 에서의 폭
+
+  for (int k = 0; k < 11; k++)
+    gfxFill(p_fb, x + 5 - body[k], 5 + k, body[k], 1, GFX_WHITE);
+  if (vol <= 0)
+  {
+    for (int k = 0; k < 5; k++)
+    {
+      gfxFill(p_fb, x + 7 + k, 8 + k, 1, 1, GFX_WHITE);
+      gfxFill(p_fb, x + 11 - k, 8 + k, 1, 1, GFX_WHITE);
+    }
+    return;
+  }
+  gfxFill(p_fb, x + 6, 8, 1, 1, GFX_WHITE);                             // 안쪽 물결
+  gfxFill(p_fb, x + 7, 9, 1, 3, GFX_WHITE);
+  gfxFill(p_fb, x + 6, 12, 1, 1, GFX_WHITE);
+  if (vol > 50)
+  {
+    gfxFill(p_fb, x + 8, 6, 1, 1, GFX_WHITE);                           // 바깥 물결
+    gfxFill(p_fb, x + 9, 7, 1, 2, GFX_WHITE);
+    gfxFill(p_fb, x + 10, 9, 1, 3, GFX_WHITE);
+    gfxFill(p_fb, x + 9, 12, 1, 2, GFX_WHITE);
+    gfxFill(p_fb, x + 8, 14, 1, 1, GFX_WHITE);
+  }
+}
+
 // 상태줄: 왼쪽 MONO42, 오른쪽 끝부터 배터리 아이콘 · 퍼센트 · 볼륨 · 시계
 static void drawStatus(const char *title)
 {
@@ -332,16 +361,9 @@ static void drawStatus(const char *title)
   x -= 4 + gfxTextWidth(GFX_FONT_TEXT, buf);
   gfxText(p_fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
 
-  // 볼륨 막대 3 개 (높이 4 · 7 · 10). 비어 있으면 바닥 점 하나
+  // 볼륨: 스피커 + 물결 (사용자 결정 2026-12-24 — 막대는 신호 세기로 보였다)
   x -= 16;
-  for (int k = 0; k < 3; k++)
-  {
-    int h = 4 + k * 3;
-    if (vol > k * 33)
-      gfxFill(p_fb, x + k * 4, 15 - h, 3, h, GFX_WHITE);
-    else
-      gfxFill(p_fb, x + k * 4, 14, 3, 1, GFX_WHITE);
-  }
+  drawSpeakerIcon(x, vol);
 
   // 시계는 오른쪽 (볼륨 왼쪽), 날짜 ("12월 18일 (금)") 는 가운데. 시각을 맞추지 않았으면 --:-- 만
   static const char *const week[7] = {"일", "월", "화", "수", "목", "금", "토"};

@@ -1,4 +1,5 @@
 #include "service/link/link.h"
+#include "service/pad/pad.h"
 #include "uart_link.h"
 #include "rf_cmd.h"
 #include <zephyr/drivers/hwinfo.h>
@@ -118,7 +119,7 @@ static void infoMake(rf_info_t *p)
   memset(p, 0, sizeof(*p));
   p->proto    = RF_PROTO_VER;
   p->chip     = RF_CHIP_NRF52840;
-  p->caps     = 0;                                          // 35-3 에서 RF_CAP_PAD
+  p->caps     = 0;                                          // 패드 코드는 있으나 실제 패드로 시험하지 않았다 (35-3 보류). 시험한 뒤 RF_CAP_PAD
   p->max_data = RF_MAX_DATA;
   p->mac[0]   = a1 >> 8;
   p->mac[1]   = a1;
@@ -170,6 +171,21 @@ static void linkProcess(void)
       delay(5);
       sys_reboot(SYS_REBOOT_COLD);
       break;
+
+    case RF_CMD_RADIO:
+    case RF_CMD_PAD_SCAN:
+    case RF_CMD_PAD_DISC:
+    case RF_CMD_PAD_CLEAR:
+      linkSend(PKT_TYPE_RESP, pkt->cmd, padCommand(pkt->cmd, pkt->data, pkt->length) ? OK : ERR_CMD_NO_CMD, NULL, 0);
+      break;
+
+    case RF_CMD_PAD_GET:
+    {
+      rf_pad_state_t st;
+      padGetState(&st);
+      linkSend(PKT_TYPE_RESP, pkt->cmd, OK, &st, sizeof(st));
+      break;
+    }
 
     default:
       linkSend(PKT_TYPE_RESP, pkt->cmd, ERR_CMD_NO_CMD, NULL, 0);

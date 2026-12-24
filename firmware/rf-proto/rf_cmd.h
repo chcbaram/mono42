@@ -21,11 +21,26 @@
 #define RF_CMD_INFO         0x1000        // → rf_info_t. 「누구냐」
 #define RF_CMD_PING         0x1001        // → rf_ping_t. 앱이 1 초마다
 #define RF_CMD_RESET        0x1002        // 응답 뒤 소프트 리셋
-#define RF_CMD_RADIO        0x1003        // (35-3) [on u8]
+#define RF_CMD_RADIO        0x1003        // [on u8]. 부팅 뒤에는 늘 꺼짐. 켜면 등록된 패드를 찾는다 (RF_PAD_FIND_SEC), 끄면 끊고 전파를 멈춘다
 #define RF_CMD_ECHO         0x1004        // 받은 DATA 를 그대로 (시험)
 #define RF_EVT_READY        0x1010        // EVENT rf_ready_t — 모듈이 부팅했다. 앱은 상태를 처음부터 맞춘다
 
-// 패드 0x11xx (35-3) · 데이터 통로 0x12xx (67 · 68) · WiFi 0x13xx 는 자리만
+// 패드 0x11xx
+#define RF_CMD_PAD_SCAN     0x1100        // [mode u8 RF_PAD_SCAN_*][sec u8, 0 = 기본]. 무선이 꺼져 있으면 ERR_CMD_NO_CMD
+#define RF_CMD_PAD_DISC     0x1101        // 끊기. 다시 찾지 않는다
+#define RF_CMD_PAD_CLEAR    0x1102        // 등록 모두 지우기 (연결 중이면 끊는다)
+#define RF_CMD_PAD_GET      0x1103        // → rf_pad_state_t
+#define RF_EVT_PAD_STATE    0x1110        // EVENT rf_pad_state_t — 바뀔 때, 연결 중에는 RSSI 가 변할 때도
+#define RF_EVT_PAD_INPUT    0x1111        // EVENT rf_pad_input_t — 바뀌면 바로, 안 바뀌어도 RF_PAD_REPEAT_MS 마다
+
+#define RF_PAD_SCAN_OFF     0
+#define RF_PAD_SCAN_BONDED  1             // 등록된 패드만
+#define RF_PAD_SCAN_NEW     2             // 새 패드 등록
+#define RF_PAD_FIND_SEC     60
+#define RF_PAD_REPEAT_MS    100
+#define RF_PAD_HOLD_MS      300           // 앱은 이만큼 입력이 없으면 모두 뗀 것으로 본다
+
+// 데이터 통로 0x12xx (67 · 68) · WiFi 0x13xx 는 자리만
 
 // 칩 번호는 66 의 dev_chip_t 와 같다
 #define RF_CHIP_NRF52840    12
@@ -59,5 +74,51 @@ typedef struct __attribute__((packed))
 {
   uint32_t reset_reason;                  // 칩의 리셋 원인 레지스터 그대로
 } rf_ready_t;
+
+typedef enum
+{
+  RF_PAD_OFF = 0,                         // 무선 꺼짐
+  RF_PAD_IDLE,                            // 켜짐, 찾지 않음
+  RF_PAD_FINDING,                         // 등록된 패드를 찾는 중
+  RF_PAD_PAIRING,                         // 새 패드를 찾는 중
+  RF_PAD_CONNECTING,
+  RF_PAD_CONNECTED,                       // 입력이 온다
+} rf_pad_st_t;
+
+typedef struct __attribute__((packed))
+{
+  uint8_t  idx;                           // 0 (패드 하나만)
+  uint8_t  state;                         // rf_pad_st_t
+  int8_t   battery;                       // %, 모르면 -1
+  int8_t   rssi;                          // dBm, 연결 안 됐으면 0
+  uint8_t  bonds;                         // 등록된 패드 수
+  uint8_t  rsv[3];
+  char     name[24];
+} rf_pad_state_t;                         // 32 B
+
+#define RF_PAD_B_UP         0x0001
+#define RF_PAD_B_DOWN       0x0002
+#define RF_PAD_B_LEFT       0x0004
+#define RF_PAD_B_RIGHT      0x0008
+#define RF_PAD_B_A          0x0010
+#define RF_PAD_B_B          0x0020
+#define RF_PAD_B_X          0x0040
+#define RF_PAD_B_Y          0x0080
+#define RF_PAD_B_LB         0x0100
+#define RF_PAD_B_RB         0x0200
+#define RF_PAD_B_VIEW       0x0400
+#define RF_PAD_B_MENU       0x0800
+#define RF_PAD_B_XBOX       0x1000
+#define RF_PAD_B_LS         0x2000
+#define RF_PAD_B_RS         0x4000
+
+typedef struct __attribute__((packed))
+{
+  uint8_t  idx;
+  uint8_t  seq;                           // 보고서마다 +1 (되풀이해 보낼 때는 그대로)
+  uint16_t buttons;                       // RF_PAD_B_*. 방향은 D-pad 만
+  int16_t  lx, ly, rx, ry;                // -32768 ~ 32767, 오른쪽 · 아래가 +
+  uint16_t lt, rt;                        // 0 ~ 1023
+} rf_pad_input_t;                         // 16 B
 
 #endif

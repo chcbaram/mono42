@@ -6,13 +6,15 @@
 
 
 // N<YYMMDD>R<n> — 앱 V · 부트로더 B 와 따로 센다. 날짜가 바뀌면 R1 부터. RF_INFO 로 앱에 알린다 (15 자까지)
-#define _DEF_FIRMWATRE_VERSION    "N261224R5"
+#define _DEF_FIRMWATRE_VERSION    "N261224R6"
 #define _DEF_BOARD_NAME           "MONO42-RF-NRF52"
 
 
 // 스레드 (Zephyr: 숫자가 작을수록 먼저)
 #define _HW_DEF_THREAD_LINK_PRI     5
 #define _HW_DEF_THREAD_LINK_STACK   2048
+#define _HW_DEF_THREAD_PAD_PRI      4                 // 입력이 link 의 큰 전송보다 먼저
+#define _HW_DEF_THREAD_PAD_STACK    2560
 #define _HW_DEF_THREAD_CLI_PRI      10
 #define _HW_DEF_THREAD_CLI_STACK    2048
 
