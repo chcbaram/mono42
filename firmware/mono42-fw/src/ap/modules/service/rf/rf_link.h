@@ -20,6 +20,7 @@ void rfLinkReady(void);                           // 모듈이 준비됐다 — 
 void rfLinkSet(bool on);                          // 무선 켜기 · 끄기
 bool rfLinkIsOn(void);
 bool rfLinkIsOpen(void);                          // PC 가 붙어 자료를 주고받을 수 있다
+int  rfLinkBars(void);                            // 신호 세기 1 ~ 4 칸, 붙지 않았으면 0
 uint32_t rfLinkGen(void);                         // 새로 붙을 때마다 +1
 bool rfLinkDriver(cmd_driver_t *p_driver);        // cmd 채널
 bool rfLinkProcess(const cmd_packet_t *pkt);      // rf 스레드가 부른다. LINK 이벤트였으면 true

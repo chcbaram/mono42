@@ -134,7 +134,9 @@ typedef struct __attribute__((packed))
   uint32_t taken;                         // 앱에서 받아 치운 바이트 (부팅 뒤 누적)
   uint32_t rx_bytes;                      // PC 에서 받은 바이트 (누적)
   uint32_t rx_lost;                       // 그중 자리가 없어 버린 것
-} rf_link_state_t;                        // 24 B
+  int8_t   rssi;                          // dBm, 붙지 않았으면 0. 4 dB 넘게 변하면 LINK_STATE 를 다시 보낸다
+  uint8_t  rsv[3];
+} rf_link_state_t;                        // 28 B
 
 #define RF_PAD_B_UP         0x0001
 #define RF_PAD_B_DOWN       0x0002

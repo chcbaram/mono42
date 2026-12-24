@@ -19,8 +19,9 @@
 #define PC_BUF_LEN          16384
 #define PC_CREDIT_STEP      2048
 #define PC_MTU_MIN          23
+#define PC_RSSI_MS          2000
 
-BUILD_ASSERT(sizeof(rf_link_state_t) == 24);
+BUILD_ASSERT(sizeof(rf_link_state_t) == 28);
 BUILD_ASSERT(RF_LINK_CHUNK + 1 <= RF_MAX_DATA);
 BUILD_ASSERT(RF_LINK_WINDOW <= PC_BUF_LEN);
 
@@ -56,6 +57,8 @@ static volatile bool     is_sub     = false;    // PC 가 notify 를 켰다
 static volatile bool     is_adv_req = false;    // 광고를 다시 시작한다 (pc_tx 에서)
 static volatile bool     is_state   = false;    // LINK_STATE 를 보낸다 (pc_tx 에서)
 static volatile uint8_t  test_mode  = RF_LINK_TEST_OFF;
+static volatile int8_t   rssi       = 0;        // pc_rx 가 재서 고른 값
+static volatile bool     is_rssi_new = false;   // 새로 붙었다 — 앞 연결의 평균을 잇지 않는다
 static uint32_t          taken      = 0;
 static uint32_t          rx_bytes   = 0;
 static uint32_t          rx_lost    = 0;
@@ -105,7 +108,8 @@ void pcGetState(rf_link_state_t *p_state)
   p_state->state = conn ? (is_sub ? RF_LINK_OPEN : RF_LINK_CONNECTED) : is_adv ? RF_LINK_ADV : RF_LINK_OFF;
   if (conn)
   {
-    p_state->mtu = bt_gatt_get_mtu(conn);
+    p_state->mtu  = bt_gatt_get_mtu(conn);
+    p_state->rssi = rssi;
     if (bt_conn_get_info(conn, &info) == 0)
     {
       p_state->interval = info.le.interval;
@@ -208,7 +212,10 @@ static void onConnected(struct bt_conn *conn, uint8_t err)
 
     if (p_conn == NULL)
       p_conn = bt_conn_ref(conn);
+    rssi        = 0;
+    is_rssi_new = true;
     k_spin_unlock(&lock, key);
+    k_sem_give(&sem_rx);
   }
   stateNotify();
 }
@@ -438,6 +445,36 @@ static void txThread(void *a, void *b, void *c)
   }
 }
 
+// 받을 것이 없을 때 2 초마다. 튀는 값을 누르고 4 dB 넘게 변했을 때만 알린다
+static void rssiUpdate(void)
+{
+  static int64_t  t_pre = 0;
+  static int      avg, sent;
+  struct bt_conn *conn;
+  int8_t          v;
+
+  if (k_uptime_get() - t_pre < PC_RSSI_MS)
+    return;
+  t_pre = k_uptime_get();
+  conn  = connGet();
+  if (conn == NULL)
+    return;
+  if (bleGetRssi(conn, &v))
+  {
+    bool first = is_rssi_new;
+
+    avg = first ? v : (avg * 3 + v) / 4;
+    if (first || avg - sent > 4 || sent - avg > 4)
+    {
+      sent  = avg;
+      rssi  = (int8_t)avg;
+      is_rssi_new = false;
+      stateNotify();
+    }
+  }
+  bt_conn_unref(conn);
+}
+
 static void rxThread(void *a, void *b, void *c)
 {
   static uint8_t buf[1 + RF_LINK_CHUNK];
@@ -446,7 +483,8 @@ static void rxThread(void *a, void *b, void *c)
   buf[0] = RF_LINK_PC;
   while (1)
   {
-    k_sem_take(&sem_rx, K_FOREVER);
+    k_sem_take(&sem_rx, p_conn ? K_MSEC(PC_RSSI_MS) : K_FOREVER);     // 붙으면 onConnected 가 깨운다
+    rssiUpdate();
     while (1)
     {
       k_spinlock_key_t key = k_spin_lock(&lock);

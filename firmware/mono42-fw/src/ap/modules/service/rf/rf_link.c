@@ -28,6 +28,7 @@ typedef struct
   volatile bool     is_on;                        // 켜라고 했다
   volatile bool     is_open;
   volatile uint32_t gen;
+  volatile uint8_t  bars;
   volatile uint32_t rx_in;                        // rf 스레드가 넣고 cmd 스레드가 뺀다
   volatile uint32_t rx_out;
   volatile uint32_t rx_start;                     // 이번 연결의 첫 바이트 — 앞 연결에서 남은 것은 버린다
@@ -77,6 +78,26 @@ bool rfLinkIsOn(void)     { return lk.is_on; }
 bool rfLinkIsOpen(void)   { return lk.is_open && rfIsReady(); }
 uint32_t rfLinkGen(void)  { return lk.gen; }
 
+// 문턱값은 어림이다 (35 14절). 경계에서 떨리지 않게 내려갈 때는 3 dB 더 약해져야 한다
+static void barsUpdate(void)
+{
+  static const int8_t th[4] = {-127, -80, -70, -60};
+  int n = 0;
+
+  if (lk.is_open)
+  {
+    for (int k = 0; k < 4 && lk.st.rssi != 0; k++)   // 0 = 아직 재지 않았다 → 한 칸
+      n += lk.st.rssi >= th[k] - (k < lk.bars ? 3 : 0);
+    n = n < 1 ? 1 : n;
+  }
+  lk.bars = (uint8_t)n;
+}
+
+int rfLinkBars(void)
+{
+  return lk.bars;
+}
+
 static void stateSet(void)
 {
   bool is_open = lk.st.state == RF_LINK_OPEN;
@@ -91,15 +112,17 @@ static void stateSet(void)
   lk.is_open = is_open;
   if (!is_open)
     xSemaphoreGive(sem_credit);
+  barsUpdate();
 }
 
 bool rfLinkProcess(const cmd_packet_t *pkt)
 {
   if (pkt->cmd == RF_EVT_LINK_STATE)
   {
-    if (pkt->length >= sizeof(lk.st))
+    if (pkt->length >= 24)                        // 24 = 첫 판 (rssi 없음). 뒤에 더하기만 한다
     {
-      memcpy(&lk.st, pkt->data, sizeof(lk.st));
+      memset(&lk.st, 0, sizeof(lk.st));
+      memcpy(&lk.st, pkt->data, pkt->length < sizeof(lk.st) ? pkt->length : sizeof(lk.st));
       stateSet();
     }
     return true;
@@ -289,8 +312,8 @@ void rfLinkCli(cli_args_t *args)
       return;
     }
     cliPrintf("radio   : %s, mode %d, opened %u\n", lk.is_on ? "on" : "off", lk.mode, (unsigned)lk.gen);
-    cliPrintf("link    : %s, mtu %d, interval %d.%02d ms, phy tx %dM rx %dM, len tx %d rx %d\n", st_str[lk.st.state & 3], lk.st.mtu,
-              lk.st.interval * 5 / 4, lk.st.interval * 125 % 100, lk.st.tx_phy, lk.st.rx_phy, lk.st.tx_len, lk.st.rx_len);
+    cliPrintf("link    : %s, mtu %d, interval %d.%02d ms, phy tx %dM rx %dM, len tx %d rx %d, rssi %d (%d bars)\n", st_str[lk.st.state & 3], lk.st.mtu,
+              lk.st.interval * 5 / 4, lk.st.interval * 125 % 100, lk.st.tx_phy, lk.st.rx_phy, lk.st.tx_len, lk.st.rx_len, lk.st.rssi, lk.bars);
     cliPrintf("module  : from pc %u B (lost %u)\n", (unsigned)lk.st.rx_bytes, (unsigned)lk.st.rx_lost);
     cliPrintf("app     : rx %u B (bad %u, over %u)\n", (unsigned)lk.rx_bytes, (unsigned)lk.rx_bad, (unsigned)lk.rx_over);
     return;

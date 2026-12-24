@@ -596,19 +596,10 @@ static bool padConnect(void)
 
 static void rssiUpdate(void)
 {
-  struct bt_hci_cp_read_rssi *cp;
-  struct net_buf             *buf, *rsp = NULL;
-  uint16_t                    handle;
-  int8_t                      rssi, diff;
+  int8_t rssi, diff;
 
-  if (bt_hci_get_conn_handle(p_conn, &handle) != 0 || (buf = bt_hci_cmd_alloc(K_MSEC(10))) == NULL)
+  if (!bleGetRssi(p_conn, &rssi))
     return;
-  cp         = net_buf_add(buf, sizeof(*cp));
-  cp->handle = sys_cpu_to_le16(handle);
-  if (bt_hci_cmd_send_sync(BT_HCI_OP_READ_RSSI, buf, &rsp) != 0 || rsp == NULL)
-    return;
-  rssi = ((struct bt_hci_rp_read_rssi *)rsp->data)->rssi;
-  net_buf_unref(rsp);
 
   // 튀는 값을 누른다. 3 dB 넘게 변했을 때만 알린다
   static int8_t sent = 0;

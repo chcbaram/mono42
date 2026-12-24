@@ -4,6 +4,8 @@
 #include "ui/app/game/game.h"
 #include "service/input/input.h"
 #include "ui/gfx/gfx.h"
+#include "ui/gfx/icon.h"
+#include "ui/quick/quick.h"
 #include "ui/app/info/info.h"
 #include "ui/logo/logo.h"
 #include "service/storage/storage.h"
@@ -28,7 +30,7 @@
  *              보기 거르기 = 전체 / 내장 / SD (nvs). SD 를 꽂고 빼면 게임 스레드에 다시 읽게 하고,
  *              목록이 바뀌면 (gameListGen) 고른 게임을 id 로 다시 찾는다. 긴 이름은 ".." 로 줄인다.
  *              목록 보기의 머리줄에도 커서가 선다 — A 로 그 구역을 접고 편다 (nvs). 카드 보기는 접기와 상관없이 모두.
- *   설정       볼륨 · 보기
+ *   설정       맨 위를 쓸어내리거나 START → 설정 — quick 의 창 (볼륨 · 무선). 창이 열려 있으면 버튼은 그쪽이 갖는다
  *   정보       info 화면 (31 ~ 36 의 보드 정보). B 로 돌아온다
  *   관리       게임에서 B (목록 보기는 ▶ 도) — 오른쪽 상자: 게임 정보 · 저장 지우기 · 게임 지우기 (64).
  *              지우기는 확인을 한 번 더 받고, cmd 스레드에 맡긴다 (studio 의 GAME_RM 과 같은 길 · 같은 스레드)
@@ -47,7 +49,6 @@
 #define FOLD_NVS_NAME   "ui_fold"
 #define VIS_MAX         96                    // 보이는 게임 (game m42 의 M42_CART_MAX 와 같게)
 #define ROW_HEAD(sec)   (-1 - (int)(sec))     // 목록 보기 머리줄 (구역마다 음수 하나)
-#define VOLUME_SAVE_MS  3000                  // 볼륨은 조용해진 뒤 한 번만 저장 (33)
 
 #define CARD_W          GAME_COVER_W
 #define CARD_H          GAME_COVER_H
@@ -61,7 +62,6 @@ typedef enum
 {
   PAGE_HOME = 0,
   PAGE_MENU,                                  // START 메뉴 (홈 위에 덮는다)
-  PAGE_SETTINGS,
   PAGE_INFO,
   PAGE_MANAGE,                                // 게임 관리 상자 (64)
   PAGE_GAMEINFO,                              // 게임 정보
@@ -92,7 +92,6 @@ typedef enum
 } sec_t;
 
 enum { MENU_SETTINGS = 0, MENU_INFO, MENU_CNT };
-enum { SET_VOLUME = 0, SET_CNT };
 typedef enum { MG_INFO = 0, MG_SAVE_DEL, MG_GAME_DEL, MG_CLOSE } mg_act_t;            // 관리 상자 항목 (있는 것만 보인다)
 typedef enum { CF_ALL = 0, CF_KEEP_SAVE, CF_SAVE, CF_CANCEL } cf_act_t;              // 확인 상자 항목
 
@@ -143,14 +142,11 @@ static int      cf_cnt      = 0;
 static int      cf_sel      = 0;
 static bool     cf_save     = false;          // 확인 상자가 저장 지우기용
 static char     result_msg[64];
-static int      set_sel     = 0;
 static uint32_t pre_mask    = 0xFFFFFFFF;     // 처음 / 돌아온 직후: 눌려 있던 것은 엣지로 보지 않는다
 static uint32_t rep_ms[BUTTON_PIN_MAX];       // 다음 되풀이 시각
 static uint32_t cover_mask  = 0;              // 그릴 때 표지가 있던 게임
-static char     status_str[32];               // 그릴 때 상태줄 (바뀌면 다시 그린다)
+static char     status_str[40];               // 그릴 때 상태줄 (바뀌면 다시 그린다)
 static bool     is_cover_req = false;
-static bool     is_volume_dirty = false;
-static uint32_t volume_ms   = 0;
 static uint32_t draw_cnt    = 0;
 static uint32_t draw_us     = 0;
 
@@ -270,13 +266,13 @@ static void statusMake(char *buf, size_t len)
   size_t     n;
 
   if (rtcIsTimeSet() && rtcGetInfo(&t))
-    snprintf(buf, len, "%d%02d%02d|%d|%d|%d|%d|%d", t.date.day, t.time.hours, t.time.minutes, bat, i2sGetVolume(),
+    snprintf(buf, len, "%d%02d%02d|%d|%d|%d|%d", t.date.day, t.time.hours, t.time.minutes, bat,
              batteryIsInit() && batteryIsCharging(), studioIsConnect(), storageIsReady());
   else
-    snprintf(buf, len, "--:--|%d|%d|%d|%d|%d", bat, i2sGetVolume(), batteryIsInit() && batteryIsCharging(), studioIsConnect(),
+    snprintf(buf, len, "--:--|%d|%d|%d|%d", bat, batteryIsInit() && batteryIsCharging(), studioIsConnect(),
              storageIsReady());
   n = strlen(buf);
-  snprintf(buf + n, len - n, "|%d", inputIsGrab());   // 컨트롤러 모드가 바뀌면 다시 그린다
+  snprintf(buf + n, len - n, "|%d|%d", inputIsGrab(), quickRadioBars());   // 컨트롤러 모드가 바뀌면 다시 그린다
 }
 
 // studio 연결 아이콘: 작은 모니터 (14 x 13) — 화면 테두리 · 받침
@@ -298,40 +294,11 @@ static void drawSdIcon(int x)
     gfxFill(p_fb, x + 2 + k * 2, 5, 1, 3, GFX_BLACK);
 }
 
-// 볼륨 아이콘 (11 x 11): 스피커 + 물결 0 ~ 2 개. 0 이면 물결 자리에 x (음소거)
-static void drawSpeakerIcon(int x, int vol)
-{
-  static const uint8_t body[11] = {1, 2, 3, 5, 5, 5, 5, 5, 3, 2, 1};    // 줄마다 오른쪽 끝 (x + 4) 에서의 폭
-
-  for (int k = 0; k < 11; k++)
-    gfxFill(p_fb, x + 5 - body[k], 5 + k, body[k], 1, GFX_WHITE);
-  if (vol <= 0)
-  {
-    for (int k = 0; k < 5; k++)
-    {
-      gfxFill(p_fb, x + 7 + k, 8 + k, 1, 1, GFX_WHITE);
-      gfxFill(p_fb, x + 11 - k, 8 + k, 1, 1, GFX_WHITE);
-    }
-    return;
-  }
-  gfxFill(p_fb, x + 6, 8, 1, 1, GFX_WHITE);                             // 안쪽 물결
-  gfxFill(p_fb, x + 7, 9, 1, 3, GFX_WHITE);
-  gfxFill(p_fb, x + 6, 12, 1, 1, GFX_WHITE);
-  if (vol > 50)
-  {
-    gfxFill(p_fb, x + 8, 6, 1, 1, GFX_WHITE);                           // 바깥 물결
-    gfxFill(p_fb, x + 9, 7, 1, 2, GFX_WHITE);
-    gfxFill(p_fb, x + 10, 9, 1, 3, GFX_WHITE);
-    gfxFill(p_fb, x + 9, 12, 1, 2, GFX_WHITE);
-    gfxFill(p_fb, x + 8, 14, 1, 1, GFX_WHITE);
-  }
-}
-
-// 상태줄: 왼쪽 MONO42, 오른쪽 끝부터 배터리 아이콘 · 퍼센트 · 볼륨 · 시계
+// 상태줄: 왼쪽 MONO42, 오른쪽 끝부터 배터리 아이콘 · 퍼센트 · 안테나 (무선을 켰을 때만) · 시계
 static void drawStatus(const char *title)
 {
   int        bat = batteryIsInit() ? batteryGetPercent() : -1;
-  int        vol = i2sGetVolume();
+  int        bars = quickRadioBars();
   char       buf[8];
   int        x;
 
@@ -361,11 +328,14 @@ static void drawStatus(const char *title)
   x -= 4 + gfxTextWidth(GFX_FONT_TEXT, buf);
   gfxText(p_fb, x, 2, GFX_FONT_TEXT, GFX_WHITE, buf);
 
-  // 볼륨: 스피커 + 물결 (사용자 결정 2026-12-24 — 막대는 신호 세기로 보였다)
-  x -= 16;
-  drawSpeakerIcon(x, vol);
+  // 볼륨은 상단 바에 두지 않는다 (사용자 결정 2026-12-24) — 설정 창에서 보고 바꾼다
+  if (bars >= 0)                                           // 무선을 켰을 때만
+  {
+    x -= 6 + ICON_ANTENNA_W;
+    iconAntenna(p_fb, x, 4, 1, GFX_WHITE, bars);
+  }
 
-  // 시계는 오른쪽 (볼륨 왼쪽), 날짜 ("12월 18일 (금)") 는 가운데. 시각을 맞추지 않았으면 --:-- 만
+  // 시계는 그 왼쪽, 날짜 ("12월 18일 (금)") 는 가운데. 시각을 맞추지 않았으면 --:-- 만
   static const char *const week[7] = {"일", "월", "화", "수", "목", "금", "토"};
   rtc_info_t info;
   char       date[24];
@@ -596,34 +566,6 @@ static void drawMenuBox(const char *title, const char *const *items, int cnt, in
   }
 }
 
-static void drawSettings(void)
-{
-  static const char *const names[SET_CNT] = {"볼륨"};
-  char buf[16];
-
-  gfxText(p_fb, 16, 32, GFX_FONT_TEXT, GFX_BLACK, "설정");
-  gfxFill(p_fb, 16, 52, GFX_W - 32, 1, GFX_BLACK);
-  for (int k = 0; k < SET_CNT; k++)
-  {
-    int y = 62 + k * 28;
-    gfx_color_t c = k == set_sel ? GFX_WHITE : GFX_BLACK;
-
-    if (k == set_sel)
-      gfxRoundFill(p_fb, 12, y, GFX_W - 24, 24, GFX_BLACK);
-    gfxText(p_fb, 24, y + 4, GFX_FONT_TEXT, c, names[k]);
-    snprintf(buf, sizeof(buf), "%d", i2sGetVolume());
-    int vw = gfxTextWidth(GFX_FONT_TEXT, buf);
-    int vx = GFX_W - 60 - vw / 2;
-    gfxText(p_fb, vx - 30, y + 4, GFX_FONT_TEXT, c, "◀");
-    gfxText(p_fb, vx, y + 4, GFX_FONT_TEXT, c, buf);
-    gfxText(p_fb, vx + vw + 18, y + 4, GFX_FONT_TEXT, c, "▶");
-  }
-  gfxText(p_fb, 16, 130, GFX_FONT_TEXT, GFX_BLACK, "볼륨은 손을 뗀 뒤 3 초에 저장합니다.");
-
-  static const char *const hints[] = {"▲▼", "고르기", "◀▶", "바꾸기", "B", "뒤로", NULL};
-  drawHints(hints);
-}
-
 // 게임을 불러오는 동안: 지금 화면 위에 가운데 상자
 static void drawLoading(const char *str)
 {
@@ -827,24 +769,25 @@ static void draw(void)
   }
   snprintf(title, sizeof(title), "%s", inputIsGrab() ? "Studio 컨트롤러" : name);   // 기기 버튼이 PC 로만 가면 (63)
   gfxClear(p_fb, GFX_WHITE);
-  drawStatus(title);
-  if (page == PAGE_SETTINGS)
+  if (vis_cnt == 0)        drawEmpty();
+  else                     drawListView();
+  if (page == PAGE_MENU)
+    drawMenuBox("메뉴", menu_items, MENU_CNT, menu_sel);
+  else if (page == PAGE_MANAGE)   drawManage();
+  else if (page == PAGE_GAMEINFO) drawGameInfo();
+  else if (page == PAGE_CONFIRM)  drawConfirm();
+  else if (page == PAGE_BUSY)     drawSideMessage(mg_item.title, "지우는 중...", false);
+  else if (page == PAGE_RESULT)   drawSideMessage(mg_item.title, result_msg, true);
+  else if (page == PAGE_CATEGORY) drawCategory();
+
+  if (quickIsOpen())
   {
-    drawSettings();
+    static const char *const hints[] = {"▲▼", "고르기", "◀▶", "바꾸기", "A", "음소거 · 켜기", "B", "닫기", NULL};
+
+    quickDraw(p_fb);
+    drawHintsOver(hints);
   }
-  else
-  {
-    if (vis_cnt == 0)        drawEmpty();
-    else                     drawListView();
-    if (page == PAGE_MENU)
-      drawMenuBox("메뉴", menu_items, MENU_CNT, menu_sel);
-    else if (page == PAGE_MANAGE)   drawManage();
-    else if (page == PAGE_GAMEINFO) drawGameInfo();
-    else if (page == PAGE_CONFIRM)  drawConfirm();
-    else if (page == PAGE_BUSY)     drawSideMessage(mg_item.title, "지우는 중...", false);
-    else if (page == PAGE_RESULT)   drawSideMessage(mg_item.title, result_msg, true);
-    else if (page == PAGE_CATEGORY) drawCategory();
-  }
+  drawStatus(title);                                     // 내려오는 창의 윗부분을 덮는다
 }
 
 // ── 입력 ──
@@ -1087,23 +1030,6 @@ static void filterSet(filter_t f)
     logPrintf("[E_] launcher filter save\n");
 }
 
-static void volumeAdjust(int step)
-{
-  i2sSetVolume(i2sGetVolume() + step);
-  is_volume_dirty = true;
-  volume_ms       = millis();
-  i2sPlayBeep(880, 100, 60);
-}
-
-static void volumeSave(void)
-{
-  if (!is_volume_dirty || millis() - volume_ms < VOLUME_SAVE_MS || i2sIsBusy())
-    return;
-  is_volume_dirty = false;
-  if (!i2sCfgSave())
-    logPrintf("[E_] launcher volume save\n");
-}
-
 // 관리 상자를 연다: 지금 고른 게임의 칸을 읽고 (SD 폴더 크기를 세서 수 ms), 할 수 있는 항목만 (64)
 static void manageOpen(void)
 {
@@ -1241,8 +1167,8 @@ static void handleKeys(uint32_t key)
       {
         if (menu_sel == MENU_SETTINGS)
         {
-          page    = PAGE_SETTINGS;
-          set_sel = 0;
+          page = PAGE_HOME;
+          quickOpen();
         }
         else
         {
@@ -1290,17 +1216,6 @@ static void handleKeys(uint32_t key)
 
     case PAGE_RESULT:
       if (key & ((1 << BTN_A) | (1 << BTN_B))) page = PAGE_HOME;
-      break;
-
-    case PAGE_SETTINGS:
-      if (key & (1 << BTN_B))    { page = PAGE_HOME; break; }
-      if (key & (1 << BTN_UP))   set_sel = (set_sel + SET_CNT - 1) % SET_CNT;
-      if (key & (1 << BTN_DOWN)) set_sel = (set_sel + 1) % SET_CNT;
-      if (key & ((1 << BTN_LEFT) | (1 << BTN_RIGHT) | (1 << BTN_A)))
-      {
-        int d = (key & (1 << BTN_LEFT)) ? -1 : +1;
-        volumeAdjust(d * 5);
-      }
       break;
 
     case PAGE_INFO:
@@ -1368,9 +1283,21 @@ static void launcherUpdate(void)
     is_dirty = true;
   }
 
-  handleKeys(readKeys());
+  quickSave();
+  if (page == PAGE_INFO || gameIsRunning())              // 터치는 그쪽이 읽는다
+  {
+    quickReset();
+    handleKeys(readKeys());
+  }
+  else
+  {
+    uint32_t key = readKeys();
+
+    is_dirty |= quickUpdate(page != PAGE_BUSY);
+    if (quickIsOpen()) is_dirty |= quickKeys(key);
+    else               handleKeys(key);
+  }
   removePoll();
-  volumeSave();
   if (page == PAGE_INFO || gameIsRunning() || gameIsBenchRunning())   // 벤치도 게임처럼 — 재는 동안 코어 0 이 캐시를 덜 밀어낸다
     return;
 
@@ -1400,6 +1327,7 @@ void launcherModuleUpdate(void const *arg)
 
   if (!is_enable || logoIsPlaying() || !st7305IsInit())
   {
+    quickReset();
     pre_mask = 0xFFFFFFFF;                             // 돌아왔을 때 눌려 있던 것은 무시
     is_dirty = true;
     return;
@@ -1421,7 +1349,7 @@ void launcherModuleUpdate(void const *arg)
 #if CLI_USE(HW_ST7305)
 void cliCmd(cli_args_t *args)
 {
-  static const char *const page_name[] = {"home", "menu", "settings", "info", "manage", "gameinfo", "confirm", "busy", "result", "category"};
+  static const char *const page_name[] = {"home", "menu", "info", "manage", "gameinfo", "confirm", "busy", "result", "category"};
 
   if (args->argc == 1 && args->isStr(0, "info"))
   {
