@@ -1,6 +1,7 @@
 #include "service/pc/pc.h"
 #include "service/ble/ble.h"
 #include "service/link/link.h"
+#include "service/peer/peer.h"
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
@@ -53,6 +54,7 @@ static struct k_spinlock lock;                  // 두 링버퍼 · 아래 누�
 
 static struct bt_conn   *p_conn     = NULL;     // lock
 static volatile bool     is_adv     = false;    // 앱이 광고하라고 했다
+static bool              is_adv_on  = false;    // 광고를 켠 것이 pc 다 (pc_tx) — 기기 간 방 (peer) 의 광고를 끄지 않게
 static volatile bool     is_sub     = false;    // PC 가 notify 를 켰다
 static volatile bool     is_adv_req = false;    // 광고를 다시 시작한다 (pc_tx 에서)
 static volatile bool     is_state   = false;    // LINK_STATE 를 보낸다 (pc_tx 에서)
@@ -195,7 +197,7 @@ static bool isMine(struct bt_conn *conn)
 {
   struct bt_conn_info info;
 
-  return bt_conn_get_info(conn, &info) == 0 && info.role == BT_CONN_ROLE_PERIPHERAL;
+  return !peerIsConn(conn) && bt_conn_get_info(conn, &info) == 0 && info.role == BT_CONN_ROLE_PERIPHERAL;
 }
 
 static void onConnected(struct bt_conn *conn, uint8_t err)
@@ -336,7 +338,9 @@ static void advUpdate(void)
   {
     if (!bleIsEnabled())
       return;
-    bt_le_adv_stop();
+    if (is_adv_on)
+      bt_le_adv_stop();
+    is_adv_on = false;
     conn = connGet();
     if (conn)
     {
@@ -358,6 +362,8 @@ static void advUpdate(void)
   err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, adv_data, ARRAY_SIZE(adv_data), scan_data, ARRAY_SIZE(scan_data));
   if (err && err != -EALREADY)
     logPrintf("[E_] pc : adv %d\n", err);
+  else
+    is_adv_on = true;
   is_state = true;
 }
 

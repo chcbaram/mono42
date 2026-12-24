@@ -46,6 +46,8 @@
 #define CLOCK_SYNC_MS     60000               // 이만큼마다 RTC 시각을 다시 넣는다
 #define GB_COVER_FRAMES   240                 // GB 표지를 찍는 프레임 (4 초 — 로고가 지나간다)
 #define GB_CATCHUP_MAX    4                   // GB 가 늦으면 한 번에 이만큼까지만 따라잡고 나머지는 버린다
+#define LAG_MAX           3                   // 입력을 늦추는 시험 (68-0) — 프레임
+#define LAG_SKIP_FRAMES   47                  // 화면 박자가 2.2 % 다른 두 보드 (68-0 실측) 에서 빠른 쪽이 한 프레임 쉬는 간격
 #define GB_SND_TARGET_MS  60                  // GB 소리를 이만큼 쌓아 둔다 (화면 한 장 = TE 37 ms 를 덮는다)
 
 static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
@@ -140,6 +142,9 @@ static play_t           play        = {.cart = -1};
 static uint32_t         stack_free  = 0;
 static uint8_t         *p_pause_fb  = NULL;     // 일시정지 화면 (PSRAM)
 static int              pause_drawn = -1;       // 일시정지 메뉴에 그려 둔 줄 (-1 = 다시 그린다)
+static volatile uint8_t lag_frames  = 0;        // 버튼을 이만큼 늦게 게임에 준다 (68-0, 끄면 0). 재부팅하면 0
+static volatile bool    lag_skip    = false;    // 주기적으로 한 프레임 쉰다 — 두 화면 박자 차이 흉내
+static volatile bool    lag_key     = false;    // SELECT 를 눌렀다 떼면 0 · 1 · 2 · 3 · 1 + 쉼 · 2 + 쉼 을 돌려 고른다 + 화면에 표시
 static volatile int     gbst_req    = 0;        // CLI m42 gbst → 게임 스레드: 1 저장 · 2 불러오기 · 3 정보 (끝나면 0)
 static char             gbst_msg[96];           // 그 결과 (영문)
 
@@ -982,6 +987,50 @@ static void quickPlayDraw(const uint8_t *game_fb)
   st7305Write(p_pause_fb);
 }
 
+// 입력 늦추기 시험 (68-0): 기기 간 통신이 버튼을 늦출 때의 느낌을 무선 없이 본다. 게임에 줄 버튼을 돌려준다
+static uint8_t lagInput(uint8_t mask, bool is_first)
+{
+  static uint8_t hist[LAG_MAX + 1];               // [0] = 이번 프레임
+  static bool    is_tap;                          // SELECT 만 눌렀다
+  const uint8_t  sel = 1 << BTN_SELECT;
+
+  if (is_first)
+  {
+    memset(hist, 0, sizeof(hist));
+    is_tap = false;
+  }
+  if (lag_key)
+  {
+    if (mask & sel)
+    {
+      if (!(hist[0] & sel))  is_tap = true;
+      if (mask & ~sel)       is_tap = false;
+    }
+    else if (is_tap)
+    {
+      is_tap = false;
+      if (!lag_skip && lag_frames < LAG_MAX)  lag_frames++;
+      else if (!lag_skip)                     { lag_frames = 1; lag_skip = true; }
+      else if (lag_frames == 1)               lag_frames = 2;
+      else                                    { lag_frames = 0; lag_skip = false; }
+    }
+  }
+  memmove(&hist[1], &hist[0], LAG_MAX);
+  hist[0] = mask;
+
+  uint8_t out = hist[lag_frames];
+  return lag_key ? out & ~sel : out;
+}
+
+static void lagDraw(uint8_t *fb)
+{
+  char str[16];
+
+  snprintf(str, sizeof(str), "LAG %d%s", (int)lag_frames, lag_skip ? "+S" : "");
+  gfxFill(fb, 0, 280, 72, 20, GFX_WHITE);
+  gfxText(fb, 4, 282, GFX_FONT_TEXT, GFX_BLACK, str);
+}
+
 static void runPlay(int i)
 {
   const uint32_t combo = (1 << BTN_SELECT) | (1 << BTN_START);
@@ -989,6 +1038,7 @@ static void runPlay(int i)
   uint32_t       ignore   = 0;                    // 뗄 때까지 게임에 넘기지 않는 버튼 (일시정지에서 돌아온 직후)
   uint32_t       pre_us;
   int            sel = 0;
+  uint32_t       lag_cnt = 0;                     // 시험용으로 쉬기까지 (68-0)
 
   memset(&play, 0, sizeof(play));
   play.cart = i;
@@ -1099,13 +1149,17 @@ static void runPlay(int i)
       }
     }
 
-    if (!play.is_error)
+    if (lag_skip && !play.is_error && ++lag_cnt >= LAG_SKIP_FRAMES)
+    {
+      lag_cnt = 0;                                   // 이번 화면은 앞 프레임 그대로 (버튼도 먹지 않는다)
+    }
+    else if (!play.is_error)
     {
       uint32_t us;
       int      e;
 
       ignore &= mask;                                // 뗀 버튼은 다시 넘긴다
-      m42_btn_set((uint8_t)(mask & ~ignore));
+      m42_btn_set(lagInput((uint8_t)(mask & ~ignore), play.frames == 0));
       hostInput();
       e = m42Frame(&us);
       if (e)
@@ -1119,6 +1173,8 @@ static void runPlay(int i)
         play.frames++;
         play.sum_us += us;
         if (us > play.max_us) play.max_us = us;
+        if (lag_key)
+          lagDraw(m42_fb());
         hostVibe();
         hostSound();
         m42EntSaveFlush(false);                         // 내장 게임: 한참 조용할 때만 lfs 에
@@ -1981,6 +2037,20 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  // 입력 늦추기 시험 (68-0). key on 이면 게임 중 SELECT 로 바꾼다
+  if (args->argc >= 1 && args->isStr(0, "lag"))
+  {
+    if (args->argc == 3 && args->isStr(1, "key"))
+      lag_key = args->isStr(2, "on");
+    else if (args->argc == 3 && args->isStr(1, "skip"))
+      lag_skip = args->isStr(2, "on");
+    else if (args->argc == 2)
+      lag_frames = constrain(args->getData(1), 0, LAG_MAX);
+    cliPrintf("lag %d frame (%d ms), skip %s, SELECT key %s\n", (int)lag_frames, (int)lag_frames * 375 / 10,
+              lag_skip ? "on" : "off", lag_key ? "on" : "off");
+    return;
+  }
+
   if (args->argc == 1 && args->isStr(0, "stat"))
   {
     uint32_t ms = (play.end_ms ? play.end_ms : millis()) - play.start_ms;
@@ -2058,6 +2128,7 @@ void cliCmd(cli_args_t *args)
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
   cliPrintf("m42 pin [on|off]         : other threads on core 0 (default on)\n");
+  cliPrintf("m42 lag [0~%d] | skip on|off | key on|off : delay buttons by frames (Lua games), key = SELECT changes it in game\n", LAG_MAX);
   cliPrintf("m42 snd [target_ms]      : game sound buffered (20~120, default %d)\n", SND_TARGET_MS_DEF);
   m42BenchHelp();
   m42ProfHelp();

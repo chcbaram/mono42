@@ -978,6 +978,28 @@ static void cliCmd(cli_args_t *args)
     ret = true;
   }
 
+  // 화면 박자를 1/1000 Hz 까지 (68-0: 두 보드의 차이)
+  if (args->argc >= 2 && args->isStr(0, "te") && args->isStr(1, "rate"))
+  {
+    uint32_t sec = args->argc >= 3 ? constrain(args->getData(2), 1, 60) : 10;
+    uint32_t c[2], t[2];
+
+    for (int i = 0; i < 2; i++)
+    {
+      do                                          // 두 값을 같은 TE 의 것으로 읽는다
+      {
+        c[i] = te_count;
+        t[i] = te_last;
+      } while (c[i] != te_count);
+      if (i == 0)
+        delay(sec * 1000);
+    }
+    uint32_t us  = t[1] - t[0];
+    uint32_t mhz = us ? (uint32_t)((uint64_t)(c[1] - c[0]) * 1000000000ULL / us) : 0;
+    cliPrintf("te rate : %d.%03d Hz (%d in %d us)\n", (int)(mhz / 1000), (int)(mhz % 1000), (int)(c[1] - c[0]), (int)us);
+    return;
+  }
+
   if (args->argc == 2 && args->isStr(0, "te"))
   {
     st7305SetTeSync(args->isStr(1, "on"));
@@ -1120,7 +1142,7 @@ static void cliCmd(cli_args_t *args)
     cliPrintf("st7305 shot\n");
     cliPrintf("st7305 pattern [test|checker|black|white|gray]\n");
     cliPrintf("st7305 speed <MHz>\n");
-    cliPrintf("st7305 te on|off\n");
+    cliPrintf("st7305 te on|off | rate [sec]\n");
     cliPrintf("st7305 invert on|off\n");
     cliPrintf("st7305 check\n");
     cliPrintf("st7305 tear [sec]\n");

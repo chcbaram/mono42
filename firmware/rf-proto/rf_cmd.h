@@ -42,13 +42,21 @@
 
 // 데이터 통로 0x12xx — PC (67) · 다른 기기 (68, 번호만). WiFi 0x13xx 는 자리만
 #define RF_CMD_LINK_ADV     0x1200        // [on u8]. PC 가 찾아 붙게 광고한다 (이것만으로 BLE 가 켜진다). 0 = 끊고 끈다
-#define RF_CMD_LINK_GET     0x1204        // → rf_link_state_t
+#define RF_CMD_LINK_SCAN    0x1201        // [on u8]. 다른 기기의 방 찾기 (68). 찾은 것은 RF_EVT_LINK_FOUND
+#define RF_CMD_LINK_OPEN    0x1202        // [addr 7 B] (rf_peer_found_t 의 것). 그 방에 붙는다
+#define RF_CMD_LINK_CLOSE   0x1203        // 기기 간 : 찾기 · 방 · 연결을 모두 그만둔다
+#define RF_CMD_LINK_GET     0x1204        // [연결 번호 u8, 없으면 RF_LINK_PC] → rf_link_state_t
+#define RF_CMD_LINK_HOST    0x1205        // rf_peer_host_t. 방을 만든다 (광고). ★ 먼저 LINK_ADV 0 으로 PC 쪽을 끈다
 #define RF_EVT_LINK_STATE   0x1210        // EVENT rf_link_state_t — 붙음 · 끊김 · 속도가 바뀔 때
 #define RF_CMD_LINK_DATA    0x1211        // 양쪽. [연결 번호 u8][자료 1 ~ RF_LINK_CHUNK]. 앱 → 모듈은 CMD (응답 없음), 모듈 → 앱은 EVENT
 #define RF_EVT_LINK_CREDIT  0x1212        // EVENT [연결 번호 u8][taken u32] — 앱이 보낸 것 중 지금까지 치운 바이트 (rf_link_state_t 의 taken)
+#define RF_EVT_LINK_FOUND   0x1213        // EVENT rf_peer_found_t. 방마다 RF_PEER_FOUND_MS 에 한 번까지
 #define RF_CMD_LINK_TEST    0x1220        // [mode u8 RF_LINK_TEST_*]. 버퍼를 비우고 모듈만으로 무선 속도를 잰다
 
 #define RF_LINK_PC          0             // 연결 번호 : studio
+#define RF_LINK_PEER        1             // 연결 번호 : 다른 기기 (68). LINK_DATA 하나가 메시지 하나로 그대로 간다 (합치거나 나누지 않는다)
+#define RF_PEER_CHUNK       240
+#define RF_PEER_FOUND_MS    500
 #define RF_LINK_CHUNK       244           // BLE MTU 247 에 한 번에 실리는 양
 #define RF_LINK_WINDOW      12288         // 앱은 보낸 것 - taken 이 이만큼을 넘지 않게 한다 (모듈 버퍼 16 KB)
 
@@ -119,11 +127,13 @@ typedef enum
   RF_LINK_ADV,                            // 광고 중
   RF_LINK_CONNECTED,                      // 붙었다, 아직 받겠다고 하지 않았다
   RF_LINK_OPEN,                           // 자료가 오간다
+  RF_LINK_SCAN,                           // 기기 간 : 방을 찾는 중
+  RF_LINK_JOIN,                           // 기기 간 : 붙는 중
 } rf_link_st_t;
 
 typedef struct __attribute__((packed))
 {
-  uint8_t  conn;                          // RF_LINK_PC
+  uint8_t  conn;                          // RF_LINK_PC · RF_LINK_PEER
   uint8_t  state;                         // rf_link_st_t
   uint16_t mtu;
   uint16_t interval;                      // × 1.25 ms
@@ -135,8 +145,22 @@ typedef struct __attribute__((packed))
   uint32_t rx_bytes;                      // PC 에서 받은 바이트 (누적)
   uint32_t rx_lost;                       // 그중 자리가 없어 버린 것
   int8_t   rssi;                          // dBm, 붙지 않았으면 0. 4 dB 넘게 변하면 LINK_STATE 를 다시 보낸다
-  uint8_t  rsv[3];
+  uint8_t  reason;                        // 기기 간 : 마지막으로 끊긴 까닭 (HCI 오류 번호, 0 = 없음)
+  uint8_t  rsv[2];
 } rf_link_state_t;                        // 28 B
+
+typedef struct __attribute__((packed))
+{
+  char     name[6];                       // 끝의 0 은 없어도 된다
+  uint8_t  info[12];                      // 앱이 정한다 (게임 · 판). 모듈은 나르기만 한다
+} rf_peer_host_t;                         // 18 B
+
+typedef struct __attribute__((packed))
+{
+  uint8_t  addr[7];                       // 종류 1 + 주소 6 (LINK_OPEN 에 그대로)
+  int8_t   rssi;
+  rf_peer_host_t host;
+} rf_peer_found_t;                        // 26 B
 
 #define RF_PAD_B_UP         0x0001
 #define RF_PAD_B_DOWN       0x0002

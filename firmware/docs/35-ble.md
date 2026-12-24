@@ -138,8 +138,10 @@ RF_PING 응답은 `uptime_ms · rx_pkts · rx_errs · rx_lost` (u32 넷) 다. �
 | 번호 | 이름 | |
 |---|---|---|
 | 0x1200 | LINK_ADV ✅ | `on u8` — PC 를 향한 광고 켬 · 끔. 종류 · 실을 자료는 67 · 68 에서 뒤에 더한다 |
-| 0x1201 | LINK_SCAN | 다른 기기 찾기 |
-| 0x1202 · 0x1203 | LINK_OPEN · CLOSE | |
+| 0x1201 | LINK_SCAN ✅ | `on u8` — 다른 기기의 방 찾기 ([68](68-device-link.md) 12절) |
+| 0x1202 · 0x1203 | LINK_OPEN ✅ · CLOSE ✅ | 찾은 주소 7 B 에 붙기 · 기기 간을 모두 그만두기 |
+| 0x1205 | LINK_HOST ✅ | 방 만들기 : 이름 6 B + 앱이 정하는 12 B |
+| 0x1213 | LINK_FOUND (EVENT) ✅ | 찾은 방 26 B, 방마다 0.5 초에 한 번까지 |
 | 0x1204 | LINK_GET ✅ | → LINK_STATE 와 같은 24 B |
 | 0x1210 | LINK_STATE (EVENT) ✅ | 연결 번호 · 상태 · MTU · 간격 · PHY · 패킷 길이 · 누적 바이트 |
 | 0x1211 | LINK_DATA (양쪽) ✅ | `[연결 번호 u8][자료]`, 응답 없음 |

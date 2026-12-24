@@ -2,6 +2,7 @@
 #include "service/rf/rf.h"
 #include "service/rf/rf_flash.h"
 #include "service/rf/rf_link.h"
+#include "service/rf/rf_peer.h"
 #include "service/storage/storage.h"
 #include "ff.h"
 
@@ -92,6 +93,7 @@ bool rfModuleInit(void)
   memset(log_buf, 0, sizeof(log_buf));
   memset(&drv, 0, sizeof(drv));
   memset(&info, 0, sizeof(info));
+  rfPeerInit();
   rfUartInit(&drv, RF_UART_BAUD);
   cmdInit(p_cmd, &drv);
 
@@ -217,9 +219,10 @@ static bool rfProcess(bool *p_info, bool *p_ping)
       memcpy(&ready_reason, pkt->data, sizeof(ready_reason));
     state = RF_ST_PROBE;
     rfLinkReset();
+    rfPeerReset();
     return true;
   }
-  if (pkt->type == PKT_TYPE_EVENT)
+  if (pkt->type == PKT_TYPE_EVENT && !rfPeerProcess(pkt))
     rfLinkProcess(pkt);
   if (pkt->type != PKT_TYPE_RESP)
     return true;
@@ -520,6 +523,11 @@ void cliRf(cli_args_t *args)
     cliRfTest(args->argc == 2 ? (uint32_t)args->getData(1) : 5);
     return;
   }
+  if (args->argc >= 1 && args->isStr(0, "peer"))
+  {
+    rfPeerCli(args);
+    return;
+  }
   if (args->argc >= 1 && args->isStr(0, "link"))
   {
     rfLinkCli(args);
@@ -599,6 +607,7 @@ void cliRf(cli_args_t *args)
   }
   cliPrintf("rf info\n");
   cliPrintf("rf test [sec]          : echo over uart\n");
+  cliPrintf("rf peer ...             : link to another MONO42\n");
   cliPrintf("rf link                : BLE to pc, speed test\n");
   cliPrintf("rf reset               : pulse reset pin\n");
   cliPrintf("rf log [on|off]        : module log (on : also to CDC 1 log)\n");

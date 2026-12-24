@@ -48,14 +48,33 @@ TAG_SIZE   = 0x1000
 TAG_MAGIC  = b"M42P"
 
 
+# 보드가 여러 대면 하나를 골라야 한다: 환경 변수 MONO42_SERIAL (일련번호 앞 몇 글자) · --serial · --port.
+# 리셋하면 포트가 사라졌다 다시 나타나므로, 고른 보드의 일련번호를 여기 묶어 두고 다른 보드로 붙지 않게 한다
+pin_serial = os.environ.get("MONO42_SERIAL", "").upper()
+
+
 def board_ports(pids=(PID_APP, PID_BOOT)):
-  ports = [p for p in serial.tools.list_ports.comports() if p.vid == VID and p.pid in pids]
+  ports = [p for p in serial.tools.list_ports.comports()
+           if p.vid == VID and p.pid in pids and (p.serial_number or "").upper().startswith(pin_serial)]
   return sorted(ports, key=lambda p: p.device)
+
+
+def pin_board(serial_no=None, port=None):
+  global pin_serial
+  if port:
+    for p in serial.tools.list_ports.comports():
+      if p.device == port and p.serial_number:
+        pin_serial = p.serial_number.upper()
+  elif serial_no:
+    pin_serial = serial_no.upper()
 
 
 def find_data_port(pids=(PID_APP, PID_BOOT)):
   # macOS 는 인터페이스 이름을 주지 않는다. 같은 보드에서 번호가 큰 쪽이 CDC 1 (…1 = CLI, …3 = DATA)
-  ports = board_ports(pids)
+  ports  = board_ports(pids)
+  boards = sorted({p.serial_number or "" for p in ports})
+  if len(boards) > 1:
+    sys.exit("보드가 여러 대다. MONO42_SERIAL=<일련번호 앞부분> 으로 고를 것: " + " · ".join(boards))
   return ports[1].device if len(ports) >= 2 else None
 
 
@@ -219,6 +238,7 @@ def main():
   ap.add_argument("--asset", action="store_true", help="자산만")
   ap.add_argument("--full", action="store_true", help="블록 CRC 를 보지 않고 모두 쓴다")
   ap.add_argument("--port", help="CDC 1 포트. 없으면 CAFE:4D42 / 4D43 의 번호가 큰 쪽")
+  ap.add_argument("--serial", help="보드 일련번호 (앞 몇 글자). 여러 대가 꽂혀 있을 때")
   ap.add_argument("--info", action="store_true", help="INFO · VERSION 만 보여 준다")
   ap.add_argument("--no-jump", action="store_true", help="쓰고 부트로더에 머문다")
   ap.add_argument("-v", "--verbose", action="store_true", help="보드의 LOG 패킷도 찍는다")
@@ -241,6 +261,7 @@ def main():
         sys.exit(f"{args.asset_bin} 가 M42A 자산이 아니다")
       jobs.append(("asset", TARGET_ASSET, img))
 
+  pin_board(args.serial, args.port)
   port = args.port or find_data_port()
   if not port:
     sys.exit("보드 포트 (CAFE:4D42 / 4D43 DATA) 를 찾지 못했다. --port 로 줄 것")

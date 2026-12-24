@@ -1,4 +1,5 @@
 #include "service/pad/pad.h"
+#include "service/peer/peer.h"
 #include "service/link/link.h"
 #include "service/ble/ble.h"
 #include <zephyr/bluetooth/bluetooth.h>
@@ -229,7 +230,7 @@ static bool isMine(struct bt_conn *conn)         // PC 쪽 연결 (peripheral, p
 {
   struct bt_conn_info info;
 
-  return bt_conn_get_info(conn, &info) == 0 && info.role == BT_CONN_ROLE_CENTRAL;
+  return !peerIsConn(conn) && bt_conn_get_info(conn, &info) == 0 && info.role == BT_CONN_ROLE_CENTRAL;
 }
 
 static void onConnected(struct bt_conn *conn, uint8_t err)

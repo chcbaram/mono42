@@ -6,7 +6,7 @@
 
 
 // N<YYMMDD>R<n> — 앱 V · 부트로더 B 와 따로 센다. 날짜가 바뀌면 R1 부터. RF_INFO 로 앱에 알린다 (15 자까지)
-#define _DEF_FIRMWATRE_VERSION    "N261224R12"
+#define _DEF_FIRMWATRE_VERSION    "N261224R13"
 #define _DEF_BOARD_NAME           "MONO42-RF-NRF52"
 
 
@@ -17,6 +17,8 @@
 #define _HW_DEF_THREAD_PAD_STACK    2560
 #define _HW_DEF_THREAD_PC_PRI       6                 // 두 개 (보내기 · 받기)
 #define _HW_DEF_THREAD_PC_STACK     2048
+#define _HW_DEF_THREAD_PEER_PRI     4                 // 게임 버튼 — link · pc 의 큰 전송보다 먼저
+#define _HW_DEF_THREAD_PEER_STACK   2048
 #define _HW_DEF_THREAD_CLI_PRI      10
 #define _HW_DEF_THREAD_CLI_STACK    2048
 
