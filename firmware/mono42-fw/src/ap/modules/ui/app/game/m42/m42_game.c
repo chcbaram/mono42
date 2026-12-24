@@ -6,6 +6,7 @@
 #include "mem.h"
 #include "service/input/input.h"
 #include "ui/quick/quick.h"
+#include "ui/room/room.h"
 #include "ui/gfx/gfx.h"
 #include "ui/app/info/info.h"
 #include "ui/launcher/launcher.h"
@@ -145,6 +146,10 @@ static int              pause_drawn = -1;       // 일시정지 메뉴에 그려
 static volatile uint8_t lag_frames  = 0;        // 버튼을 이만큼 늦게 게임에 준다 (68-0, 끄면 0). 재부팅하면 0
 static volatile bool    lag_skip    = false;    // 주기적으로 한 프레임 쉰다 — 두 화면 박자 차이 흉내
 static volatile bool    lag_key     = false;    // SELECT 를 눌렀다 떼면 0 · 1 · 2 · 3 · 1 + 쉼 · 2 + 쉼 을 돌려 고른다 + 화면에 표시
+static volatile bool    room_req    = false;    // 방 화면을 연다 (68-2). 68-4 부터는 게임이 net.start 로
+static volatile bool    room_key    = false;    // 시험: 게임 중 SELECT 를 눌렀다 떼면 방 화면
+static uint32_t         files_hash  = 0;        // 도는 게임이 읽은 파일들 (이름 + 내용) — 두 기기가 같은 게임인지
+static bool             files_done  = false;    // 불러오기가 끝났다. 뒤에 읽는 것은 기기마다 다를 수 있어 넣지 않는다
 static volatile int     gbst_req    = 0;        // CLI m42 gbst → 게임 스레드: 1 저장 · 2 불러오기 · 3 정보 (끝나면 0)
 static char             gbst_msg[96];           // 그 결과 (영문)
 
@@ -186,7 +191,11 @@ void m42PoolFree(void *ptr)
 static const char *reader(void *ctx, const char *path, size_t *len)
 {
   (void)ctx;
-  return m42EntRead(path, len);
+  const char *p = m42EntRead(path, len);
+
+  if (p != NULL && !files_done && strcmp(path, "save.m42") != 0)
+    files_hash += roomHash(roomHash(0, path, strlen(path)), p, *len);     // 더하기라 읽는 차례와 상관없다
+  return p;
 }
 
 static int writer(void *ctx, const char *path, const char *data, size_t len)
@@ -631,6 +640,7 @@ static int cartLoad(int i, bool can_save)
     snprintf(play.err, sizeof(play.err), "no %s (sd %s)", e->entry, storageIsReady() ? "ready" : "none");
     return -1;
   }
+  files_hash += roomHash(0, src, len);
   if (m42Load(src, len, e->info.id))
   {
     snprintf(play.err, sizeof(play.err), "load: %s", m42_vm_error());
@@ -649,11 +659,14 @@ static bool playOpen(int i)
     return false;
   }
   hostOpen();
+  files_hash = 0;
+  files_done = false;
   if (cartLoad(i, true))
   {
     play.is_error = true;
     playShowError();
   }
+  files_done = true;
   return true;
 }
 
@@ -988,38 +1001,78 @@ static void quickPlayDraw(const uint8_t *game_fb)
 }
 
 // 입력 늦추기 시험 (68-0): 기기 간 통신이 버튼을 늦출 때의 느낌을 무선 없이 본다. 게임에 줄 버튼을 돌려준다
-static uint8_t lagInput(uint8_t mask, bool is_first)
+static uint8_t lagInput(uint8_t mask, bool is_first, bool is_tap)
 {
   static uint8_t hist[LAG_MAX + 1];               // [0] = 이번 프레임
-  static bool    is_tap;                          // SELECT 만 눌렀다
   const uint8_t  sel = 1 << BTN_SELECT;
 
   if (is_first)
-  {
     memset(hist, 0, sizeof(hist));
-    is_tap = false;
-  }
-  if (lag_key)
+  if (lag_key && is_tap)
   {
-    if (mask & sel)
-    {
-      if (!(hist[0] & sel))  is_tap = true;
-      if (mask & ~sel)       is_tap = false;
-    }
-    else if (is_tap)
-    {
-      is_tap = false;
-      if (!lag_skip && lag_frames < LAG_MAX)  lag_frames++;
-      else if (!lag_skip)                     { lag_frames = 1; lag_skip = true; }
-      else if (lag_frames == 1)               lag_frames = 2;
-      else                                    { lag_frames = 0; lag_skip = false; }
-    }
+    if (!lag_skip && lag_frames < LAG_MAX)  lag_frames++;
+    else if (!lag_skip)                     { lag_frames = 1; lag_skip = true; }
+    else if (lag_frames == 1)               lag_frames = 2;
+    else                                    { lag_frames = 0; lag_skip = false; }
   }
   memmove(&hist[1], &hist[0], LAG_MAX);
   hist[0] = mask;
 
   uint8_t out = hist[lag_frames];
   return lag_key ? out & ~sel : out;
+}
+
+// SELECT 만 눌렀다 뗐다 (시험용 단축). SELECT+START 는 일시정지라 세지 않는다
+static bool selectTap(uint32_t mask, uint32_t pressed)
+{
+  static bool    is_only = false;
+  const uint32_t sel     = 1 << BTN_SELECT;
+
+  if (pressed & sel)
+    is_only = true;
+  if (mask & ~sel)
+    is_only = false;
+  if ((mask & sel) || !is_only)
+    return false;
+  is_only = false;
+  return true;
+}
+
+// 방 화면 (68-2) 이 열려 있으면 한 바퀴를 맡고 true
+static bool roomPlay(int i, uint32_t pressed)
+{
+  bool redraw;
+
+  if (room_req && !roomIsOpen() && !play.is_error)
+  {
+    const game_info_t *gi = gameGetInfo(i);
+    room_game_t        g;
+
+    g.game    = gi != NULL ? roomHash(0, gi->id, strlen(gi->id)) : 0;
+    g.files   = files_hash;
+    g.runtime = roomHash(0, M42_RUNTIME_REV, strlen(M42_RUNTIME_REV));
+    hostQuiet();
+    roomOpen(&g);
+    pressed = 0;
+    redraw  = true;
+    memcpy(p_pause_fb, m42_fb(), GFX_FB_SIZE);
+    gfxDither(p_pause_fb, 0, 0, GFX_W, GFX_H);
+    roomDraw(p_pause_fb);
+    st7305Write(p_pause_fb);
+  }
+  room_req = false;
+  if (!roomIsOpen())
+    return false;
+  if (roomUpdate(pressed, &redraw) == ROOM_CLOSED)
+    return false;
+  if (redraw)
+  {
+    roomDraw(p_pause_fb);
+    st7305Write(p_pause_fb);
+  }
+  else
+    delay(5);
+  return true;
 }
 
 static void lagDraw(uint8_t *fb)
@@ -1061,6 +1114,24 @@ static void runPlay(int i)
     uint32_t pressed = mask & ~pre_mask;
 
     pre_mask = mask;
+
+    bool is_tap = selectTap(mask, pressed);
+    if (is_tap && room_key && !play.is_paused && !play.is_quick)
+      room_req = true;
+    if (p_pause_fb != NULL && !play.is_paused && !play.is_quick)
+    {
+      bool is_room = roomIsOpen();
+
+      if (roomPlay(i, pressed))
+        continue;
+      if (is_room)                                   // 막 닫았다
+      {
+        ignore           = mask;
+        pressed          = 0;
+        pre_us           = micros();
+        host.touch_block = true;
+      }
+    }
 
     quick_play_t qp = p_pause_fb != NULL ? quickPlay(pressed) : QP_NONE;
     if (qp == QP_CLOSED)
@@ -1159,7 +1230,7 @@ static void runPlay(int i)
       int      e;
 
       ignore &= mask;                                // 뗀 버튼은 다시 넘긴다
-      m42_btn_set(lagInput((uint8_t)(mask & ~ignore), play.frames == 0));
+      m42_btn_set(lagInput((uint8_t)(mask & ~ignore), play.frames == 0, is_tap));
       hostInput();
       e = m42Frame(&us);
       if (e)
@@ -1191,6 +1262,7 @@ static void runPlay(int i)
   playClose();
 
 out:
+  roomClose(false);
   hostQuiet();
   statusEnd(is_stop_req ? GAME_END_STOP : play.is_error ? GAME_END_ERROR : GAME_END_EXIT, play.err);
   play.end_ms    = millis();
@@ -2037,6 +2109,17 @@ void cliCmd(cli_args_t *args)
     return;
   }
 
+  // 방 화면 (68-2)
+  if (args->argc >= 1 && args->isStr(0, "room"))
+  {
+    if (args->argc == 3 && args->isStr(1, "key"))
+      room_key = args->isStr(2, "on");
+    else if (args->argc == 1 && is_busy && req == REQ_PLAY && !play.is_gb)
+      room_req = true;
+    cliPrintf("room %s, SELECT key %s, files %08X\n", roomIsOpen() || room_req ? "open" : "closed", room_key ? "on" : "off", (unsigned)files_hash);
+    return;
+  }
+
   // 입력 늦추기 시험 (68-0). key on 이면 게임 중 SELECT 로 바꾼다
   if (args->argc >= 1 && args->isStr(0, "lag"))
   {
@@ -2128,6 +2211,7 @@ void cliCmd(cli_args_t *args)
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
   cliPrintf("m42 pin [on|off]         : other threads on core 0 (default on)\n");
+  cliPrintf("m42 room | key on|off     : 2 player room screen in a Lua game, key = SELECT opens it\n");
   cliPrintf("m42 lag [0~%d] | skip on|off | key on|off : delay buttons by frames (Lua games), key = SELECT changes it in game\n", LAG_MAX);
   cliPrintf("m42 snd [target_ms]      : game sound buffered (20~120, default %d)\n", SND_TARGET_MS_DEF);
   m42BenchHelp();

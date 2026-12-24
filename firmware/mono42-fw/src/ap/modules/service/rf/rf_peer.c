@@ -7,7 +7,9 @@
 #define PEER_PING_MS      37                      // 게임 한 프레임
 #define PEER_HIST_MAX     256                     // 1 ms 씩, 마지막 칸은 그 이상
 
-// 메시지의 첫 바이트. 0x80 아래는 게임 (68-4)
+#define PEER_RX_LEN       4096                    // 2 의 거듭제곱. [길이 u8][메시지] 를 이어 담는다
+#define PEER_RX_MASK      (PEER_RX_LEN - 1)
+
 #define PEER_MSG_PING     0xF0                    // [seq u16][보낸 시각 us u32] → 받은 쪽 rf 스레드가 PONG 으로 바꿔 돌려준다
 #define PEER_MSG_PONG     0xF1
 
@@ -21,6 +23,13 @@ typedef struct
   rf_peer_found_t   found[RF_PEER_FOUND_MAX];
   uint32_t          found_ms[RF_PEER_FOUND_MAX];
   uint32_t          rx_msgs;
+  uint32_t          rx_over;                      // 자리가 없어 버린 메시지
+  volatile uint32_t rx_in;                        // rf 스레드가 넣고, 받는 스레드가 뺀다
+  volatile uint32_t rx_out;
+  volatile uint32_t rx_start;                     // 이번 연결의 첫 바이트 — 앞 연결에서 남은 것은 버린다
+  volatile uint32_t gen;
+  uint32_t          rx_gen;
+  uint8_t           rx_buf[PEER_RX_LEN];
 
   // ping
   volatile uint32_t pong_cnt;
@@ -64,6 +73,7 @@ static bool peerBegin(void)
     if (pr.is_pc)
       rfLinkSet(false);
   }
+  pr.state = RF_LINK_OFF;                         // 앞 일의 상태를 새 일의 것으로 보지 않게
   return true;
 }
 
@@ -86,7 +96,7 @@ bool rfPeerJoin(int idx)
 {
   rf_peer_found_t f;
 
-  if (!rfPeerFound(idx, &f) || !peerBegin())
+  if (!rfPeerFound(idx, &f, NULL) || !peerBegin())
     return false;
   return rfRequest(RF_CMD_LINK_OPEN, f.addr, sizeof(f.addr), NULL, 0, NULL, PEER_REQ_MS) == OK;
 }
@@ -108,12 +118,64 @@ int rfPeerFoundCount(void)
   return pr.found_cnt;
 }
 
-bool rfPeerFound(int idx, rf_peer_found_t *p_found)
+bool rfPeerFound(int idx, rf_peer_found_t *p_found, uint32_t *p_age_ms)
 {
   if (idx < 0 || idx >= pr.found_cnt)
     return false;
   *p_found = pr.found[idx];
+  if (p_age_ms != NULL)
+    *p_age_ms = millis() - pr.found_ms[idx];
   return true;
+}
+
+void rfPeerName(char name[RF_PEER_NAME_LEN + 1])
+{
+  rf_info_t ri;
+
+  rfGetInfo(&ri);
+  snprintf(name, RF_PEER_NAME_LEN + 1, "%02X%02X", ri.mac[4], ri.mac[5]);
+}
+
+static void rxPut(const uint8_t *p, uint32_t length)
+{
+  uint32_t in = pr.rx_in;
+
+  if (PEER_RX_LEN - (in - pr.rx_out) < length + 1)
+  {
+    pr.rx_over++;
+    return;
+  }
+  pr.rx_buf[in++ & PEER_RX_MASK] = (uint8_t)length;
+  for (uint32_t i = 0; i < length; i++)
+    pr.rx_buf[in++ & PEER_RX_MASK] = p[i];
+  __dmb();                                        // 읽는 쪽은 다른 코어일 수 있다
+  pr.rx_in = in;
+}
+
+uint32_t rfPeerRecv(void *p_data, uint32_t max)
+{
+  uint8_t *p = p_data;
+  uint32_t out, n;
+
+  if (pr.rx_gen != pr.gen)
+  {
+    pr.rx_gen = pr.gen;
+    __dmb();
+    pr.rx_out = pr.rx_start;
+  }
+  out = pr.rx_out;
+  if (out == pr.rx_in)
+    return 0;
+  __dmb();
+  n = pr.rx_buf[out++ & PEER_RX_MASK];
+  for (uint32_t i = 0; i < n; i++, out++)
+  {
+    if (i < max)
+      p[i] = pr.rx_buf[out & PEER_RX_MASK];
+  }
+  __dmb();
+  pr.rx_out = out;
+  return n < max ? n : max;
 }
 
 bool rfPeerSend(const void *p_data, uint32_t length)
@@ -181,6 +243,8 @@ static void msgProcess(const uint8_t *p, uint32_t length)
     pr.hist[t < PEER_HIST_MAX ? t : PEER_HIST_MAX - 1]++;
     pr.pong_cnt++;
   }
+  if (p[0] < 0xF0)
+    rxPut(p, length);
 }
 
 bool rfPeerProcess(const cmd_packet_t *pkt)
@@ -202,6 +266,12 @@ bool rfPeerProcess(const cmd_packet_t *pkt)
   {
     memset(&pr.st, 0, sizeof(pr.st));
     memcpy(&pr.st, pkt->data, pkt->length < sizeof(pr.st) ? pkt->length : sizeof(pr.st));
+    if (pr.st.state == RF_LINK_OPEN && pr.state != RF_LINK_OPEN)
+    {
+      pr.rx_start = pr.rx_in;
+      __dmb();
+      pr.gen++;
+    }
     pr.state = pr.st.state;
     return true;
   }
@@ -293,11 +363,9 @@ void rfPeerCli(cli_args_t *args)
   if (args->argc == 2 && args->isStr(1, "host"))
   {
     rf_peer_host_t h = {0};
-    rf_info_t      ri;
-    char           name[8];
+    char           name[RF_PEER_NAME_LEN + 1];
 
-    rfGetInfo(&ri);
-    snprintf(name, sizeof(name), "%02X%02X", ri.mac[4], ri.mac[5]);
+    rfPeerName(name);
     memcpy(h.name, name, 4);
     cliPrintf("host %s : %s\n", name, rfPeerHost(&h) ? "OK" : "fail");
     return;
@@ -311,8 +379,10 @@ void rfPeerCli(cli_args_t *args)
   {
     rf_peer_found_t f;
 
-    for (int i = 0; rfPeerFound(i, &f); i++)
-      cliPrintf("%d : MONO42-%.6s, %d dBm, %d ms ago\n", i, f.host.name, f.rssi, (int)(millis() - pr.found_ms[i]));
+    uint32_t        age;
+
+    for (int i = 0; rfPeerFound(i, &f, &age); i++)
+      cliPrintf("%d : MONO42-%.6s, %d dBm, %d ms ago\n", i, f.host.name, f.rssi, (int)age);
     cliPrintf("%d found, %s\n", rfPeerFoundCount(), stStr(rfPeerState()));
     return;
   }

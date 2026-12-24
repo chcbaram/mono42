@@ -16,6 +16,10 @@
  * ★ 기기 간을 쓰는 동안 studio 의 BLE 는 꺼진다. rfPeerClose() 가 전 상태로 되돌린다.
  */
 #define RF_PEER_FOUND_MAX   8
+#define RF_PEER_NAME_LEN    6
+
+// 메시지의 첫 바이트. 0xF0 부터는 rf_peer 가 갖고, 나머지는 rfPeerRecv 로 준다
+#define RF_PEER_MSG_ROOM    0xE0                  // 0xE0 ~ 0xEF : 방 화면 (ui/room). 0x80 아래는 게임 (68-4)
 
 bool    rfPeerHost(const rf_peer_host_t *p_host);
 bool    rfPeerScan(void);
@@ -23,8 +27,10 @@ bool    rfPeerJoin(int idx);                      // rfPeerFound 의 번호
 void    rfPeerClose(void);
 uint8_t rfPeerState(void);                        // rf_link_st_t
 int     rfPeerFoundCount(void);
-bool    rfPeerFound(int idx, rf_peer_found_t *p_found);
+bool    rfPeerFound(int idx, rf_peer_found_t *p_found, uint32_t *p_age_ms);   // 마지막으로 보인 지 (NULL 가능)
 bool    rfPeerSend(const void *p_data, uint32_t length);          // RF_PEER_CHUNK 까지. 열려 있지 않으면 false
+uint32_t rfPeerRecv(void *p_data, uint32_t max);                  // 메시지 하나. 없으면 0. 받는 스레드는 하나만
+void    rfPeerName(char name[RF_PEER_NAME_LEN + 1]);              // 내 이름 — 모듈 주소 끝 네 자리 "AE84"
 
 void    rfPeerInit(void);
 void    rfPeerReset(void);                        // 모듈이 다시 떴다 (rf 스레드)

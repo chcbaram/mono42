@@ -8,7 +8,7 @@
   ],
   "mono42-studio": {
     "url": "https://github.com/chcbaram/mono42-studio.git",
-    "rev": "3dd761f6512aae5b61bcf6825f455ad2eeb28e08",
+    "rev": "b692610231a412cc79cbed611ac4406ea595df63",
     "sparse": [
       "runtime",
       "games",
