@@ -29,7 +29,7 @@
 | GPIO | 신호 | | GPIO | 신호 |
 |---|---|---|---|---|
 | 0 | QSPI_NCS2 (PSRAM CS) | | 24 | VBUS_DET |
-| 1 | **LED** ✔ | | 25 | BLE_RST |
+| 1 | **LED** ✔ | | 25 | **BLE_RST** ✔ |
 | 2 | TP_INT | | 26 | I2S_DIN |
 | 3 | TP_RST | | 27 | AMP_SD_MODE |
 | 4 | I2C0_SDA | | 28~31 | SD_D0~D3 |
@@ -40,14 +40,14 @@
 | 9 | **LCD_CS** ✔ | | 36 | **BTN_UP** ✔ |
 | 10 | **LCD_SCK** (SPI1) ✔ | | 37 | **BTN_DOWN** ✔ |
 | 11 | **LCD_MOSI** (SPI1) ✔ | | 38 | **BTN_LEFT** ✔ |
-| 12 | BLE_SWDIO | | 39 | **BTN_RIGHT** ✔ |
-| 13 | BLE_SWCLK | | 40 | CHG_STAT (Low = 충전 중) |
+| 12 | **BLE_SWDIO** ✔ | | 39 | **BTN_RIGHT** ✔ |
+| 13 | **BLE_SWCLK** ✔ | | 40 | CHG_STAT (Low = 충전 중) |
 | 14 | I2C1_SDA | | 41 | **BTN_A** ✔ |
 | 15 | I2C1_SCL | | 42 | **BTN_B** ✔ |
-| 16 | BLE_TXD | | 43 | **BTN_SEL** ✔ |
-| 17 | BLE_RXD | | 44 | **BTN_START** ✔ |
-| 18 | BLE_CTS | | 45 | I2S_BCLK |
-| 19 | BLE_RTS | | 46 | I2S_LRCLK |
+| 16 | **BLE_TXD** ✔ | | 43 | **BTN_SEL** ✔ |
+| 17 | **BLE_RXD** ✔ | | 44 | **BTN_START** ✔ |
+| 18 | **BLE_CTS** ✔ | | 45 | I2S_BCLK |
+| 19 | **BLE_RTS** ✔ | | 46 | I2S_LRCLK |
 | 20 | VIB_EN (High = 진동) | | 47 | **LCD_RST** ✔ |
 | 21 | IMU_INT1 | | | |
 | 22 | RTC_INT | | | |

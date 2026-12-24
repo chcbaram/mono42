@@ -102,6 +102,7 @@ MODULE_DEF(m42_game)
 mpool_t                 m42_pool;
 alarm_pool_t           *m42_alarm   = NULL;
 uint32_t                m42_sram_kb = 0;
+static uint32_t         boot_free   = 0;                    // Lua 몫을 받기 직전의 malloc 여유 (B). 몫은 8 KB 단위라 조금만 모자라도 한 칸 준다
 volatile bool           m42_is_abort = false;
 
 static osSemaphoreId_t  h_req       = NULL;
@@ -1558,8 +1559,10 @@ void m42Thread(void const *arg)
   // SRAM 이 쪼개지기 전에 Lua 힙 SRAM 몫을 받아 둔다
   extern char     __HeapLimit;
   struct mallinfo mi      = mallinfo();
-  int32_t         free_kb = (int32_t)(((uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks) / 1024);
+  int32_t         free_kb;
 
+  boot_free   = (uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks;
+  free_kb     = (int32_t)(boot_free / 1024);
   m42_sram_kb = (uint32_t)constrain(free_kb - M42_SRAM_MARGIN_KB, 0, M42_SRAM_KB_MAX) & ~7u;
   for (; m42_sram_kb > 0; m42_sram_kb -= 8)
   {
@@ -1928,7 +1931,7 @@ void cliCmd(cli_args_t *args)
 #endif
     extern char __HeapLimit;
     struct mallinfo mi = mallinfo();
-    cliPrintf("sram heap : %d KB (Lua heap SRAM part, kept from boot)\n", (int)m42_sram_kb);
+    cliPrintf("sram heap : %d KB (Lua heap SRAM part, kept from boot, malloc free then %d B)\n", (int)m42_sram_kb, (int)boot_free);
     cliPrintf("sram free : %d KB (malloc)\n", (int)(((uint32_t)&__HeapLimit - (uint32_t)sbrk(0) + mi.fordblks) / 1024));
     cliPrintf("rtos heap : %d KB free, min %d KB (of %d KB)\n", (int)(xPortGetFreeHeapSize() / 1024),
               (int)(xPortGetMinimumEverFreeHeapSize() / 1024), (int)(configTOTAL_HEAP_SIZE / 1024));

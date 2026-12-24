@@ -1,4 +1,5 @@
 #include "cmd_dev.h"
+#include "service/rf/rf.h"
 #include "cmd_file.h"
 #include "cmd_game.h"
 #include "rtc.h"
@@ -69,6 +70,7 @@ static uint32_t devFlags(void)
   if (st.is_running)                             f |= DEV_FLAG_GAME_RUNNING;
   if (batteryIsInit() && batteryIsCharging())    f |= DEV_FLAG_CHARGING;
   if (cmdDevIsHostAlive())                       f |= DEV_FLAG_HOST;
+  if (rfGetCaps() & RF_CAP_PAD)                  f |= DEV_FLAG_BLE;      // 쓸 수 있는 기능이 있을 때만 (35)
   return f;
 }
 
@@ -201,7 +203,7 @@ static uint32_t devHwMake(uint8_t *p_buf, uint32_t buf_len)
   cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_PSRAM, DEV_CHIP_APS6404L, HW_ST(psramIsInit()),
                psramIsInit() ? psramGetLength() / 1024 : 0, "APS6404L");
   cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_FLASH, DEV_CHIP_W25Q128, DEV_HW_ST_OK, PICO_FLASH_SIZE_BYTES / 1024, "W25Q128JV");
-  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_BLE, DEV_CHIP_NRF52840, DEV_HW_ST_UNKNOWN, 0, "nRF52840");   // 35 전: 펌웨어가 아직 다루지 않는다
+  cnt += hwAdd(p_buf, buf_len, &ofs, DEV_HW_BLE, DEV_CHIP_NRF52840, HW_ST(rfIsReady()), rfGetCaps(), "nRF52840");   // 답이 없으면 fail (비었거나 고장)
   head->count = (uint8_t)cnt;
   return ofs;
 }

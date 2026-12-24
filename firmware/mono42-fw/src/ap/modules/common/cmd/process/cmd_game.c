@@ -24,7 +24,7 @@ static uint32_t stat_pre_ms = 0;
 static uint32_t log_events  = 0;
 static uint32_t log_bytes   = 0;
 static uint32_t stat_events = 0;
-static char     log_buf[CMD_MAX_DATA_LENGTH - 8];
+static char     log_buf[CMD_MAX_DATA_LENGTH - 8] PSRAM_BSS;   // 정적 SRAM 은 Lua 몫 (55)
 static uint16_t in_ms       = 0;              // 0 = 입력 이벤트 끔
 static uint8_t  in_flags    = 0;              // b0 GRAB · b1 바뀔 때만
 static uint32_t in_pre_ms   = 0;
@@ -363,7 +363,7 @@ static void gameRunCmd(cmd_t *p_cmd)
 static void gameShot(cmd_t *p_cmd)
 {
   cmd_packet_t *pkt = &p_cmd->packet;
-  static uint8_t resp[CMD_MAX_DATA_LENGTH];
+  static uint8_t resp[CMD_MAX_DATA_LENGTH] PSRAM_BSS;
   uint32_t      off, len;
 
   if (pkt->length < 4)

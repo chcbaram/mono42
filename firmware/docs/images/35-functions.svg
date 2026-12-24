@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" width="880" height="640" role="img" font-family="'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+<title>두 MCU 의 기능 — 같은 높이끼리 짝이다</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2933"/></marker></defs>
+<rect x="0" y="0" width="880" height="640" fill="#ffffff"/>
+<text x="24" y="34" font-size="18" text-anchor="start" fill="#1f2933" font-weight="700">두 MCU 의 기능 — 같은 높이끼리 짝이다</text>
+<rect x="24" y="56" width="320" height="528" rx="4" fill="#f5f7fa" stroke="#9aa5b1"/>
+<text x="184" y="82" font-size="15" text-anchor="middle" fill="#1f2933" font-weight="700">nRF52840 (mono42-rf-nrf52)</text>
+<rect x="536" y="56" width="320" height="528" rx="4" fill="#f5f7fa" stroke="#9aa5b1"/>
+<text x="696" y="82" font-size="15" text-anchor="middle" fill="#1f2933" font-weight="700">RP2350B (mono42-fw)</text>
+<rect x="40" y="98" width="288" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="184.0" y="123.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">BLE 스택</text>
+<text x="184.0" y="140.5" font-size="12" text-anchor="middle" fill="#52606d">Zephyr 호스트 · Nordic 컨트롤러 (35-3)</text>
+<rect x="552" y="98" width="288" height="58" rx="4" fill="#e4e7eb" stroke="#9aa5b1"/>
+<text x="696.0" y="123.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">런처 · Lua 게임 · GB</text>
+<text x="696.0" y="140.5" font-size="12" text-anchor="middle" fill="#52606d">inputGet() 으로 입력을 읽는다</text>
+<rect x="40" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="86.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">패드</text>
+<text x="86.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">central · 35-3</text>
+<rect x="138" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="184.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">studio</text>
+<text x="184.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">peripheral · 67</text>
+<rect x="236" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="282.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">기기 간</text>
+<text x="282.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">둘 다 · 68</text>
+<rect x="552" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="598.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">패드 → 입력</text>
+<text x="598.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">35-4</text>
+<rect x="650" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="696.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">studio 통로</text>
+<text x="696.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">67</text>
+<rect x="748" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="794.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">기기 간 통로</text>
+<text x="794.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">68</text>
+<rect x="40" y="254" width="288" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="184.0" y="279.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">link 스레드</text>
+<text x="184.0" y="296.5" font-size="12" text-anchor="middle" fill="#52606d">INFO · PING · ECHO 응답, READY · 로그 보내기</text>
+<rect x="552" y="254" width="288" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="696.0" y="279.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">rf 스레드</text>
+<text x="696.0" y="296.5" font-size="12" text-anchor="middle" fill="#52606d">모듈 찾기 · 1 초 PING · 끊기면 리셋 · 요청</text>
+<rect x="40" y="332" width="288" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="184.0" y="357.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">UART0 드라이버</text>
+<text x="184.0" y="374.5" font-size="12" text-anchor="middle" fill="#52606d">UARTE DMA · 32 MHz 크리스털 켬</text>
+<rect x="552" y="332" width="288" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="696.0" y="357.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">rf_uart</text>
+<text x="696.0" y="374.5" font-size="12" text-anchor="middle" fill="#52606d">UART0 인터럽트 · 링버퍼 512 B · 시간 제한</text>
+<rect x="40" y="410" width="141" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="110.5" y="435.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">설정 32 KB</text>
+<text x="110.5" y="452.5" font-size="12" text-anchor="middle" fill="#52606d">패드 등록 (35-3)</text>
+<rect x="187" y="410" width="141" height="58" rx="4" fill="#ffe8b3" stroke="#9aa5b1"/>
+<text x="257.5" y="435.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">디버그 UART</text>
+<text x="257.5" y="452.5" font-size="12" text-anchor="middle" fill="#52606d">H2 헤더, 로그 · CLI</text>
+<rect x="552" y="410" width="141" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="622.5" y="435.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">부품 알리기</text>
+<text x="622.5" y="452.5" font-size="12" text-anchor="middle" fill="#52606d">DEV_HW 의 ble 상태</text>
+<rect x="699" y="410" width="141" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="769.5" y="435.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">CLI rf</text>
+<text x="769.5" y="452.5" font-size="12" text-anchor="middle" fill="#52606d">상태 · 시험 · 굽기</text>
+<rect x="40" y="494" width="288" height="72" rx="4" fill="#e4e7eb" stroke="#9aa5b1"/>
+<text x="184.0" y="526.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">SWD 포트 · 리셋 핀 (P0.18)</text>
+<text x="184.0" y="543.5" font-size="12" text-anchor="middle" fill="#52606d">펌웨어가 없어도 플래시를 쓸 수 있다</text>
+<rect x="552" y="494" width="288" height="72" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="696.0" y="526.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">swd (GPIO 12 · 13)</text>
+<text x="696.0" y="543.5" font-size="12" text-anchor="middle" fill="#52606d">바뀐 4 KB 만 굽기 · 되읽어 비교 · 백업</text>
+<path d="M86 156 L86 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M86 234 L86 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M184 156 L184 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M184 234 L184 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M282 156 L282 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M282 234 L282 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M184.0 312 L184.0 332" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M598 156 L598 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M598 234 L598 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M696 156 L696 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M696 234 L696 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M794 156 L794 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M794 234 L794 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M696.0 312 L696.0 332" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M328 292 L552 292" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="440" y="266" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">02 FD 패킷</text>
+<text x="440" y="283" font-size="12" text-anchor="middle" fill="#52606d">명령 0x1000 ~ (rf_cmd.h)</text>
+<text x="440" y="324" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">1 Mbps 8N1</text>
+<path d="M552 340 L328 340" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="400" y="332" width="80" height="15" fill="#ffffff"/>
+<text x="440" y="344" font-size="12" text-anchor="middle" fill="#52606d">RXD ← TXD</text>
+<path d="M328 355 L552 355" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="400" y="347" width="80" height="15" fill="#ffffff"/>
+<text x="440" y="359" font-size="12" text-anchor="middle" fill="#52606d">TXD → RXD</text>
+<path d="M328 370 L552 370" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="400" y="362" width="80" height="15" fill="#ffffff"/>
+<text x="440" y="374" font-size="12" text-anchor="middle" fill="#52606d">RTS → CTS</text>
+<path d="M552 385 L328 385" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="400" y="377" width="80" height="15" fill="#ffffff"/>
+<text x="440" y="389" font-size="12" text-anchor="middle" fill="#52606d">CTS ← RTS</text>
+<path d="M344 448 L536 448" fill="none" stroke="#9aa5b1" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="440" y="440" font-size="12" text-anchor="middle" fill="#52606d">BLE_IRQ (아직 안 씀)</text>
+<path d="M552 510 L328 510" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="415.0" y="502" width="50" height="15" fill="#ffffff"/>
+<text x="440" y="514" font-size="12" text-anchor="middle" fill="#52606d">SWDIO</text>
+<path d="M552 530 L328 530" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="415.0" y="522" width="50" height="15" fill="#ffffff"/>
+<text x="440" y="534" font-size="12" text-anchor="middle" fill="#52606d">SWCLK</text>
+<path d="M552 550 L328 550" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)"/>
+<rect x="390.0" y="542" width="100" height="15" fill="#ffffff"/>
+<text x="440" y="554" font-size="12" text-anchor="middle" fill="#52606d">RST (Low = 리셋)</text>
+<rect x="24" y="606" width="18" height="14" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
+<text x="50" y="618" font-size="12" text-anchor="start" fill="#52606d">만들고 실기로 확인 (35-1 · 35-2)</text>
+<rect x="256" y="606" width="18" height="14" rx="4" fill="#ffe8b3" stroke="#9aa5b1"/>
+<text x="282" y="618" font-size="12" text-anchor="start" fill="#52606d">만들었고 실기 확인 전</text>
+<rect x="422" y="606" width="18" height="14" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<text x="448" y="618" font-size="12" text-anchor="start" fill="#52606d">앞으로 (단계 번호)</text>
+<rect x="568" y="606" width="18" height="14" rx="4" fill="#e4e7eb" stroke="#9aa5b1"/>
+<text x="594" y="618" font-size="12" text-anchor="start" fill="#52606d">전부터 있던 것 · 칩 기능</text>
+</svg>

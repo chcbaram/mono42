@@ -1,0 +1,5 @@
+board:
+  name: mono42_rf
+  vendor: baram
+  socs:
+    - name: nrf52840

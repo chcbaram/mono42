@@ -49,6 +49,7 @@ target_include_directories(${PRJ_NAME} PUBLIC
   hw/driver/usb
   hw/driver/sd
   hw/driver/fs
+  ../../rf-proto                # 무선 모듈과 같이 쓰는 UART 규약 (한 벌, 35)
 )
 
 target_link_libraries(${PRJ_NAME}
@@ -63,6 +64,7 @@ target_link_libraries(${PRJ_NAME}
   hardware_dma
   hardware_pio                  # microSD (32) · I2S (33)
   hardware_pwm                  # 진동 (34)
+  hardware_uart                 # 무선 모듈 (35)
   hardware_i2c                  # 터치 · IMU · RTC (34)
   tinyusb_device
   cmsis_core                    # cmsis_os2.c 가 쓰는 cmsis_compiler.h

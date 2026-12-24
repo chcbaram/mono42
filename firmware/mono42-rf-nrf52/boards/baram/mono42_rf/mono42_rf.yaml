@@ -1,0 +1,10 @@
+identifier: mono42_rf/nrf52840
+name: MONO42 RF module (E73-2G4M08S1C)
+vendor: baram
+type: mcu
+arch: arm
+ram: 256
+flash: 1024
+toolchain:
+  - zephyr
+supported: []

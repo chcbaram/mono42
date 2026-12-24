@@ -7,7 +7,8 @@
  *
  * 출력 초기값 (★ 극성은 회로도로 확인 필요 — 31-lcd.md)
  *   AMP_SD_MODE Low (MAX98357A 셧다운),
- *   TP_RST · BLE_RST High (Low 가 리셋이라고 보고 풀어 둔다)
+ *   TP_RST High (Low 가 리셋이라고 보고 풀어 둔다)
+ *   BLE_RST 는 입력 (high-Z) — 외부 10k 풀업이 High 로 둔다. 리셋할 때만 rf 모듈이 Low 로 내린다 (35, 66 8절)
  *
  * CLI `gpio all` 은 표와 상관없이 48 핀 전체의 기능 · 방향 · 레벨 · 풀을 레지스터에서 읽는다.
  */
@@ -43,7 +44,7 @@ static const gpio_tbl_t gpio_tbl[GPIO_MAX_CH] =
   {MONO42_BLE_IRQ_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(BLE_IRQ)    },
   {MONO42_AMP_SD_MODE_PIN, _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_LOW,  NAME_DEF(AMP_SD_MODE)},
   {MONO42_TP_RST_PIN,      _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(TP_RST)     },
-  {MONO42_BLE_RST_PIN,     _DEF_OUTPUT, _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(BLE_RST)    },
+  {MONO42_BLE_RST_PIN,     _DEF_INPUT,  _DEF_HIGH, _DEF_LOW, _DEF_HIGH, NAME_DEF(BLE_RST)    },
 };
 
 

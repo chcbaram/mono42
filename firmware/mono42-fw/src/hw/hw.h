@@ -40,6 +40,8 @@
 #include "fatfs.h"
 #include "qbuffer.h"
 #include "cmd.h"
+#include "swd.h"
+#include "rf_uart.h"
 
 
 bool hwInit(void);

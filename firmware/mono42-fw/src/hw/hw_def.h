@@ -7,7 +7,7 @@
 
 // V<YYMMDD>R<n> — 날짜가 바뀌면 R1 부터 (다른 baram 프로젝트 관례).
 // ★ 펌웨어를 바꾸면 여기도 올린다. 부팅 로그와 CLI 가 이 값을 보여준다.
-#define _DEF_FIRMWATRE_VERSION    "V261220R2"
+#define _DEF_FIRMWATRE_VERSION    "V261224R11"
 #define _DEF_BOARD_NAME           "MONO42-FW"
 #define _DEF_BOARD_MODEL          "MONO42"
 #define _DEF_DEV_MODE             HW_DEV_MODE_APP
@@ -29,6 +29,8 @@
 #define _HW_DEF_THREAD_VIBRATOR_STACK   (1*1024)
 #define _HW_DEF_THREAD_STORAGE_PRI      osPriorityBelowNormal   // 카드를 붙이고 떼기만 한다 (32)
 #define _HW_DEF_THREAD_STORAGE_STACK    (1536)                 // 61: 최대 504 B
+#define _HW_DEF_THREAD_RF_PRI           osPriorityAboveNormal   // 무선 모듈 (35). SD 쓰기 · 화면에 밀리지 않게 — cmd 스레드에 얹지 않은 까닭
+#define _HW_DEF_THREAD_RF_STACK         (1536)
 #define _HW_DEF_THREAD_M42_PRI          osPriorityNormal        // 코어 1 에 묶인다 (50)
 #define _HW_DEF_THREAD_M42_STACK        (16*1024)               // Lua · 런타임
 
@@ -42,6 +44,12 @@
 
 #define _USE_HW_SD                                    // microSD 4비트 (PIO1 · DMA 14, 15 · DMA_IRQ_2), 설정은 sdio_rp2350_config.h (32)
 #define _USE_HW_FATFS                                 // FatFs R0.15, 설정은 lib/fatfs/ffconf.h (32)
+
+#define _USE_HW_SWD                                   // SWD 호스트 — 무선 모듈 굽기 (35)
+#define      HW_SWD_HALF_CYCLES     60                // 반 클럭 (300 MHz 에서 0.2 us → 2 MHz 안팎)
+
+#define _USE_HW_RF_UART                               // 무선 모듈 UART0, 1 Mbps RTS/CTS (35)
+#define      HW_RF_UART_RX_LEN      512               // 2 의 거듭제곱. 인터럽트가 쓰므로 SRAM
 
 #define _USE_HW_NVS                                   // 이름으로 찾는 설정 저장, 공용 nvs.h (36)
 
@@ -225,6 +233,7 @@
 #define _USE_CLI_HW_FS              1
 #define _USE_CLI_HW_NVS             1
 #define _USE_CLI_HW_I2S             1
+#define _USE_CLI_HW_RF              1
 
 
 // 버튼 채널 = studio 버튼 순서 (up down left right a b start select).
