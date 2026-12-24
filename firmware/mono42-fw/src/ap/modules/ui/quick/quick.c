@@ -4,6 +4,7 @@
 #include "service/input/input.h"
 #include "service/rf/rf.h"
 #include "service/rf/rf_link.h"
+#include "service/rf/rf_peer.h"
 #include "touch.h"
 
 
@@ -87,7 +88,7 @@ bool quickModuleInit(void)
 
 //-- 무선
 //
-typedef enum { RADIO_NONE = 0, RADIO_FLASHING, RADIO_OLD, RADIO_OFF, RADIO_WAIT, RADIO_OPEN } radio_t;
+typedef enum { RADIO_NONE = 0, RADIO_FLASHING, RADIO_OLD, RADIO_PEER, RADIO_OFF, RADIO_WAIT, RADIO_OPEN } radio_t;
 
 static radio_t radioGet(void)
 {
@@ -100,6 +101,8 @@ static radio_t radioGet(void)
     return RADIO_NONE;
   if ((info.caps & RF_CAP_STUDIO) == 0)
     return RADIO_OLD;
+  if (rfPeerState() != RF_LINK_OFF)
+    return RADIO_PEER;                            // 다른 기기와 잇는 동안 PC 쪽은 꺼져 있다 (68). 여기서 켜면 무선을 나눠 쓴다
   return !rfLinkIsOn() ? RADIO_OFF : rfLinkIsOpen() ? RADIO_OPEN : RADIO_WAIT;
 }
 
@@ -409,6 +412,7 @@ static void drawVolume(uint8_t *fb, int y)
 static void drawRadio(uint8_t *fb, int y)
 {
   static const char *const str[] = {"무선 모듈이 답하지 않습니다", "모듈 펌웨어를 쓰는 중", "모듈 업데이트가 필요합니다",
+                                    "다른 기기와 연결 중",
                                     "꺼짐", "켜짐 - PC 연결을 기다립니다", "켜짐 - PC 와 연결됨"};
   radio_t r     = radioGet();
   bool    is_on = r >= RADIO_WAIT;

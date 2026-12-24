@@ -1,6 +1,7 @@
 #include "module.h"
 #include "m42_host.h"
 #include "m42_store.h"
+#include "m42_link.h"
 #include "ui/app/game/game.h"
 #include "ui/app/game/gb/gb_game.h"
 #include "mem.h"
@@ -49,6 +50,7 @@
 #define GB_CATCHUP_MAX    4                   // GB 가 늦으면 한 번에 이만큼까지만 따라잡고 나머지는 버린다
 #define LAG_MAX           3                   // 입력을 늦추는 시험 (68-0) — 프레임
 #define LAG_SKIP_FRAMES   47                  // 화면 박자가 2.2 % 다른 두 보드 (68-0 실측) 에서 빠른 쪽이 한 프레임 쉬는 간격
+#define NET_DELAY_DEF     1                   // 2인용에서 버튼을 늦추는 프레임 — 왕복 99 % 23 ms (68-1)
 #define GB_SND_TARGET_MS  60                  // GB 소리를 이만큼 쌓아 둔다 (화면 한 장 = TE 37 ms 를 덮는다)
 
 static const char *const font_names[] = {"galmuri9", "galmuri11", "galmuri11b", "neodgm"};
@@ -146,7 +148,10 @@ static int              pause_drawn = -1;       // 일시정지 메뉴에 그려
 static volatile uint8_t lag_frames  = 0;        // 버튼을 이만큼 늦게 게임에 준다 (68-0, 끄면 0). 재부팅하면 0
 static volatile bool    lag_skip    = false;    // 주기적으로 한 프레임 쉰다 — 두 화면 박자 차이 흉내
 static volatile bool    lag_key     = false;    // SELECT 를 눌렀다 떼면 0 · 1 · 2 · 3 · 1 + 쉼 · 2 + 쉼 을 돌려 고른다 + 화면에 표시
-static volatile bool    room_req    = false;    // 방 화면을 연다 (68-2). 68-4 부터는 게임이 net.start 로
+static volatile bool    room_req    = false;    // 방 화면을 연다 — 게임의 net.start · CLI (68)
+static room_start_t     room_start PSRAM_BSS;   // 그때 넘길 것
+static uint8_t          net_delay   = NET_DELAY_DEF;
+static bool             reload_req  = false;    // 게임을 처음부터 다시 불러온다 (2인용이 시작 · 끝)
 static volatile bool    room_key    = false;    // 시험: 게임 중 SELECT 를 눌렀다 떼면 방 화면
 static uint32_t         files_hash  = 0;        // 도는 게임이 읽은 파일들 (이름 + 내용) — 두 기기가 같은 게임인지
 static bool             files_done  = false;    // 불러오기가 끝났다. 뒤에 읽는 것은 기기마다 다를 수 있어 넣지 않는다
@@ -717,7 +722,7 @@ static void pauseDraw(int sel, const uint8_t *src, const char *const *items, int
 
 static void pauseDrawLua(int sel, const uint8_t *src)
 {
-  static const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "설정", "다시 시작", "나가기"};
+  const char *const items[PAUSE_ITEM_CNT] = {"계속하기", "설정", m42LinkIsOn() ? "2인용 끝내기" : "다시 시작", "나가기"};
 
   pauseDraw(sel, src, items, PAUSE_ITEM_CNT, 0, NULL);
 }
@@ -1038,12 +1043,27 @@ static bool selectTap(uint32_t mask, uint32_t pressed)
   return true;
 }
 
+// 붙었다: 이어서 게임이 연결을 쓴다. 버튼을 맞추는 게임은 두 기기 모두 처음부터 다시 불러온다
+static void roomLinked(void)
+{
+  const room_start_t *p = roomStart();
+  m42_link_cfg_t      cfg = {
+    .me = (uint8_t)roomMe(), .mode = p->mode, .delay = p->delay, .seed = roomSeed(),
+    .data = p->data, .data_len = p->data_len, .peer = roomPeerName(),
+  };
+
+  roomClose(true);
+  if (m42LinkBegin(&cfg) && m42LinkIsInput())
+    reload_req = true;
+}
+
 // 방 화면 (68-2) 이 열려 있으면 한 바퀴를 맡고 true
 static bool roomPlay(int i, uint32_t pressed)
 {
-  bool redraw;
+  bool          redraw;
+  room_result_t ret;
 
-  if (room_req && !roomIsOpen() && !play.is_error)
+  if (room_req && !roomIsOpen() && !play.is_error && !m42LinkIsOn())
   {
     const game_info_t *gi = gameGetInfo(i);
     room_game_t        g;
@@ -1052,9 +1072,9 @@ static bool roomPlay(int i, uint32_t pressed)
     g.files   = files_hash;
     g.runtime = roomHash(0, M42_RUNTIME_REV, strlen(M42_RUNTIME_REV));
     hostQuiet();
-    roomOpen(&g);
+    room_start.delay = net_delay;
+    roomOpen(&g, &room_start);
     pressed = 0;
-    redraw  = true;
     memcpy(p_pause_fb, m42_fb(), GFX_FB_SIZE);
     gfxDither(p_pause_fb, 0, 0, GFX_W, GFX_H);
     roomDraw(p_pause_fb);
@@ -1063,7 +1083,8 @@ static bool roomPlay(int i, uint32_t pressed)
   room_req = false;
   if (!roomIsOpen())
     return false;
-  if (roomUpdate(pressed, &redraw) == ROOM_CLOSED)
+  ret = roomUpdate(pressed, &redraw);
+  if (ret == ROOM_CLOSED)
     return false;
   if (redraw)
   {
@@ -1072,7 +1093,60 @@ static bool roomPlay(int i, uint32_t pressed)
   }
   else
     delay(5);
+  if (ret == ROOM_LINKED)
+  {
+    roomLinked();                                  // 화면은 「연결되었습니다」 로 두고 불러온다
+    return false;
+  }
   return true;
+}
+
+// 게임이 net.start 를 불렀나
+static void roomWant(void)
+{
+  static m42_net_req_t rq PSRAM_BSS;
+
+  if (m42_net_request(&rq) != M42_NET_REQ_START)
+    return;
+  room_start.mode     = rq.mode;
+  room_start.data_len = rq.data_len;
+  memcpy(room_start.data, rq.data, rq.data_len);
+  room_req = true;
+}
+
+// 게임 화면을 흐리게 깔고 가운데에 알림
+static void notePlay(const char *str, const char *foot)
+{
+  memcpy(p_pause_fb, m42_fb(), GFX_FB_SIZE);
+  gfxDither(p_pause_fb, 0, 0, GFX_W, GFX_H);
+  m42LinkDraw(p_pause_fb, str, foot);
+  st7305Write(p_pause_fb);
+}
+
+// 2인용이 끝났다: 까닭을 보이고 (A · B 로 닫는다), 버튼을 맞추던 게임이면 다시 불러오게 한다
+static void linkEnded(void)
+{
+  bool        is_input = m42LinkIsInput();
+  const char *str      = m42LinkEndNote(m42LinkClose());
+  uint32_t    pre      = 0xFFFFFFFF;
+
+  hostQuiet();
+  if (!is_input)
+    return;                                        // 게임이 net.on() 으로 안다
+  if (str != NULL)
+  {
+    notePlay(str, "A 확인");
+    while (!m42_is_abort)
+    {
+      uint32_t mask = inputGet();
+
+      if (mask & ~pre & ((1 << BTN_A) | (1 << BTN_B)))
+        break;
+      pre = mask;
+      delay(10);
+    }
+  }
+  reload_req = true;
 }
 
 static void lagDraw(uint8_t *fb)
@@ -1092,6 +1166,7 @@ static void runPlay(int i)
   uint32_t       pre_us;
   int            sel = 0;
   uint32_t       lag_cnt = 0;                     // 시험용으로 쉬기까지 (68-0)
+  const char    *note    = NULL;                  // 기다린다는 알림을 그려 두었다 (68)
 
   memset(&play, 0, sizeof(play));
   play.cart = i;
@@ -1101,6 +1176,8 @@ static void runPlay(int i)
   launcherSetEnable(false);                        // 화면은 한 곳만 쓴다
   infoSetEnable(false);
   is_stop_req = false;
+  reload_req  = false;
+  room_req    = false;
   statusStart(gameGetInfo(i) != NULL ? gameGetInfo(i)->id : "?");
   gameInjectRelease(true, true);                   // 앞 게임에 넣은 터치 · 기울기가 넘어오지 않게
   if (!playOpen(i))
@@ -1115,14 +1192,37 @@ static void runPlay(int i)
 
     pre_mask = mask;
 
+    if (reload_req)                                  // 2인용이 시작했거나 끝났다
+    {
+      reload_req = false;
+      playClose();
+      play.frames = 0; play.sum_us = 0; play.max_us = 0; play.late = 0; play.err[0] = 0;
+      play.is_paused = false;
+      ignore         = mask;
+      note           = NULL;
+      if (!playOpen(i))
+        goto out;
+      play.start_ms = millis();
+      pre_us        = micros();
+      if (play.is_error)
+        m42LinkClose();                              // 불러오다 오류 — 상대에게는 런타임이 알렸다
+    }
+    m42LinkPump(play.is_paused || play.is_quick);
+
     bool is_tap = selectTap(mask, pressed);
     if (is_tap && room_key && !play.is_paused && !play.is_quick)
-      room_req = true;
+    {
+      room_start.mode     = M42_NET_INPUT;
+      room_start.data_len = 0;
+      room_req            = true;
+    }
     if (p_pause_fb != NULL && !play.is_paused && !play.is_quick)
     {
       bool is_room = roomIsOpen();
 
       if (roomPlay(i, pressed))
+        continue;
+      if (reload_req)                                // 붙었다
         continue;
       if (is_room)                                   // 막 닫았다
       {
@@ -1189,6 +1289,13 @@ static void runPlay(int i)
         quickOpen();                                  // 닫으면 이 메뉴로 돌아온다
         continue;
       }
+      else if (act == 2 && m42LinkIsOn())             // 2인용 끝내기
+      {
+        reload_req     = m42LinkIsInput();
+        play.is_paused = false;
+        m42LinkLeave();
+        continue;
+      }
       else if (act == 2)
       {
         playClose();
@@ -1220,7 +1327,39 @@ static void runPlay(int i)
       }
     }
 
-    if (lag_skip && !play.is_error && ++lag_cnt >= LAG_SKIP_FRAMES)
+    if (m42LinkIsOn() && !play.is_error)             // 두 사람의 버튼이 모인 프레임만 돈다
+    {
+      ignore &= mask;
+      int st = m42LinkStep((uint8_t)(mask & ~ignore));
+
+      if (st == M42_NET_WAIT)
+      {
+        const char *str = m42LinkNote();
+
+        if (str != note && p_pause_fb != NULL)
+        {
+          if (str != NULL)
+          {
+            hostQuiet();
+            notePlay(str, NULL);
+          }
+          note = str;
+        }
+        if (note == NULL)
+          hostSound();                               // 짧은 기다림에 소리가 끊기지 않게
+        pre_us = micros();
+        continue;
+      }
+      note = NULL;
+      if (st == M42_NET_ENDED)
+      {
+        linkEnded();
+        ignore = 0xFFFFFFFF;
+        continue;
+      }
+    }
+
+    if (!m42LinkIsOn() && lag_skip && !play.is_error && ++lag_cnt >= LAG_SKIP_FRAMES)
     {
       lag_cnt = 0;                                   // 이번 화면은 앞 프레임 그대로 (버튼도 먹지 않는다)
     }
@@ -1230,17 +1369,20 @@ static void runPlay(int i)
       int      e;
 
       ignore &= mask;                                // 뗀 버튼은 다시 넘긴다
-      m42_btn_set(lagInput((uint8_t)(mask & ~ignore), play.frames == 0, is_tap));
+      if (!m42LinkIsOn())                            // 이어져 있으면 m42LinkStep 이 넣었다
+        m42_btn_set(lagInput((uint8_t)(mask & ~ignore), play.frames == 0, is_tap));
       hostInput();
       e = m42Frame(&us);
       if (e)
       {
         snprintf(play.err, sizeof(play.err), "frame %d: %s", (int)play.frames, m42_vm_error());
         play.is_error = true;
+        m42LinkClose();
         playShowError();
       }
       else
       {
+        roomWant();
         play.frames++;
         play.sum_us += us;
         if (us > play.max_us) play.max_us = us;
@@ -1259,9 +1401,11 @@ static void runPlay(int i)
       play.late++;
     pre_us = now;
   }
+  m42LinkLeave();
   playClose();
 
 out:
+  m42LinkLeave();
   roomClose(false);
   hostQuiet();
   statusEnd(is_stop_req ? GAME_END_STOP : play.is_error ? GAME_END_ERROR : GAME_END_EXIT, play.err);
@@ -2114,9 +2258,26 @@ void cliCmd(cli_args_t *args)
   {
     if (args->argc == 3 && args->isStr(1, "key"))
       room_key = args->isStr(2, "on");
-    else if (args->argc == 1 && is_busy && req == REQ_PLAY && !play.is_gb)
+    else if (args->argc <= 2 && is_busy && req == REQ_PLAY && !play.is_gb)
+    {
+      const char *str = args->argc == 2 ? args->getStr(1) : "";      // 게임의 net.start 대신 (net.data 에 갈 글)
+
+      room_start.mode     = M42_NET_INPUT;
+      room_start.data_len = (uint16_t)MIN(strlen(str), sizeof(room_start.data));
+      memcpy(room_start.data, str, room_start.data_len);
       room_req = true;
+    }
     cliPrintf("room %s, SELECT key %s, files %08X\n", roomIsOpen() || room_req ? "open" : "closed", room_key ? "on" : "off", (unsigned)files_hash);
+    return;
+  }
+
+  // 2인용 (68-4)
+  if (args->argc >= 1 && args->isStr(0, "net"))
+  {
+    if (args->argc == 3 && args->isStr(1, "delay"))
+      net_delay = (uint8_t)constrain(args->getData(2), 1, M42_NET_DELAY_MAX);
+    m42LinkCli(args);
+    cliPrintf("delay   : %d frame (room host decides)\n", net_delay);
     return;
   }
 
@@ -2211,7 +2372,8 @@ void cliCmd(cli_args_t *args)
   cliPrintf("m42 tilt x y z [ms] | off   : put tilt in mg (ms 0 = until off, default 1000)\n");
   cliPrintf("m42 cover [id]           : make covers again\n");
   cliPrintf("m42 pin [on|off]         : other threads on core 0 (default on)\n");
-  cliPrintf("m42 room | key on|off     : 2 player room screen in a Lua game, key = SELECT opens it\n");
+  cliPrintf("m42 room [data] | key on|off : 2 player room screen in a Lua game, key = SELECT opens it\n");
+  cliPrintf("m42 net [rand on|off] [delay 1~3] : 2 player link statistics, rand = random buttons (test)\n");
   cliPrintf("m42 lag [0~%d] | skip on|off | key on|off : delay buttons by frames (Lua games), key = SELECT changes it in game\n", LAG_MAX);
   cliPrintf("m42 snd [target_ms]      : game sound buffered (20~120, default %d)\n", SND_TARGET_MS_DEF);
   m42BenchHelp();

@@ -30,7 +30,16 @@ typedef struct
 
 uint32_t      roomHash(uint32_t h, const void *p_data, uint32_t length);   // FNV-1a. 처음 h = 0
 
-void          roomOpen(const room_game_t *p_game);
+// 게임이 2인용에 넘기는 것. 방 주인의 것이 두 기기에 간다
+typedef struct
+{
+  uint8_t  mode;                                  // 런타임 M42_NET_INPUT · M42_NET_MSG
+  uint8_t  delay;                                 // 버튼을 늦추는 프레임
+  uint16_t data_len;
+  char     data[200];                             // net.start 의 data
+} room_start_t;
+
+void          roomOpen(const room_game_t *p_game, const room_start_t *p_start);
 void          roomClose(bool keep_link);
 room_result_t roomUpdate(uint32_t key, bool *p_redraw);   // 매 바퀴. key = 막 눌린 버튼 (1 << BTN_*)
 void          roomDraw(uint8_t *fb);
@@ -38,6 +47,7 @@ void          roomDraw(uint8_t *fb);
 bool          roomIsOpen(void);
 int           roomMe(void);                       // 1 = 방 주인, 2 = 손님
 uint32_t      roomSeed(void);                     // 방 주인이 정한 난수 씨앗 (두 기기가 같다)
+const room_start_t *roomStart(void);
 const char   *roomPeerName(void);
 
 #endif

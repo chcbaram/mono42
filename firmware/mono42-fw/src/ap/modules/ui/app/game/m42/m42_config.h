@@ -31,6 +31,7 @@ void  m42PoolFree(void *ptr);
 #define M42_LOG_ATTR         __attribute__((section(".psram_bss")))   // log() 때만
 #define M42_SPR_TABLE_ATTR   __attribute__((section(".psram_bss")))   // spr 번호 · 이름 표
 #endif
+#define M42_NET_ATTR         __attribute__((section(".psram_bss")))   // 2인용 버퍼 4.2 KB — 프레임에 몇 바이트만 만진다 (68)
 #ifdef M42_SAVE_PSRAM
 #define M42_SCREEN_SAVE_ATTR __attribute__((section(".psram_bss")))   // screen_save · load (프레임마다 memcpy)
 #endif

@@ -21,7 +21,8 @@
 
 // 메시지 (RF_PEER_MSG_ROOM ~)
 #define MSG_HELLO         (RF_PEER_MSG_ROOM + 0)  // rf_peer_host_t — 붙으면 서로 보낸다
-#define MSG_START         (RF_PEER_MSG_ROOM + 1)  // [씨앗 u32] 방 주인 → 손님
+#define MSG_START         (RF_PEER_MSG_ROOM + 1)  // [씨앗 u32][mode][delay][data …] 방 주인 → 손님
+#define START_HEAD        7
 #define MSG_REJECT        (RF_PEER_MSG_ROOM + 2)  // 방 주인 → 손님
 
 typedef enum
@@ -54,6 +55,7 @@ static struct
   const char      *msg;
   int              me;
   uint32_t         seed;
+  room_start_t     start;
 } r PSRAM_BSS;
 
 static bool is_open = false;                      // PSRAM_BSS 는 0 으로 시작하지 않는다
@@ -74,6 +76,7 @@ uint32_t roomHash(uint32_t h, const void *p_data, uint32_t length)
 bool        roomIsOpen(void)   { return is_open; }
 int         roomMe(void)       { return r.me; }
 uint32_t    roomSeed(void)     { return r.seed; }
+const room_start_t *roomStart(void) { return &r.start; }
 const char *roomPeerName(void) { return r.name; }
 
 static void stSet(st_t st)
@@ -104,10 +107,11 @@ static const char *radioError(void)
   return NULL;
 }
 
-void roomOpen(const room_game_t *p_game)
+void roomOpen(const room_game_t *p_game, const room_start_t *p_start)
 {
   memset(&r, 0, sizeof(r));
   r.game  = *p_game;
+  r.start = *p_start;
   is_open = true;
   stSet(ST_MENU);
 }
@@ -215,11 +219,11 @@ static void helloSend(void)
 // 상대의 메시지 하나를 본다. 상태가 바뀌었으면 true
 static bool msgProcess(void)
 {
-  uint8_t        buf[1 + sizeof(rf_peer_host_t)];
+  uint8_t        buf[START_HEAD + sizeof(r.start.data)];
   rf_peer_host_t h;
   uint32_t       n = rfPeerRecv(buf, sizeof(buf));
 
-  if (n == sizeof(buf) && buf[0] == MSG_HELLO)
+  if (n == 1 + sizeof(h) && buf[0] == MSG_HELLO)
   {
     memcpy(&h, &buf[1], sizeof(h));
     if ((r.st == ST_HOST || r.st == ST_JOIN) && !r.is_hello)
@@ -238,9 +242,13 @@ static bool msgProcess(void)
       return true;
     }
   }
-  if (n == 5 && buf[0] == MSG_START && r.st == ST_WAIT)
+  if (n >= START_HEAD && buf[0] == MSG_START && r.st == ST_WAIT)
   {
     memcpy(&r.seed, &buf[1], 4);
+    r.start.mode     = buf[5];
+    r.start.delay    = buf[6];
+    r.start.data_len = (uint16_t)(n - START_HEAD);
+    memcpy(r.start.data, &buf[START_HEAD], n - START_HEAD);
     stSet(ST_LINKED);
     return true;
   }
@@ -319,11 +327,14 @@ static void keysProcess(uint32_t key)
     case ST_ASK:
       if (is_a)
       {
-        uint8_t buf[5] = {MSG_START};
+        uint8_t buf[START_HEAD + sizeof(r.start.data)] = {MSG_START};
 
         r.seed = roomHash(0, (uint32_t[]){time_us_32()}, 4) | 1;       // 사람이 누른 때라 매번 다르다
         memcpy(&buf[1], &r.seed, 4);
-        if (rfPeerSend(buf, sizeof(buf)))
+        buf[5] = r.start.mode;
+        buf[6] = r.start.delay;
+        memcpy(&buf[START_HEAD], r.start.data, r.start.data_len);
+        if (rfPeerSend(buf, START_HEAD + r.start.data_len))
           stSet(ST_LINKED);
       }
       else if (is_b)
@@ -353,14 +364,6 @@ static void keysProcess(uint32_t key)
       }
       break;
 
-    case ST_LINKED:                               // 68-4 전까지: 붙은 것을 보이기만
-      if (is_b)
-      {
-        rfPeerClose();
-        stSet(ST_MENU);
-      }
-      break;
-
     case ST_MSG:
       if (is_a || is_b)
         stSet(ST_MENU);
@@ -382,8 +385,8 @@ room_result_t roomUpdate(uint32_t key, bool *p_redraw)
     return ROOM_CLOSED;
   if (r.st != ST_MENU && r.st != ST_MSG && r.st == pre)
   {
-    while (msgProcess())
-      ;
+    while (r.st == pre && rfPeerState() == RF_LINK_OPEN && msgProcess())
+      ;                                           // 시작 (ST_LINKED) 뒤에 온 것은 게임의 첫 버튼이라 꺼내지 않는다
     if (r.st == pre)
       linkProcess();
   }
@@ -530,7 +533,7 @@ void roomDraw(uint8_t *fb)
     case ST_LINKED:
       nameDraw(fb, y + 14, r.name);
       textC(fb, y + 58, GFX_FONT_TEXT, r.me == 1 ? "연결되었습니다 (나는 1번)" : "연결되었습니다 (나는 2번)");
-      foot = "B 끊기";
+      foot = "시작합니다";
       break;
 
     case ST_MSG:
