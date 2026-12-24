@@ -14,6 +14,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 
 ### 다음 작업
 
+> 2026-12-24. **47 GitHub 릴리스 묶음** — `tools/mkrelease.py` 가 앱 · 글꼴 · 모듈 · 부트로더 + 목록 + 라이선스 고지를 모으고 `--publish` 로 올린다. studio Device update 창의 SOURCE 를 GitHub 로 두면 최신 릴리스를 받아 바뀐 것만 체크한다. 펌웨어는 고친 것 없음 ([47](47-release.md))
 > 2026-12-24. **studio 에서 무선 모듈 업데이트** (studio 저장소) — Device update 창의 Wireless 줄. 기기 쪽은 고친 것 없음 ([35](35-ble.md) 4 · 8절)
 > 2026-12-24. **studio 가 BLE 로 붙는다** (studio 저장소) — 도구 줄 Scan → `[BLE] MONO42` 를 고르면 USB 와 같은 일 (넣기 · 실행 · 화면 · 미러 · 저장) 을 한다. 업데이트와 CLI 탭은 USB 만. 기기 쪽은 고친 것 없음 ([35](35-ble.md) 14절 끝)
 > 2026-12-24. **설정 창** — 런처 맨 위를 쓸어내리면 볼륨 · 음소거 · 무선 켜기 (START → 설정 도 같은 창). 상단 바에서 볼륨을 빼고 무선을 켰을 때 안테나 + 신호 막대. 실제 손가락 확인이 남았다. V261224R17 · N261224R12 ([52](52-launcher.md) 끝)
@@ -53,7 +54,7 @@ MONO42 (RP2350B 휴대용 게임기) 의 기기 쪽 기록. **전용 부트로�
 2. **다른 에뮬레이터 · 이식 후보 정하기** (Pokémon mini · Supervision · NES · SMS/GG · DOOM · 페르시아의 왕자 — 라이선스 (GPL) 를 사용자가 정한다). 56 남은 것: GBC 표지, SELECT+START 를 쓰는 게임 ([56](56-gb-emulator.md) 끝)
 3. **확인 남은 것 (60 · 61 · 62)** — SD 를 뺐다 꽂아 `SD_OUT` · `SD_IN` · SD 아이콘 ([60](60-device-protocol.md) 끝). 62: 로그가 많은 게임, SHOT 이 프레임을 늦추는지 ([62](62-game-commands.md) 끝). 61: stream 중 install, PUT 중 SD 빼기, baram 기기에서 돌리기 ([61](61-file-transfer.md) 끝)
 4. **확인 남은 것 (손으로)** — 53: SD 꽂고 빼기 · 게임 중 SD 빼기 · 보기 거르기 · 구역 접기, RESET 버튼 뒤 폴트 기록 ([53](53-cart-runner.md) 끝). 46: 실패 화면에서 버튼으로 돌아가기 ([46](46-boot-progress.md) 끝). — 54: z 축 부호 · 소리 · 터치 게임 ([54](54-host.md) 끝). 52: 기기 버튼으로 런처 되풀이 · 일시정지 ([52](52-launcher.md) 끝). 34: 세기 32 와 배터리가 줄었을 때의 진동, USB 뺐을 때 LED, 배터리로 켜 두었을 때 잔량, 배터리 없음 표시 ([34](34-sensors.md) 끝)
-5. **GitHub 릴리스로 이미지 내기 · studio 가 받아 굽기** — 릴리스에 앱 · 글꼴 · 모듈 · 부트로더와 목록 (판 · 크기 · sha256). 이어서 studio 의 새 보드 세팅 ([35](35-ble.md) 4절), 압축해서 보내기 ([35](35-ble.md) 14절, 제안). studio 의 BLE 연결 · 모듈 업데이트는 됐다. 기기 쪽 남은 일: 설정 창을 손가락으로 확인하고 게임 중에도 열기 ([52](52-launcher.md) 끝). **35-3 Xbox 패드는 보류 (TODO)** — 남은 일은 [35](35-ble.md) 9절. 정적 SRAM 여유 1.4 KB · RTOS 힙 5 KB 를 지킨다. 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
+5. **studio 의 새 보드 세팅** — 릴리스 ([47](47-release.md)) 의 부트로더 UF2 를 BOOTSEL 드라이브에 → 앱 → 자산 → 공장 설정 → 모듈 → 점검 ([35](35-ble.md) 4절). 부트로더만 업데이트하는 것도 여기서. 이어서 압축해서 보내기 ([35](35-ble.md) 14절, 제안). studio 의 BLE 연결 · 모듈 업데이트는 됐다. 기기 쪽 남은 일: 설정 창을 손가락으로 확인하고 게임 중에도 열기 ([52](52-launcher.md) 끝). **35-3 Xbox 패드는 보류 (TODO)** — 남은 일은 [35](35-ble.md) 9절. 정적 SRAM 여유 1.4 KB · RTOS 힙 5 KB 를 지킨다. 33 의 남은 확인 (높은 음량 · 다른 표본율) 은 [33](33-audio.md) 끝
 6. BLE_RST 극성은 회로도로 확인했다 (Low = 리셋, 10 kΩ 풀업, 2026-12-24 실기 확인). 23 확인 필요 — RESET 버튼 한 번 뒤 `reset info` · `fault info` ([23](23-fault.md) 끝)
 7. VID:PID 정하기 ([00](00-context.md) 열린 질문)
 8. **TODO — Lua 게임도 TE 인터럽트로 화면 보내기 (`st7305Present`)** (2026-12-19 사용자: TODO 로). 전류를 재 보니 바쁜 기다림과 계산의 차이가 작아 (대기 60 · 게임 65 mA) 전력 이득은 작다 — 남는 이득은 튀는 프레임 흡수 · 전송 시점. 1 단계: Present + 앞 프레임이 TE 에 나갈 때까지 잠들어 기다림 (박자 · 입력 지연 그대로, 코어 1 바쁜 기다림 없앰 → 전력, 전송 시점 정확). 2 단계: 앞 프레임이 무거웠을 때만 다음 프레임을 앞당겨 튀는 프레임 흡수. 자세한 것은 [55](55-performance.md) 「TODO — Lua 화면도 TE 인터럽트로」
@@ -92,6 +93,7 @@ TODO (보류, 2026-12-19 사용자 결정 — 차례에 넣지 않는다):
 | [41-boot-skeleton.md](41-boot-skeleton.md) | 부트로더 골격 — 독립 프로젝트 · RTOS 없음 · 256 KB 자리 · 화면 |
 | [42-app-jump.md](42-app-jump.md) | 앱 점프 — TAG · 머무는 조건 · `mono42-fw-app.uf2` |
 | [46-boot-progress.md](46-boot-progress.md) | 부트로더 진행 표시 — 블록 지도 · 상태/그리기 나눔 · TE 동기 끔 · 데모 CLI |
+| [47-release.md](47-release.md) | GitHub 릴리스 — 묶음 파일 · 내는 법 · 라이선스 고지 |
 | [43-usb-download.md](43-usb-download.md) | USB 다운로드 — cmd 패킷 표 · 바뀐 블록만 · `download.py` · delay 중 모듈 돌리기 · CDC 받기 캐시 · 시간 |
 | [52-launcher.md](52-launcher.md) | 런처 · 카드/목록 보기 · START 메뉴 · 표지 · 일시정지 · gfx (.m42f 글꼴) · input |
 | [53-cart-runner.md](53-cart-runner.md) | SD 카드 게임 · 저장 · 표지 캐시 · 런처 머리줄 · 보기 거르기 · studio 아이콘 · f_mkdir 리셋 고침 |
@@ -125,6 +127,7 @@ TODO (보류, 2026-12-19 사용자 결정 — 차례에 넣지 않는다):
 | 36 | 설정 저장 | `nvs → fs → littlefs 2.11 → flash.c`, 플래시 끝 60 KB. 쓰는 도중 끊기 718 번에 깨짐 0 ([36](36-settings.md)) | ✅ **완료** 2026-12-16 |
 | 40~45 | 부트로더 | 구조 · 메모리 맵 → 골격 → 앱 점프 → CDC 다운로드 → 슬롯 업데이트 → 확인 · 되돌리기. **부트로더를 RAM 에서 돌리는 안 (`copy_to_ram`) 검토** — 지우는 동안 USB 가 멈추지 않는지 43 에서 잰다. 플래시 배치는 [02](02-memory-map.md) (부트로더 256 KB) | 🔶 **41 · 42 · 43 완료** 2026-12-19 ([41](41-boot-skeleton.md) · [42](42-app-jump.md) · [43](43-usb-download.md)) — 69 KB, TAG 를 보고 점프, USB 로 바뀐 블록만 9.3 s. 지우는 동안 USB 는 멈추지만 NAK 로 버텨 문제 없음 (RAM 실행 불필요) |
 | 46 | 부트로더 LCD 진행 표시 | 업데이트 · 머물기 때만 LCD 를 켠다 (평소 부팅은 켜지 않아 늦어지지 않게). 진행률 막대 · 단계 (ERASE / WRITE / VERIFY) · 받은 바이트 · 실패 원인 · "USB 연결" 화면. 막대가 있는 줄만 영역 전송. ST7305 는 화면 메모리가 있어 지우는 동안 (인터럽트 막힘) 에도 화면이 유지된다. 슬롯 업데이트 때 받기는 펌웨어가, 옮기기 · 검증은 부트로더가 그린다. BOOTSEL UF2 굽기는 ROM 이 돌아 표시할 수 없다 | ✅ **완료** 2026-12-19 ([46](46-boot-progress.md)) — 블록 지도. 슬롯 업데이트 (44) 때 옮기기 · 검증 화면은 그때 |
+| 47 | GitHub 릴리스 | 이미지 넷 + `manifest.json` + `LICENSES.txt`, `tools/mkrelease.py`. studio 가 최신 릴리스를 받아 굽는다 ([47](47-release.md)) | 🔶 도구 · studio 는 됨 2026-12-24, 첫 릴리스 전 |
 | 50 | 런타임 빌드 이식 | `upstream.json` + `M42_RUNTIME_DIR`, `m42.cmake`, 박은 측정 lua · 예제 게임의 프레임 시간을 pico-bench 와 비교, CUBE 스테이지 4 · 5 · 7 ([50](50-runtime.md)) | ✅ **완료** 2026-12-17 |
 | 51 | 화면 · 버튼 연결 | `m42_fb()` → LCD (TE 박자), 버튼 → `m42_btn_set` (fb · 버튼 순서는 31 · 22 에서 이미 같게), `m42 run` · `m42 key` 로 Claude 도 플레이 ([51](51-display-input.md)) | ✅ **완료** 2026-12-18 |
 | 52 | 런처 | 목록 보기 (카드 보기는 R42 에서 뺌, SELECT 분류 팝업 · ◀▶ 분류 이동), START 메뉴 (설정 · 정보), 기기가 찍은 표지, 일시정지 메뉴, `gfx` · `input` · `game.h`. 메뉴 키 되풀이 400 → 120 ms. `app_api.h` 는 네이티브 앱 (56) 때 ([52](52-launcher.md)) | ✅ **완료** 2026-12-18 |
