@@ -7,28 +7,28 @@
 <text x="184" y="82" font-size="15" text-anchor="middle" fill="#1f2933" font-weight="700">nRF52840 (mono42-rf-nrf52)</text>
 <rect x="536" y="56" width="320" height="528" rx="4" fill="#f5f7fa" stroke="#9aa5b1"/>
 <text x="696" y="82" font-size="15" text-anchor="middle" fill="#1f2933" font-weight="700">RP2350B (mono42-fw)</text>
-<rect x="40" y="98" width="288" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<rect x="40" y="98" width="288" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
 <text x="184.0" y="123.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">BLE 스택</text>
-<text x="184.0" y="140.5" font-size="12" text-anchor="middle" fill="#52606d">Zephyr 호스트 · Nordic 컨트롤러 (35-3)</text>
+<text x="184.0" y="140.5" font-size="12" text-anchor="middle" fill="#52606d">Zephyr 호스트 · Nordic 컨트롤러</text>
 <rect x="552" y="98" width="288" height="58" rx="4" fill="#e4e7eb" stroke="#9aa5b1"/>
 <text x="696.0" y="123.5" font-size="14" text-anchor="middle" fill="#1f2933" font-weight="700">런처 · Lua 게임 · GB</text>
 <text x="696.0" y="140.5" font-size="12" text-anchor="middle" fill="#52606d">inputGet() 으로 입력을 읽는다</text>
 <rect x="40" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
 <text x="86.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">패드</text>
 <text x="86.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">central · 35-3</text>
-<rect x="138" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<rect x="138" y="176" width="92" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
 <text x="184.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">studio</text>
 <text x="184.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">peripheral · 67</text>
-<rect x="236" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<rect x="236" y="176" width="92" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
 <text x="282.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">기기 간</text>
 <text x="282.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">둘 다 · 68</text>
 <rect x="552" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
 <text x="598.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">패드 → 입력</text>
 <text x="598.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">35-4</text>
-<rect x="650" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<rect x="650" y="176" width="92" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
 <text x="696.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">studio 통로</text>
 <text x="696.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">67</text>
-<rect x="748" y="176" width="92" height="58" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+<rect x="748" y="176" width="92" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
 <text x="794.0" y="201.5" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">기기 간 통로</text>
 <text x="794.0" y="218.5" font-size="12" text-anchor="middle" fill="#52606d">68</text>
 <rect x="40" y="254" width="288" height="58" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
@@ -63,17 +63,17 @@
 <text x="696.0" y="543.5" font-size="12" text-anchor="middle" fill="#52606d">바뀐 4 KB 만 굽기 · 되읽어 비교 · 백업</text>
 <path d="M86 156 L86 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M86 234 L86 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M184 156 L184 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M184 234 L184 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M282 156 L282 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M282 234 L282 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M184 156 L184 176" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M184 234 L184 254" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M282 156 L282 176" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M282 234 L282 254" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M184.0 312 L184.0 332" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M598 156 L598 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M598 234 L598 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M696 156 L696 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M696 234 L696 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M794 156 L794 176" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
-<path d="M794 234 L794 254" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M696 156 L696 176" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M696 234 L696 254" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M794 156 L794 176" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M794 234 L794 254" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M696.0 312 L696.0 332" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M328 292 L552 292" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)" marker-start="url(#a)"/>
 <text x="440" y="266" font-size="13" text-anchor="middle" fill="#1f2933" font-weight="700">02 FD 패킷</text>
@@ -103,7 +103,7 @@
 <rect x="390.0" y="542" width="100" height="15" fill="#ffffff"/>
 <text x="440" y="554" font-size="12" text-anchor="middle" fill="#52606d">RST (Low = 리셋)</text>
 <rect x="24" y="606" width="18" height="14" rx="4" fill="#c6f0d2" stroke="#9aa5b1"/>
-<text x="50" y="618" font-size="12" text-anchor="start" fill="#52606d">만들고 실기로 확인 (35-1 · 35-2)</text>
+<text x="50" y="618" font-size="12" text-anchor="start" fill="#52606d">만들고 실기로 확인 (2026-12-24)</text>
 <rect x="256" y="606" width="18" height="14" rx="4" fill="#ffe8b3" stroke="#9aa5b1"/>
 <text x="282" y="618" font-size="12" text-anchor="start" fill="#52606d">만들었고 실기 확인 전</text>
 <rect x="422" y="606" width="18" height="14" rx="4" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
