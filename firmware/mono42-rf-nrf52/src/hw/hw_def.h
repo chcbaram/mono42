@@ -6,7 +6,7 @@
 
 
 // N<YYMMDD>R<n> — 앱 V · 부트로더 B 와 따로 센다. 날짜가 바뀌면 R1 부터. RF_INFO 로 앱에 알린다 (15 자까지)
-#define _DEF_FIRMWATRE_VERSION    "N261224R13"
+#define _DEF_FIRMWATRE_VERSION    "N261224R14"
 #define _DEF_BOARD_NAME           "MONO42-RF-NRF52"
 
 

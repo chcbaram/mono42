@@ -4,6 +4,7 @@
 #include "service/vibrator/vibrator.h"
 #include "service/storage/storage.h"
 #include "service/asset/asset.h"
+#include "service/rf/rf.h"
 #include "lcd/lcd_fonts.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -978,8 +979,24 @@ chip_state_t chipAmp(char *buf, uint32_t len)
 
 chip_state_t chipBle(char *buf, uint32_t len)
 {
-  snprintf(buf, len, "no driver yet");
-  return CHIP_NONE;
+  rf_info_t info;
+
+  switch (rfGetInfo(&info))
+  {
+    case 1:
+      snprintf(buf, len, "%.11s %02X:%02X:%02X:%02X:%02X:%02X", info.version,
+               info.mac[0], info.mac[1], info.mac[2], info.mac[3], info.mac[4], info.mac[5]);
+      return CHIP_OK;
+    case 0:
+      snprintf(buf, len, "looking");
+      return CHIP_NONE;
+    case 3:
+      snprintf(buf, len, "writing firmware");
+      return CHIP_NONE;
+    default:
+      snprintf(buf, len, "no answer");            // 모듈은 없을 수도 있다 — 고장으로 보지 않는다
+      return CHIP_NONE;
+  }
 }
 
 

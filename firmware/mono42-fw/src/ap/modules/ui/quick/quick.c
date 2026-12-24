@@ -414,6 +414,8 @@ static void drawRadio(uint8_t *fb, int y)
   static const char *const str[] = {"무선 모듈이 답하지 않습니다", "모듈 펌웨어를 쓰는 중", "모듈 업데이트가 필요합니다",
                                     "다른 기기와 연결 중",
                                     "꺼짐", "켜짐 - PC 연결을 기다립니다", "켜짐 - PC 와 연결됨"};
+  rf_info_t info;
+  char    mac[18];
   radio_t r     = radioGet();
   bool    is_on = r >= RADIO_WAIT;
   int     bars  = quickRadioBars();
@@ -421,6 +423,11 @@ static void drawRadio(uint8_t *fb, int y)
 
   iconAntenna(fb, ROW_X + 12, y + ROW_H / 2 - 13, 2, GFX_BLACK, bars < 0 ? 0 : bars);
   gfxText(fb, BAR_X, y + 5, GFX_FONT_TEXT, GFX_BLACK, "무선");
+  if (rfGetInfo(&info) == 1)                      // 내 주소 — studio 의 기기 목록 · 다른 기기의 방 목록 (끝 네 자리) 에서 찾게.
+  {                                               // 아래 줄 「켜짐 - PC」 의 PC 와 시작을 맞춘다
+    snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X", info.mac[0], info.mac[1], info.mac[2], info.mac[3], info.mac[4], info.mac[5]);
+    gfxText(fb, BAR_X + gfxTextWidth(GFX_FONT_TEXT, "켜짐 - "), y + 5, GFX_FONT_TEXT, GFX_BLACK, mac);
+  }
   gfxText(fb, BAR_X, y + 23, GFX_FONT_TEXT, GFX_BLACK, str[r]);
   if (!radioCanSet(r))
     return;                                       // 켤 수 없으면 스위치를 그리지 않는다 — 까닭은 글로

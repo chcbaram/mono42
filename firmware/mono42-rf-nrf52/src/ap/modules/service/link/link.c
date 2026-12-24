@@ -113,22 +113,27 @@ static void logFlush(void)
   }
 }
 
-static void infoMake(rf_info_t *p)
+void linkGetMac(uint8_t mac[6])
 {
   uint32_t a0 = NRF_FICR->DEVICEADDR[0];
   uint32_t a1 = NRF_FICR->DEVICEADDR[1] | 0xC000;           // 고정 임의 주소 규칙 (위 두 비트 1) — BLE 가 쓰는 주소와 같다
 
+  mac[0] = a1 >> 8;
+  mac[1] = a1;
+  mac[2] = a0 >> 24;
+  mac[3] = a0 >> 16;
+  mac[4] = a0 >> 8;
+  mac[5] = a0;
+}
+
+static void infoMake(rf_info_t *p)
+{
   memset(p, 0, sizeof(*p));
   p->proto    = RF_PROTO_VER;
   p->chip     = RF_CHIP_NRF52840;
   p->caps     = RF_CAP_STUDIO | RF_CAP_PEER;                              // 패드 코드는 있으나 실제 패드로 시험하지 않았다 (35-3 보류). 시험한 뒤 RF_CAP_PAD
   p->max_data = RF_MAX_DATA;
-  p->mac[0]   = a1 >> 8;
-  p->mac[1]   = a1;
-  p->mac[2]   = a0 >> 24;
-  p->mac[3]   = a0 >> 16;
-  p->mac[4]   = a0 >> 8;
-  p->mac[5]   = a0;
+  linkGetMac(p->mac);
   strncpy(p->version, _DEF_FIRMWATRE_VERSION, sizeof(p->version) - 1);
 }
 

@@ -84,8 +84,12 @@ static const struct bt_data adv_data[] = {
   BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
   BT_DATA_BYTES(BT_DATA_UUID128_ALL, UUID_PC(1)),
 };
+// 제조사 자료 (번호는 정해진 회사가 없을 때의 0xFFFF): "M42A" + MAC 6 B (쓰는 순서).
+// macOS 는 앱에 BLE 주소를 알려 주지 않아, 여러 대를 가리려면 기기가 실어 보내야 한다. 방 광고 (peer.c) 는 "M42P"
+static uint8_t adv_mfg[2 + 4 + 6] = {0xFF, 0xFF, 'M', '4', '2', 'A'};
 static const struct bt_data scan_data[] = {
   BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME, sizeof(CONFIG_BT_DEVICE_NAME) - 1),
+  BT_DATA(BT_DATA_MANUFACTURER_DATA, adv_mfg, sizeof(adv_mfg)),
 };
 
 
@@ -359,6 +363,7 @@ static void advUpdate(void)
     is_state = true;                            // 앱이 다시 물은 것이다 — 지금 상태를 알린다
     return;
   }
+  linkGetMac(&adv_mfg[6]);
   err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, adv_data, ARRAY_SIZE(adv_data), scan_data, ARRAY_SIZE(scan_data));
   if (err && err != -EALREADY)
     logPrintf("[E_] pc : adv %d\n", err);
