@@ -10,7 +10,7 @@ MONO42 는 흑백 화면의 작은 휴대용 게임기입니다. PC 에서 Lua �
 - **직접 만드는 게임** — PC 앱 [mono42-studio](https://github.com/chcbaram/mono42-studio) 에서 만들고 시뮬레이터로 먼저 돌려 봅니다
 - **게임에 쓸 여러 기능** — 버튼 8개와 터치, 기울기 센서, 소리, 진동이 있습니다
 
-이 저장소에는 기기 쪽인 **회로도와 펌웨어** 가 있습니다. 지금은 개발 중이며, 화면 · 버튼 · 소리 · microSD 같은 하드웨어 드라이버까지 동작합니다. 게임 실행, USB 로 게임 넣기, BLE 는 아직 만들지 않았습니다.
+이 저장소에는 기기 쪽인 **하드웨어(회로도 · PCB)와 펌웨어** 가 있습니다. 지금은 개발 중이며, 화면 · 버튼 · 소리 · microSD 같은 하드웨어 드라이버까지 동작합니다. 게임 실행, USB 로 게임 넣기, BLE 는 아직 만들지 않았습니다.
 
 ## 사양
 
@@ -27,7 +27,9 @@ MONO42 는 흑백 화면의 작은 휴대용 게임기입니다. PC 에서 Lua �
 ## 구성
 
 ```
-hardware/           회로도
+hardware/           회로도 · PCB · 생산 파일 (hardware/README.md)
+  MONO42/           EasyEDA Pro 프로젝트
+  production/       거버 · BOM · 부품 좌표 (JLCPCB)
 firmware/
   docs/             단계별 기록 (한국어)
   firm-sdk/         pico-sdk · FreeRTOS 서브모듈, flash.py, upstream.json (studio Lua 런타임 고정)

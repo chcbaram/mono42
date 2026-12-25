@@ -19,3 +19,6 @@ firmware/firm-sdk/.picotool/
 
 # fetch_upstream.py 가 받아오는 원본 (mono42-studio runtime 등, 50번대)
 firmware/firm-sdk/upstream/
+
+# EasyEDA 자동 백업
+hardware/*_backup/
